@@ -193,6 +193,7 @@ export const DeveloperModePanel = () => {
         <AppBugReportsModal
           app={bugModalApp}
           token={token}
+          allowBulkDelete={false}
           onClose={() => setBugModalApp(null)}
           onUpdated={(updated) => {
             setBugModalApp(updated);

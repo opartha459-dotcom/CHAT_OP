@@ -325,6 +325,75 @@ const updateAppBugReport = async (req, res) => {
   }
 };
 
+// ───────────── DELETE /api/explore-apps/:id/bug-reports/:reportId ─────────────
+const deleteAppBugReport = async (req, res) => {
+  try {
+    const app = await AppListing.findById(req.params.id);
+    if (!app) return res.status(404).json({ success: false, message: 'App not found.' });
+
+    const isOwner = app.createdBy?.toString() === req.user._id.toString();
+    const isAdmin = req.user.role === 'admin';
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ success: false, message: 'Only the app developer or admin can delete bug reports.' });
+    }
+
+    const report = app.bugReports.id(req.params.reportId);
+    if (!report) return res.status(404).json({ success: false, message: 'Bug report not found.' });
+
+    report.deleteOne();
+    await app.save();
+    return res.json({ success: true, bugReports: app.bugReports });
+  } catch (err) {
+    console.error('[exploreApps] deleteAppBugReport:', err);
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
+// ───────────── DELETE /api/admin/apps/:id/bug-reports ─────────────
+const clearAppBugReports = async (req, res) => {
+  try {
+    const app = await AppListing.findById(req.params.id);
+    if (!app) return res.status(404).json({ success: false, message: 'App not found.' });
+
+    const onlyResolved = req.query.status === 'resolved';
+    if (onlyResolved) {
+      app.bugReports = (app.bugReports || []).filter((r) => r.status !== 'resolved');
+    } else {
+      app.bugReports = [];
+    }
+    await app.save();
+    return res.json({ success: true, bugReports: app.bugReports });
+  } catch (err) {
+    console.error('[exploreApps] clearAppBugReports:', err);
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
+// ───────────── DELETE /api/admin/developers/:userId ─────────────
+const deleteDeveloperRequest = async (req, res) => {
+  try {
+    const target = await User.findById(req.params.userId);
+    if (!target) return res.status(404).json({ success: false, message: 'User not found.' });
+
+    target.developerAccess = {
+      status: 'none',
+      enabled: false,
+      requestedAt: null,
+      reviewedAt: null,
+      reviewedBy: null,
+      reason: '',
+      organization: '',
+      portfolioUrl: '',
+      rejectionReason: ''
+    };
+    await target.save();
+    return res.json({ success: true, message: 'Developer record cleared.' });
+  } catch (err) {
+    console.error('[exploreApps] deleteDeveloperRequest:', err);
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
 // ═══════════════════════════════════════════════════════════════════════════
 // DEVELOPER MODE & ADMIN VERIFICATION
 // ═══════════════════════════════════════════════════════════════════════════
@@ -657,6 +726,9 @@ module.exports = {
   deleteAppComment,
   submitAppBugReport,
   updateAppBugReport,
+  deleteAppBugReport,
+  clearAppBugReports,
+  deleteDeveloperRequest,
   requireVerifiedDeveloper,
   getDeveloperStatus,
   requestDeveloperAccess,

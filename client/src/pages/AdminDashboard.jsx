@@ -2643,7 +2643,7 @@ export const AdminDashboard = () => {
           {/* Active tab label */}
           <div className="min-w-0">
             <div className="flex items-center space-x-1.5">
-              <span className="text-sm sm:text-base font-bold tracking-tight text-white capitalize truncate max-w-[130px] sm:max-w-xs">
+              <span className="text-sm sm:text-base font-bold tracking-tight text-white capitalize truncate max-w-[180px] sm:max-w-md">
                 {navItems.find((n) => n.id === activeTab)?.label || 'Dashboard'}
               </span>
               <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[8px] sm:text-[9px] font-mono bg-fuchsia-500/15 text-fuchsia-300 font-semibold border border-fuchsia-500/30 leading-none">
@@ -2690,7 +2690,8 @@ export const AdminDashboard = () => {
             aria-label="Open Admin Menu"
           >
             <Menu className="w-5 h-5" />
-            {(verificationCodes.some((c) => c.status === 'pending') || recoveries.some((r) => r.status === 'pending')) && (
+            {((hasPermission(user, 'codes.view') && verificationCodes.some((c) => c.status === 'pending')) ||
+              (hasPermission(user, 'recoveries.view') && recoveries.some((r) => r.status === 'pending'))) && (
               <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-pink-500 rounded-full ring-2 ring-[#1E1833] animate-pulse" />
             )}
           </button>
@@ -6642,12 +6643,29 @@ export const AdminDashboard = () => {
 
           {/* TAB: EXPLORE APPS */}
           {activeTab === 'explore-apps' && (
-            <ExploreAppsAdminTab token={token} showMsg={(msg) => showMsg(msg)} />
+            <ExploreAppsAdminTab
+              token={token || localStorage.getItem('pulsechat_token')}
+              showMsg={(msg) => showMsg(msg)}
+            />
           )}
 
           {/* TAB: FEATURE MANAGEMENT */}
           {activeTab === 'feature-management' && (
-            <FeatureManagementTab token={token} showMsg={(msg) => showMsg(msg)} />
+            <FeatureManagementTab
+              token={token || localStorage.getItem('pulsechat_token')}
+              showMsg={(msg) => showMsg(msg)}
+              onSettingsSaved={(updated) => {
+                if (updated) setSystemSettings(updated);
+              }}
+            />
+          )}
+
+          {/* Mobile Feedback Toast */}
+          {feedback && (
+            <div className="sm:hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white shadow-xl flex items-center space-x-1.5 whitespace-nowrap">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{feedback}</span>
+            </div>
           )}
 
           {/* Loader Tab — Unsaved Changes Floating Dock */}
@@ -9466,75 +9484,54 @@ export const AdminDashboard = () => {
         aria-label="Mobile Admin Navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#1E1833]/95 backdrop-blur-xl border-t border-violet-900/40 px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-2xl"
       >
-        {/* Overview */}
-        {hasPermission(user, 'analytics.view') && (
-          <button
-            onClick={() => setActiveTab('overview')}
-            className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
-              activeTab === 'overview'
-                ? 'text-white font-bold'
-                : 'text-violet-400/60 hover:text-white'
-            }`}
-          >
-            <TrendingUp className={`w-5 h-5 ${activeTab === 'overview' ? 'scale-110 text-violet-400' : ''}`} />
-            <span className="text-[10px] mt-1 tracking-tight">Overview</span>
-          </button>
-        )}
+        {navItems.slice(0, 4).map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id || (item.id === 'groups' && activeTab === 'chats');
+          const badgeCount =
+            item.id === 'codes'
+              ? verificationCodes.filter((c) => c.status === 'pending').length
+              : item.id === 'recoveries'
+              ? recoveries.filter((r) => r.status === 'pending' || r.status === 'partial').length
+              : item.id === 'groups' && allChats.length > 0
+              ? allChats.length
+              : 0;
+          const shortLabel =
+            item.id === 'overview'
+              ? 'Overview'
+              : item.id === 'groups'
+              ? 'Chats'
+              : item.id === 'codes'
+              ? 'Codes'
+              : item.id === 'explore-apps'
+              ? 'Apps'
+              : item.id === 'feature-management'
+              ? 'Features'
+              : item.label.split(' ')[0];
 
-        {/* Chats & Messaging */}
-        {hasPermission(user, 'chats.view') && (
-          <button
-            onClick={() => setActiveTab('groups')}
-            className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer relative ${
-              activeTab === 'groups' || activeTab === 'chats'
-                ? 'text-white font-bold'
-                : 'text-violet-400/60 hover:text-white'
-            }`}
-          >
-            <MessageSquare className={`w-5 h-5 ${activeTab === 'groups' || activeTab === 'chats' ? 'scale-110 text-violet-400' : ''}`} />
-            <span className="text-[10px] mt-1 tracking-tight">Chats</span>
-            {allChats.length > 0 && (
-              <span className="absolute top-1 right-2 px-1 py-0.2 rounded-full text-[8px] font-mono font-bold bg-violet-600/30 border border-violet-500/30 text-violet-300">
-                {allChats.length}
-              </span>
-            )}
-          </button>
-        )}
-
-        {/* Users */}
-        {hasPermission(user, 'users.view') && (
-          <button
-            onClick={() => setActiveTab('users')}
-            className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
-              activeTab === 'users'
-                ? 'text-white font-bold'
-                : 'text-violet-400/60 hover:text-white'
-            }`}
-          >
-            <Users className={`w-5 h-5 ${activeTab === 'users' ? 'scale-110 text-violet-400' : ''}`} />
-            <span className="text-[10px] mt-1 tracking-tight">Users</span>
-          </button>
-        )}
-
-        {/* Verification Codes */}
-        {hasPermission(user, 'codes.view') && (
-          <button
-            onClick={() => setActiveTab('codes')}
-            className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer relative ${
-              activeTab === 'codes'
-                ? 'text-white font-bold'
-                : 'text-violet-400/60 hover:text-white'
-            }`}
-          >
-            <KeyRound className={`w-5 h-5 ${activeTab === 'codes' ? 'scale-110 text-violet-400' : ''}`} />
-            <span className="text-[10px] mt-1 tracking-tight">Codes</span>
-            {verificationCodes.filter((c) => c.status === 'pending').length > 0 && (
-              <span className="absolute top-1 right-2 px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold bg-amber-500 text-white animate-pulse">
-                {verificationCodes.filter((c) => c.status === 'pending').length}
-              </span>
-            )}
-          </button>
-        )}
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id)}
+              className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer relative ${
+                isActive ? 'text-white font-bold' : 'text-violet-400/60 hover:text-white'
+              }`}
+            >
+              <Icon className={`w-5 h-5 ${isActive ? 'scale-110 text-violet-400' : ''}`} />
+              <span className="text-[10px] mt-1 tracking-tight truncate max-w-[64px]">{shortLabel}</span>
+              {badgeCount > 0 && (
+                <span
+                  className={`absolute top-1 right-2 px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold ${
+                    item.id === 'codes' || item.id === 'recoveries'
+                      ? 'bg-amber-500 text-white animate-pulse'
+                      : 'bg-violet-600/30 border border-violet-500/30 text-violet-300'
+                  }`}
+                >
+                  {badgeCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
 
         {/* More Menu (Opens Drawer) */}
         <button

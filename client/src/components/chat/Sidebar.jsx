@@ -51,7 +51,8 @@ import {
   Heart,
   Grid3x3,
   MapPin,
-  Code2
+  Code2,
+  Keyboard
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
@@ -73,6 +74,7 @@ import { usePushNotifications } from '../../hooks/usePushNotifications';
 import { StatusRail } from '../status/StatusRail';
 import { StoryRing } from '../common/StoryRing';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
+import { getShortcuts, matchesShortcut, isTypingTarget } from '../../utils/shortcuts';
 
 export const Sidebar = () => {
   const navigate = useNavigate();
@@ -196,6 +198,13 @@ export const Sidebar = () => {
       iconBg: 'bg-fuchsia-500/20 text-fuchsia-400 border border-fuchsia-500/30'
     },
     {
+      id: 'shortcuts',
+      label: 'Keyboard Shortcuts',
+      description: 'Customize Ctrl+A & hotkeys',
+      icon: Keyboard,
+      iconBg: 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
+    },
+    {
       id: 'install',
       label: 'Install on Phone',
       description: 'Add to iPhone or Android home screen',
@@ -233,6 +242,7 @@ export const Sidebar = () => {
   const [isPushBannerDismissed, setIsPushBannerDismissed] = useState(false);
   const [viewedStatusesExpanded, setViewedStatusesExpanded] = useState(false);
   const menuRef = useRef(null);
+  const searchInputRef = useRef(null);
 
   const { permissionState, requestCallNotifications } = usePushNotifications();
 
@@ -472,6 +482,85 @@ export const Sidebar = () => {
     });
   }, [callHistory, searchQuery, user?._id]);
 
+  // Global & customizable keyboard shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      const shortcuts = getShortcuts();
+
+      if (matchesShortcut(e, shortcuts.focusSearch)) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (isTypingTarget(e.target)) return;
+
+      if (matchesShortcut(e, shortcuts.selectAll) && mainTab === 'calls') {
+        e.preventDefault();
+        setIsCallSelectMode(true);
+        const allIds = filteredCalls.map((c) => c._id);
+        if (allIds.length > 0 && selectedCallIds.length === allIds.length) {
+          setSelectedCallIds([]);
+        } else {
+          setSelectedCallIds(allIds);
+        }
+        return;
+      }
+
+      if (matchesShortcut(e, shortcuts.clearSelection)) {
+        if (isCallSelectMode) {
+          setIsCallSelectMode(false);
+          setSelectedCallIds([]);
+        }
+        setIsMenuOpen(false);
+        return;
+      }
+
+      if (matchesShortcut(e, shortcuts.openChats) && canAccessAppPage(user, 'chats')) {
+        e.preventDefault();
+        setMainTab('chats');
+      } else if (matchesShortcut(e, shortcuts.openStories) && canAccessAppPage(user, 'updates')) {
+        e.preventDefault();
+        setMainTab('updates');
+      } else if (matchesShortcut(e, shortcuts.openCalls) && canAccessAppPage(user, 'calls')) {
+        e.preventDefault();
+        setMainTab('calls');
+      } else if (matchesShortcut(e, shortcuts.openCommunities) && canAccessAppPage(user, 'communities')) {
+        e.preventDefault();
+        setMainTab('communities');
+      } else if (matchesShortcut(e, shortcuts.openFriendMatch) && showFriendMatch) {
+        e.preventDefault();
+        selectConversation(null);
+        setMainTab('friend-match');
+      } else if (matchesShortcut(e, shortcuts.openExploreApps) && showExploreApps) {
+        e.preventDefault();
+        selectConversation(null);
+        setMainTab('explore-apps');
+      } else if (matchesShortcut(e, shortcuts.openSettings) && canAccessAppPage(user, 'settings')) {
+        e.preventDefault();
+        setMainTab('settings');
+      } else if (matchesShortcut(e, shortcuts.toggleTheme)) {
+        e.preventDefault();
+        setTheme(theme === 'dark' ? 'light' : 'dark');
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    mainTab,
+    filteredCalls,
+    selectedCallIds.length,
+    isCallSelectMode,
+    user,
+    showFriendMatch,
+    showExploreApps,
+    theme,
+    setMainTab,
+    selectConversation,
+    setTheme
+  ]);
+
   // Communities / Groups list
   const groupConversations = useMemo(() => {
     return conversations.filter((c) => c.type === 'group');
@@ -563,17 +652,19 @@ export const Sidebar = () => {
             )}
 
             {/* Camera Button (Opens Status/Photo) */}
-            <button
-              type="button"
-              onClick={() => setCreateModalOpen(true)}
-              title="Camera / Add Status"
-              className="p-2 text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition active:scale-95 cursor-pointer"
-            >
-              <Camera className="w-5 h-5 stroke-[2]" />
-            </button>
+            {canAccessAppPage(user, 'updates') && (
+              <button
+                type="button"
+                onClick={() => setCreateModalOpen(true)}
+                title="Camera / Add Status"
+                className="p-2 text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition active:scale-95 cursor-pointer"
+              >
+                <Camera className="w-5 h-5 stroke-[2]" />
+              </button>
+            )}
 
             {/* Main Action (+) Button */}
-            {mainTab === 'chats' ? (
+            {mainTab === 'chats' && canAccessAppPage(user, 'chats') ? (
               <button
                 type="button"
                 onClick={() => setIsNewChatOpen(true)}
@@ -663,49 +754,57 @@ export const Sidebar = () => {
                     </>
                   )}
 
-                  <button
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      setIsNewChatOpen(true);
-                    }}
-                    className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                  >
-                    <MessageSquarePlus className="w-4 h-4 text-emerald-500 flex-shrink-0" />
-                    <span className="font-medium">New Direct Chat</span>
-                  </button>
+                  {canAccessAppPage(user, 'chats') && (
+                    <button
+                      onClick={() => {
+                        setIsMenuOpen(false);
+                        setIsNewChatOpen(true);
+                      }}
+                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
+                    >
+                      <MessageSquarePlus className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                      <span className="font-medium">New Direct Chat</span>
+                    </button>
+                  )}
 
-                  <button
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      setIsCreateGroupOpen(true);
-                    }}
-                    className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                  >
-                    <Users className="w-4 h-4 text-sky-500 flex-shrink-0" />
-                    <span className="font-medium">New Group</span>
-                  </button>
+                  {canAccessAppPage(user, 'communities') && (
+                    <>
+                      <button
+                        onClick={() => {
+                          setIsMenuOpen(false);
+                          setIsCreateGroupOpen(true);
+                        }}
+                        className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
+                      >
+                        <Users className="w-4 h-4 text-sky-500 flex-shrink-0" />
+                        <span className="font-medium">New Group</span>
+                      </button>
 
-                  <button
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      setIsJoinGroupOpen(true);
-                    }}
-                    className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                  >
-                    <UserPlus className="w-4 h-4 text-indigo-500 flex-shrink-0" />
-                    <span className="font-medium">Join Group with Code</span>
-                  </button>
+                      <button
+                        onClick={() => {
+                          setIsMenuOpen(false);
+                          setIsJoinGroupOpen(true);
+                        }}
+                        className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
+                      >
+                        <UserPlus className="w-4 h-4 text-indigo-500 flex-shrink-0" />
+                        <span className="font-medium">Join Group with Code</span>
+                      </button>
+                    </>
+                  )}
 
-                  <button
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      setCreateModalOpen(true);
-                    }}
-                    className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                  >
-                    <Radio className="w-4 h-4 text-purple-500 flex-shrink-0" />
-                    <span className="font-medium">Post Pulse Story</span>
-                  </button>
+                  {canAccessAppPage(user, 'updates') && (
+                    <button
+                      onClick={() => {
+                        setIsMenuOpen(false);
+                        setCreateModalOpen(true);
+                      }}
+                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
+                    >
+                      <Radio className="w-4 h-4 text-purple-500 flex-shrink-0" />
+                      <span className="font-medium">Post Pulse Story</span>
+                    </button>
+                  )}
 
                   {showFriendMatch && (
                     <button
@@ -816,6 +915,7 @@ export const Sidebar = () => {
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
+                ref={searchInputRef}
                 type="text"
                 placeholder="Search"
                 value={searchQuery}
@@ -1753,84 +1853,94 @@ export const Sidebar = () => {
         {/* ============================================================ */}
         <div className="h-16 border-t border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-950/90 backdrop-blur-xl flex items-center justify-around px-2 z-30 flex-shrink-0 shadow-lg">
           {/* 1. Updates (Status) */}
-          <button
-            type="button"
-            onClick={() => setMainTab('updates')}
-            className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer relative ${mainTab === 'updates'
-              ? 'text-emerald-600 dark:text-emerald-400 font-bold'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-          >
-            <div className="relative">
-              <CircleDashed className={`w-5 h-5 stroke-[2] ${mainTab === 'updates' ? 'stroke-[2.5]' : ''}`} />
-              {hasAnyUnviewed && (
-                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-950" />
-              )}
-            </div>
-            <span className="text-[10px] mt-0.5 tracking-tight font-medium">Pulse Story</span>
-          </button>
+          {canAccessAppPage(user, 'updates') && (
+            <button
+              type="button"
+              onClick={() => setMainTab('updates')}
+              className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer relative ${mainTab === 'updates'
+                ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+            >
+              <div className="relative">
+                <CircleDashed className={`w-5 h-5 stroke-[2] ${mainTab === 'updates' ? 'stroke-[2.5]' : ''}`} />
+                {hasAnyUnviewed && (
+                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-950" />
+                )}
+              </div>
+              <span className="text-[10px] mt-0.5 tracking-tight font-medium">Pulse Story</span>
+            </button>
+          )}
 
           {/* 2. Calls */}
-          <button
-            type="button"
-            onClick={() => setMainTab('calls')}
-            className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer relative ${mainTab === 'calls'
-              ? 'text-emerald-600 dark:text-emerald-400 font-bold'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-          >
-            <Phone className={`w-5 h-5 stroke-[2] ${mainTab === 'calls' ? 'stroke-[2.5]' : ''}`} />
-            <span className="text-[10px] mt-0.5 tracking-tight font-medium">Calls</span>
-          </button>
+          {canAccessAppPage(user, 'calls') && (
+            <button
+              type="button"
+              onClick={() => setMainTab('calls')}
+              className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer relative ${mainTab === 'calls'
+                ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+            >
+              <Phone className={`w-5 h-5 stroke-[2] ${mainTab === 'calls' ? 'stroke-[2.5]' : ''}`} />
+              <span className="text-[10px] mt-0.5 tracking-tight font-medium">Calls</span>
+            </button>
+          )}
 
           {/* 3. Communities (Groups) */}
-          <button
-            type="button"
-            onClick={() => setMainTab('communities')}
-            className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer relative ${mainTab === 'communities'
-              ? 'text-emerald-600 dark:text-emerald-400 font-bold'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-          >
-            <Users className={`w-5 h-5 stroke-[2] ${mainTab === 'communities' ? 'stroke-[2.5]' : ''}`} />
-            <span className="text-[10px] mt-0.5 tracking-tight font-medium">Communities</span>
-          </button>
+          {canAccessAppPage(user, 'communities') && (
+            <button
+              type="button"
+              onClick={() => setMainTab('communities')}
+              className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer relative ${mainTab === 'communities'
+                ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+            >
+              <Users className={`w-5 h-5 stroke-[2] ${mainTab === 'communities' ? 'stroke-[2.5]' : ''}`} />
+              <span className="text-[10px] mt-0.5 tracking-tight font-medium">Communities</span>
+            </button>
+          )}
 
           {/* 4. Chats (Main) */}
-          <button
-            type="button"
-            onClick={() => setMainTab('chats')}
-            className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer relative ${mainTab === 'chats'
-              ? 'text-emerald-600 dark:text-emerald-400 font-bold'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-          >
-            <div className="relative">
-              <MessageSquare className={`w-5 h-5 stroke-[2] ${mainTab === 'chats' ? 'fill-emerald-600/10 stroke-[2.5]' : ''}`} />
-              {totalUnreadChats > 0 && (
-                <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-white font-bold text-[9px] leading-none flex items-center justify-center shadow-xs">
-                  {totalUnreadChats}
-                </span>
-              )}
-            </div>
-            <span className="text-[10px] mt-0.5 tracking-tight font-medium">Chats</span>
-          </button>
+          {canAccessAppPage(user, 'chats') && (
+            <button
+              type="button"
+              onClick={() => setMainTab('chats')}
+              className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer relative ${mainTab === 'chats'
+                ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+            >
+              <div className="relative">
+                <MessageSquare className={`w-5 h-5 stroke-[2] ${mainTab === 'chats' ? 'fill-emerald-600/10 stroke-[2.5]' : ''}`} />
+                {totalUnreadChats > 0 && (
+                  <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-white font-bold text-[9px] leading-none flex items-center justify-center shadow-xs">
+                    {totalUnreadChats}
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] mt-0.5 tracking-tight font-medium">Chats</span>
+            </button>
+          )}
 
           {/* 5. Settings */}
-          <button
-            type="button"
-            onClick={() => {
-              setMainTab('settings');
-              setMobileSettingsOpen(false);
-            }}
-            className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer relative ${mainTab === 'settings'
-              ? 'text-emerald-600 dark:text-emerald-400 font-bold'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-          >
-            <Settings className={`w-5 h-5 stroke-[2] ${mainTab === 'settings' ? 'stroke-[2.5]' : ''}`} />
-            <span className="text-[10px] mt-0.5 tracking-tight font-medium">Settings</span>
-          </button>
+          {canAccessAppPage(user, 'settings') && (
+            <button
+              type="button"
+              onClick={() => {
+                setMainTab('settings');
+                setMobileSettingsOpen(false);
+              }}
+              className={`flex flex-col items-center justify-center flex-1 py-1 transition-all cursor-pointer relative ${mainTab === 'settings'
+                ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+            >
+              <Settings className={`w-5 h-5 stroke-[2] ${mainTab === 'settings' ? 'stroke-[2.5]' : ''}`} />
+              <span className="text-[10px] mt-0.5 tracking-tight font-medium">Settings</span>
+            </button>
+          )}
         </div>
 
         {/* Desktop Resize Handle */}

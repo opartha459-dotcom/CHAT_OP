@@ -48,7 +48,8 @@ import {
   ChevronUp,
   HelpCircle,
   MapPin,
-  Code2
+  Code2,
+  Keyboard
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
@@ -57,6 +58,7 @@ import { useChat } from '../../context/ChatContext';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { MyLocationsPanel } from './MyLocationsPanel';
 import { DeveloperModePanel } from './DeveloperModePanel';
+import { ShortcutsPanel } from './ShortcutsPanel';
 import { Avatar } from '../common/Avatar';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 
@@ -985,6 +987,7 @@ export const SettingsPanel = ({
     { id: 'appearance', label: 'Appearance & Sound', icon: Palette },
     { id: 'locations', label: 'My Locations', icon: MapPin },
     { id: 'developer', label: 'Developer Option', icon: Code2 },
+    { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: Keyboard },
     { id: 'install', label: 'Install on Phone', icon: Smartphone },
     { id: 'sessions', label: 'Devices & Sessions', icon: Laptop },
     { id: 'account', label: 'Account & Security', icon: KeyRound }
@@ -2652,6 +2655,17 @@ export const SettingsPanel = ({
                 <p className="text-xs text-slate-500">Request admin verification to enable Developer Mode and publish apps.</p>
               </div>
               <DeveloperModePanel />
+            </div>
+          )}
+
+          {/* Keyboard Shortcuts Tab */}
+          {activeTab === 'shortcuts' && (
+            <div className="space-y-4 p-1">
+              <div>
+                <h3 className="text-base font-bold text-white mb-0.5">Keyboard Shortcuts</h3>
+                <p className="text-xs text-slate-500">Customize Ctrl+A and navigation shortcuts across PulseChat.</p>
+              </div>
+              <ShortcutsPanel />
             </div>
           )}
 

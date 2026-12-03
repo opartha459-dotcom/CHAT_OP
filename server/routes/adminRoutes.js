@@ -88,7 +88,9 @@ const {
   deleteApp,
   reorderApps,
   getDeveloperRequests,
-  reviewDeveloperRequest
+  reviewDeveloperRequest,
+  clearAppBugReports,
+  deleteDeveloperRequest
 } = require('../controllers/exploreAppsController');
 
 router.use(protect);
@@ -148,8 +150,10 @@ router.post('/apps', requirePermission('system.manage_settings'), createApp);
 router.put('/apps/reorder', requirePermission('system.manage_settings'), reorderApps);
 router.put('/apps/:id', requirePermission('system.manage_settings'), updateApp);
 router.delete('/apps/:id', requirePermission('system.manage_settings'), deleteApp);
+router.delete('/apps/:id/bug-reports', requirePermission('system.manage_settings'), clearAppBugReports);
 router.get('/developers', requireAnyPermission(['system.manage_settings', 'users.view']), getDeveloperRequests);
 router.put('/developers/:userId/review', requireAnyPermission(['system.manage_settings', 'users.edit']), reviewDeveloperRequest);
+router.delete('/developers/:userId', requireAnyPermission(['system.manage_settings', 'users.edit']), deleteDeveloperRequest);
 
 // Scheduled Maintenance Management
 router.get('/maintenance', requirePermission('system.manage_maintenance'), getMaintenanceSchedules);

@@ -15,6 +15,7 @@ import {
   Trash2,
   Check
 } from 'lucide-react';
+import { getShortcuts, matchesShortcut, isTypingTarget } from '../../utils/shortcuts';
 
 /**
  * Reusable, responsive GridListView component.
@@ -233,6 +234,29 @@ export const GridListView = ({
       .map((item, idx) => getItemId(item, idx));
     onSelectionChange(allIds);
   };
+
+  useEffect(() => {
+    if (!selectable || !onSelectionChange) return;
+    const handleKeyDown = (e) => {
+      if (isTypingTarget(e.target)) return;
+      const shortcuts = getShortcuts();
+      if (matchesShortcut(e, shortcuts.selectAll)) {
+        e.preventDefault();
+        const allIds = processedItems
+          .filter((item) => isItemSelectable(item))
+          .map((item, idx) => getItemId(item, idx));
+        if (allIds.length > 0 && allIds.every((id) => selectedSet.has(id))) {
+          onSelectionChange([]);
+        } else {
+          onSelectionChange(allIds);
+        }
+      } else if (matchesShortcut(e, shortcuts.clearSelection) && selectedIds.length > 0) {
+        onSelectionChange([]);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectable, onSelectionChange, processedItems, selectedIds, selectedSet, isItemSelectable]);
 
   const renderSelectCheckbox = (item, idx, extraClass = '') => {
     if (!selectable || !isItemSelectable(item)) return null;

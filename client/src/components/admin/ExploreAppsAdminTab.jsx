@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Plus, Edit3, Trash2, Save, X, ExternalLink, Star, ToggleLeft, ToggleRight,
   Loader2, AlertCircle, Check, Grid3x3, Image as ImageIcon, Upload, Video,
-  FileImage, Film, Code2, ShieldCheck, XCircle, Clock, Bug
+  FileImage, Film, Code2, ShieldCheck, XCircle, Clock, Bug, MessageCircle, Search
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -376,9 +376,10 @@ export const AppFormModal = ({
   );
 };
 
-export const AppBugReportsModal = ({ app, token, onClose, onUpdated }) => {
+export const AppBugReportsModal = ({ app, token, onClose, onUpdated, allowBulkDelete = true }) => {
   const [reports, setReports] = useState(app?.bugReports || []);
   const [savingId, setSavingId] = useState(null);
+  const [clearing, setClearing] = useState(false);
   const [notes, setNotes] = useState({});
 
   const updateStatus = async (reportId, status) => {
@@ -401,17 +402,79 @@ export const AppBugReportsModal = ({ app, token, onClose, onUpdated }) => {
     setSavingId(null);
   };
 
+  const deleteSingleReport = async (reportId) => {
+    if (!window.confirm('Delete this bug report from the database?')) return;
+    setSavingId(reportId);
+    try {
+      const res = await fetch(`/api/explore-apps/${app._id}/bug-reports/${reportId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (data.success) {
+        setReports(data.bugReports || []);
+        onUpdated?.({ ...app, bugReports: data.bugReports || [] });
+      }
+    } catch {}
+    setSavingId(null);
+  };
+
+  const clearReports = async (onlyResolved) => {
+    const msg = onlyResolved
+      ? 'Delete all resolved bug reports for this app?'
+      : 'Delete ALL bug reports for this app from the database?';
+    if (!window.confirm(msg)) return;
+    setClearing(true);
+    try {
+      const url = `/api/admin/apps/${app._id}/bug-reports${onlyResolved ? '?status=resolved' : ''}`;
+      const res = await fetch(url, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (data.success) {
+        setReports(data.bugReports || []);
+        onUpdated?.({ ...app, bugReports: data.bugReports || [] });
+      }
+    } catch {}
+    setClearing(false);
+  };
+
+  const resolvedCount = reports.filter((r) => r.status === 'resolved').length;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
       <div className="bg-[#13102a] border border-violet-900/50 rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col p-5 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <Bug size={16} className="text-amber-400" />
             <span className="font-bold text-white text-sm">Bug Reports — {app?.name}</span>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400">
-            <X size={16} />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {allowBulkDelete && resolvedCount > 0 && (
+              <button
+                type="button"
+                disabled={clearing}
+                onClick={() => clearReports(true)}
+                className="px-2.5 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-700/40 text-[11px] font-semibold cursor-pointer"
+              >
+                Clear Resolved ({resolvedCount})
+              </button>
+            )}
+            {allowBulkDelete && reports.length > 0 && (
+              <button
+                type="button"
+                disabled={clearing}
+                onClick={() => clearReports(false)}
+                className="px-2.5 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900/60 text-rose-300 border border-rose-700/40 text-[11px] font-semibold cursor-pointer"
+              >
+                Delete All
+              </button>
+            )}
+            <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400">
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto space-y-2.5">
@@ -422,17 +485,28 @@ export const AppBugReportsModal = ({ app, token, onClose, onUpdated }) => {
               <div key={r._id} className="bg-[#1E1833] border border-violet-900/40 rounded-xl p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-xs text-white">{r.title}</span>
-                  <span
-                    className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
-                      r.status === 'resolved'
-                        ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/40'
-                        : r.status === 'in_progress'
-                        ? 'bg-amber-950/60 text-amber-300 border-amber-700/40'
-                        : 'bg-rose-950/60 text-rose-300 border-rose-700/40'
-                    }`}
-                  >
-                    {r.status.replace('_', ' ')}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
+                        r.status === 'resolved'
+                          ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/40'
+                          : r.status === 'in_progress'
+                          ? 'bg-amber-950/60 text-amber-300 border-amber-700/40'
+                          : 'bg-rose-950/60 text-rose-300 border-rose-700/40'
+                      }`}
+                    >
+                      {r.status.replace('_', ' ')}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingId === r._id}
+                      onClick={() => deleteSingleReport(r._id)}
+                      className="p-1 rounded-lg hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 cursor-pointer"
+                      title="Delete bug report"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
                 </div>
                 <p className="text-xs text-slate-300">{r.description}</p>
                 <div className="text-[10px] text-slate-500">
@@ -471,11 +545,75 @@ export const AppBugReportsModal = ({ app, token, onClose, onUpdated }) => {
   );
 };
 
+const AppCommentsModal = ({ app, token, onClose, onUpdated }) => {
+  const [comments, setComments] = useState(app?.comments || []);
+  const [deletingId, setDeletingId] = useState(null);
+
+  const handleDeleteComment = async (commentId) => {
+    if (!window.confirm('Delete this comment?')) return;
+    setDeletingId(commentId);
+    try {
+      const res = await fetch(`/api/explore-apps/${app._id}/comments/${commentId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (data.success) {
+        setComments(data.comments || []);
+        onUpdated?.({ ...app, comments: data.comments || [] });
+      }
+    } catch {}
+    setDeletingId(null);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+      <div className="bg-[#13102a] border border-violet-900/50 rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <MessageCircle size={16} className="text-violet-400" />
+            <span className="font-bold text-white text-sm">Comments — {app?.name} ({comments.length})</span>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto space-y-2">
+          {comments.length === 0 ? (
+            <div className="text-center text-xs text-slate-500 py-8">No comments on this app yet.</div>
+          ) : (
+            comments.map((c) => (
+              <div key={c._id} className="bg-[#1E1833] border border-violet-900/40 rounded-xl p-3 flex items-start justify-between gap-2">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-xs font-semibold text-violet-300">{c.displayName || c.username || 'User'}</div>
+                  <p className="text-xs text-slate-200 break-words">{c.text}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={deletingId === c._id}
+                  onClick={() => handleDeleteComment(c._id)}
+                  className="p-1.5 rounded-lg hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 cursor-pointer shrink-0"
+                  title="Delete comment"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const ExploreAppsAdminTab = ({ token, showMsg }) => {
   const [subTab, setSubTab] = useState('apps'); // 'apps' | 'developers'
   const [devFilter, setDevFilter] = useState('all'); // 'all' | 'pending' | 'approved' | 'rejected'
+  const [appFilter, setAppFilter] = useState('all'); // 'all' | 'enabled' | 'disabled' | 'featured'
+  const [appSearch, setAppSearch] = useState('');
   const [apps, setApps] = useState([]);
   const [bugModalApp, setBugModalApp] = useState(null);
+  const [commentsModalApp, setCommentsModalApp] = useState(null);
   const [devRequests, setDevRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingDevs, setLoadingDevs] = useState(true);
@@ -547,6 +685,28 @@ export const ExploreAppsAdminTab = ({ token, showMsg }) => {
     }
   };
 
+  const handleDeleteDeveloperRequest = async (userId) => {
+    if (!window.confirm('Clear this developer request record from the database?')) return;
+    setReviewingId(userId);
+    try {
+      const res = await fetch(`/api/admin/developers/${userId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (data.success) {
+        setDevRequests((prev) => prev.filter((u) => u._id !== userId));
+        showMsg('Developer record cleared.');
+      } else {
+        showMsg(data.message || 'Failed to clear record.');
+      }
+    } catch {
+      showMsg('Network error.');
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
   const handleSaved = (app, isNew) => {
     if (isNew) {
       setApps(a => [app, ...a]);
@@ -601,6 +761,26 @@ export const ExploreAppsAdminTab = ({ token, showMsg }) => {
   }
 
   const pendingCount = devRequests.filter((r) => r.developerAccess?.status === 'pending').length;
+  const openBugsCount = apps.reduce(
+    (acc, a) => acc + (a.bugReports || []).filter((b) => b.status !== 'resolved').length,
+    0
+  );
+  const enabledAppsCount = apps.filter((a) => a.isEnabled).length;
+  const featuredAppsCount = apps.filter((a) => a.isFeatured).length;
+
+  const filteredApps = apps.filter((a) => {
+    const q = appSearch.trim().toLowerCase();
+    const matchQ =
+      !q ||
+      a.name?.toLowerCase().includes(q) ||
+      a.category?.toLowerCase().includes(q) ||
+      a.createdBy?.username?.toLowerCase().includes(q);
+    if (!matchQ) return false;
+    if (appFilter === 'enabled') return a.isEnabled;
+    if (appFilter === 'disabled') return !a.isEnabled;
+    if (appFilter === 'featured') return a.isFeatured;
+    return true;
+  });
 
   return (
     <div className="space-y-4">
@@ -625,6 +805,42 @@ export const ExploreAppsAdminTab = ({ token, showMsg }) => {
           }}
         />
       )}
+
+      {commentsModalApp && (
+        <AppCommentsModal
+          app={commentsModalApp}
+          token={token}
+          onClose={() => setCommentsModalApp(null)}
+          onUpdated={(updated) => {
+            setCommentsModalApp(updated);
+            setApps((prev) => prev.map((a) => (a._id === updated._id ? updated : a)));
+          }}
+        />
+      )}
+
+      {/* Summary Stats */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="bg-[#1E1833] border border-violet-900/40 rounded-2xl p-3.5">
+          <div className="text-[11px] text-slate-400 font-medium">Total Apps</div>
+          <div className="text-xl font-bold text-white mt-0.5">{apps.length}</div>
+          <div className="text-[10px] text-emerald-400">{enabledAppsCount} active</div>
+        </div>
+        <div className="bg-[#1E1833] border border-violet-900/40 rounded-2xl p-3.5">
+          <div className="text-[11px] text-slate-400 font-medium">Featured</div>
+          <div className="text-xl font-bold text-amber-300 mt-0.5">{featuredAppsCount}</div>
+          <div className="text-[10px] text-slate-500">Highlighted apps</div>
+        </div>
+        <div className="bg-[#1E1833] border border-violet-900/40 rounded-2xl p-3.5">
+          <div className="text-[11px] text-slate-400 font-medium">Open Bugs</div>
+          <div className="text-xl font-bold text-rose-300 mt-0.5">{openBugsCount}</div>
+          <div className="text-[10px] text-slate-500">Unresolved reports</div>
+        </div>
+        <div className="bg-[#1E1833] border border-violet-900/40 rounded-2xl p-3.5">
+          <div className="text-[11px] text-slate-400 font-medium">Dev Requests</div>
+          <div className="text-xl font-bold text-violet-300 mt-0.5">{pendingCount}</div>
+          <div className="text-[10px] text-amber-400">Pending approval</div>
+        </div>
+      </div>
 
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
@@ -789,6 +1005,15 @@ export const ExploreAppsAdminTab = ({ token, showMsg }) => {
                         <XCircle size={13} /> Revoke
                       </button>
                     )}
+                    <button
+                      type="button"
+                      disabled={reviewingId === reqUser._id}
+                      onClick={() => handleDeleteDeveloperRequest(reqUser._id)}
+                      className="p-1.5 rounded-lg hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 border border-violet-900/40 cursor-pointer disabled:opacity-50"
+                      title="Delete / clear developer record from database"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                 </div>
               );
@@ -796,84 +1021,150 @@ export const ExploreAppsAdminTab = ({ token, showMsg }) => {
             </div>
           </div>
         )
-      ) : apps.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-12 text-center">
-          <Grid3x3 size={36} className="text-slate-700 mb-3" />
-          <div className="text-slate-500 text-sm">No applications yet. Add one to get started.</div>
-        </div>
       ) : (
-        <div className="space-y-2">
-          {apps.map(app => (
-            <div
-              key={app._id}
-              className="bg-[#1E1833] border border-violet-900/40 rounded-xl p-3 flex items-center gap-3"
-            >
-              {app.iconUrl ? (
-                <img src={app.iconUrl} alt="" className="w-10 h-10 rounded-lg object-cover border border-violet-900/30 shrink-0" />
-              ) : (
-                <div className="w-10 h-10 rounded-lg bg-violet-900/40 flex items-center justify-center shrink-0 text-violet-300 font-bold">
-                  {app.name[0]?.toUpperCase()}
-                </div>
-              )}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-white text-sm font-semibold truncate">{app.name}</span>
-                  {app.category && (
-                    <span className="text-[11px] bg-violet-900/40 text-violet-300 px-2 py-0.5 rounded-full border border-violet-700/30">
-                      {app.category}
-                    </span>
-                  )}
-                  {app.isFeatured && (
-                    <span className="text-xs bg-amber-900/40 text-amber-300 px-1.5 py-0.5 rounded-full border border-amber-700/30 flex items-center gap-0.5">
-                      <Star size={9} className="fill-amber-300" /> Featured
-                    </span>
-                  )}
-                  {!app.isEnabled && (
-                    <span className="text-xs bg-slate-800 text-slate-500 px-1.5 py-0.5 rounded-full">Disabled</span>
-                  )}
-                </div>
-                <div className="text-xs text-slate-500 truncate">
-                  {app.applicationUrl}
-                  {app.createdBy?.username && ` · by @${app.createdBy.username}`}
-                </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setBugModalApp(app)}
-                  className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-amber-700/40 text-amber-300 hover:bg-amber-900/20 cursor-pointer"
-                  title="View bug reports"
-                >
-                  <Bug size={12} />
-                  <span>{(app.bugReports || []).filter((b) => b.status !== 'resolved').length}</span>
-                </button>
-                <button
-                  onClick={() => handleToggle(app, 'isEnabled')}
-                  className={`text-xs px-2 py-1 rounded-lg border transition-colors ${
-                    app.isEnabled
-                      ? 'border-emerald-700/50 text-emerald-400 hover:bg-emerald-900/20'
-                      : 'border-slate-700 text-slate-500 hover:bg-slate-800'
-                  }`}
-                  title={app.isEnabled ? 'Disable' : 'Enable'}
-                >
-                  {app.isEnabled ? 'On' : 'Off'}
-                </button>
-                <button
-                  onClick={() => setModalApp(app)}
-                  className="p-1.5 rounded-lg hover:bg-violet-900/30 text-violet-400"
-                >
-                  <Edit3 size={14} />
-                </button>
-                <button
-                  onClick={() => handleDelete(app._id)}
-                  disabled={deleting === app._id}
-                  className="p-1.5 rounded-lg hover:bg-red-900/30 text-red-400"
-                >
-                  {deleting === app._id ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                </button>
-              </div>
+        <div className="space-y-3">
+          {/* Search & Status Filters */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <input
+                value={appSearch}
+                onChange={(e) => setAppSearch(e.target.value)}
+                placeholder="Search by app name, category, or @developer..."
+                className="w-full pl-8 pr-3 py-2 bg-[#120e24] border border-violet-900/40 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
+              />
             </div>
-          ))}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'enabled', label: 'Enabled' },
+                { id: 'disabled', label: 'Disabled' },
+                { id: 'featured', label: 'Featured' }
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setAppFilter(f.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition ${
+                    appFilter === f.id
+                      ? 'bg-violet-600/30 border-violet-500 text-violet-200'
+                      : 'bg-[#1E1833] border-violet-900/40 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredApps.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <Grid3x3 size={36} className="text-slate-700 mb-3" />
+              <div className="text-slate-500 text-sm">No matching applications.</div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {filteredApps.map((app) => (
+                <div
+                  key={app._id}
+                  className="bg-[#1E1833] border border-violet-900/40 rounded-2xl p-3.5 flex items-center gap-3 flex-wrap sm:flex-nowrap"
+                >
+                  {app.iconUrl ? (
+                    <img
+                      src={app.iconUrl}
+                      alt=""
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      className="w-10 h-10 rounded-xl object-cover border border-violet-900/30 shrink-0 bg-[#120e24]"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-xl bg-violet-900/40 flex items-center justify-center shrink-0 text-violet-300 font-bold">
+                      {app.name[0]?.toUpperCase()}
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-white text-sm font-semibold truncate">{app.name}</span>
+                      {app.category && (
+                        <span className="text-[11px] bg-violet-900/40 text-violet-300 px-2 py-0.5 rounded-full border border-violet-700/30">
+                          {app.category}
+                        </span>
+                      )}
+                      {app.isFeatured && (
+                        <span className="text-xs bg-amber-900/40 text-amber-300 px-1.5 py-0.5 rounded-full border border-amber-700/30 flex items-center gap-0.5">
+                          <Star size={9} className="fill-amber-300" /> Featured
+                        </span>
+                      )}
+                      {!app.isEnabled && (
+                        <span className="text-xs bg-slate-800 text-slate-500 px-1.5 py-0.5 rounded-full">Disabled</span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-500 truncate">
+                      {app.applicationUrl}
+                      {app.createdBy?.username && ` · by @${app.createdBy.username}`}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => handleToggle(app, 'isFeatured')}
+                      className={`p-1.5 rounded-lg border cursor-pointer transition ${
+                        app.isFeatured
+                          ? 'border-amber-600/50 bg-amber-950/40 text-amber-300'
+                          : 'border-violet-900/40 text-slate-400 hover:text-amber-300'
+                      }`}
+                      title={app.isFeatured ? 'Unfeature' : 'Mark as Featured'}
+                    >
+                      <Star size={13} className={app.isFeatured ? 'fill-amber-300' : ''} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCommentsModalApp(app)}
+                      className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-violet-900/40 text-violet-300 hover:bg-violet-900/30 cursor-pointer"
+                      title="Manage comments"
+                    >
+                      <MessageCircle size={12} />
+                      <span>{(app.comments || []).length}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBugModalApp(app)}
+                      className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-amber-700/40 text-amber-300 hover:bg-amber-900/20 cursor-pointer"
+                      title="Manage bug reports"
+                    >
+                      <Bug size={12} />
+                      <span>{(app.bugReports || []).filter((b) => b.status !== 'resolved').length}</span>
+                    </button>
+                    <button
+                      onClick={() => handleToggle(app, 'isEnabled')}
+                      className={`text-xs px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                        app.isEnabled
+                          ? 'border-emerald-700/50 text-emerald-400 hover:bg-emerald-900/20'
+                          : 'border-slate-700 text-slate-500 hover:bg-slate-800'
+                      }`}
+                      title={app.isEnabled ? 'Disable' : 'Enable'}
+                    >
+                      {app.isEnabled ? 'On' : 'Off'}
+                    </button>
+                    <button
+                      onClick={() => setModalApp(app)}
+                      className="p-1.5 rounded-lg hover:bg-violet-900/30 text-violet-400 cursor-pointer"
+                      title="Edit app"
+                    >
+                      <Edit3 size={14} />
+                    </button>
+                    <button
+                      onClick={() => handleDelete(app._id)}
+                      disabled={deleting === app._id}
+                      className="p-1.5 rounded-lg hover:bg-red-900/30 text-red-400 cursor-pointer"
+                      title="Delete app"
+                    >
+                      {deleting === app._id ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

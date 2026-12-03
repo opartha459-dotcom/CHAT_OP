@@ -1,63 +1,155 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  ToggleLeft, ToggleRight, Loader2, Save, AlertCircle, Check,
-  Heart, MapPin, Grid3x3, Image as ImageIcon, Sliders, RefreshCw
+  ToggleLeft, ToggleRight, Loader2, Save, Heart, MapPin, Grid3x3,
+  Image as ImageIcon, Sliders, MessageSquare, Phone, CircleDashed,
+  Bell, Lock, Mic, BarChart2, Users, Code2, ShieldCheck, FileText
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 
-const FEATURE_DEFS = [
+const FEATURE_GROUPS = [
   {
-    key: 'friendMatchEnabled',
-    label: 'Friend Match',
-    desc: 'Location-based friend recommendation system',
-    icon: Heart,
-    color: 'violet'
+    title: 'Discovery, Apps & Media',
+    items: [
+      {
+        key: 'friendMatchEnabled',
+        label: 'Friend Match',
+        desc: 'Location-based friend recommendation system',
+        icon: Heart,
+        color: 'violet'
+      },
+      {
+        key: 'locationMatchingEnabled',
+        label: 'Location-based Matching',
+        desc: 'Use saved address data to find nearby users',
+        icon: MapPin,
+        color: 'indigo'
+      },
+      {
+        key: 'exploreAppsEnabled',
+        label: 'Explore Apps',
+        desc: 'App showcase marketplace for users',
+        icon: Grid3x3,
+        color: 'cyan'
+      },
+      {
+        key: 'developerModeEnabled',
+        label: 'Developer Mode',
+        desc: 'Allow users to request developer verification & submit apps',
+        icon: Code2,
+        color: 'violet'
+      },
+      {
+        key: 'imageUploadEnabled',
+        label: 'Image Upload',
+        desc: 'Allow image uploads across the application',
+        icon: ImageIcon,
+        color: 'emerald'
+      },
+      {
+        key: 'customAvatarUpload',
+        label: 'Custom Avatar Upload',
+        desc: 'Allow users to upload custom profile pictures',
+        icon: ImageIcon,
+        color: 'emerald'
+      }
+    ]
   },
   {
-    key: 'locationMatchingEnabled',
-    label: 'Location-based Matching',
-    desc: 'Use address data to find nearby users',
-    icon: MapPin,
-    color: 'indigo'
+    title: 'Core Messaging & Communication',
+    items: [
+      {
+        key: 'chatEnabled',
+        label: 'Messaging & Chats',
+        desc: 'Enable direct and group chat messaging',
+        icon: MessageSquare,
+        color: 'indigo'
+      },
+      {
+        key: 'statusesEnabled',
+        label: 'Pulse Stories',
+        desc: 'Enable user & official status stories',
+        icon: CircleDashed,
+        color: 'violet'
+      },
+      {
+        key: 'callsEnabled',
+        label: 'Audio & Video Calls',
+        desc: 'Enable WebRTC voice and video calling',
+        icon: Phone,
+        color: 'emerald'
+      },
+      {
+        key: 'voiceMessagesEnabled',
+        label: 'Voice Messages',
+        desc: 'Allow recording and sending voice notes',
+        icon: Mic,
+        color: 'cyan'
+      },
+      {
+        key: 'fileSharingEnabled',
+        label: 'File Sharing',
+        desc: 'Allow file and document attachments in chats',
+        icon: FileText,
+        color: 'indigo'
+      },
+      {
+        key: 'pollsEnabled',
+        label: 'Polls',
+        desc: 'Allow creating interactive polls in chats & stories',
+        icon: BarChart2,
+        color: 'violet'
+      }
+    ]
   },
   {
-    key: 'exploreAppsEnabled',
-    label: 'Explore Apps',
-    desc: 'App showcase marketplace for users',
-    icon: Grid3x3,
-    color: 'cyan'
-  },
-  {
-    key: 'developerModeEnabled',
-    label: 'Developer Mode',
-    desc: 'Allow users to request developer verification & submit apps',
-    icon: Sliders,
-    color: 'violet'
-  },
-  {
-    key: 'imageUploadEnabled',
-    label: 'Image Upload',
-    desc: 'Allow users to upload images throughout the app',
-    icon: ImageIcon,
-    color: 'emerald'
-  },
-  {
-    key: 'customAvatarUpload',
-    label: 'Custom Avatar Upload',
-    desc: 'Allow users to upload custom profile pictures',
-    icon: ImageIcon,
-    color: 'emerald'
+    title: 'Platform, Security & Access',
+    items: [
+      {
+        key: 'e2eeEnabled',
+        label: 'End-to-End Encryption',
+        desc: 'Client-side cryptographic message encryption',
+        icon: Lock,
+        color: 'emerald'
+      },
+      {
+        key: 'userRegistrationEnabled',
+        label: 'User Registration',
+        desc: 'Allow new users to create accounts',
+        icon: Users,
+        color: 'cyan'
+      },
+      {
+        key: 'announcementsEnabled',
+        label: 'System Announcements',
+        desc: 'Show global admin announcement banners',
+        icon: Bell,
+        color: 'violet'
+      },
+      {
+        key: 'notificationsEnabled',
+        label: 'Push Notifications',
+        desc: 'Enable browser & mobile call/message alerts',
+        icon: Bell,
+        color: 'indigo'
+      },
+      {
+        key: 'allowOldDataRequests',
+        label: 'Account Data Requests',
+        desc: 'Allow users to request old account data recovery',
+        icon: ShieldCheck,
+        color: 'emerald'
+      }
+    ]
   }
 ];
 
 const colorMap = {
-  violet: { text: 'text-violet-400', bg: 'bg-violet-900/20', on: 'text-violet-400', off: 'text-slate-600' },
-  indigo: { text: 'text-indigo-400', bg: 'bg-indigo-900/20', on: 'text-indigo-400', off: 'text-slate-600' },
-  cyan: { text: 'text-cyan-400', bg: 'bg-cyan-900/20', on: 'text-cyan-400', off: 'text-slate-600' },
-  emerald: { text: 'text-emerald-400', bg: 'bg-emerald-900/20', on: 'text-emerald-400', off: 'text-slate-600' }
+  violet: { text: 'text-violet-400', bg: 'bg-violet-900/25', on: 'text-violet-400' },
+  indigo: { text: 'text-indigo-400', bg: 'bg-indigo-900/25', on: 'text-indigo-400' },
+  cyan: { text: 'text-cyan-400', bg: 'bg-cyan-900/25', on: 'text-cyan-400' },
+  emerald: { text: 'text-emerald-400', bg: 'bg-emerald-900/25', on: 'text-emerald-400' }
 };
 
-export const FeatureManagementTab = ({ token, currentSettings, onSettingsSaved, showMsg }) => {
+export const FeatureManagementTab = ({ token, onSettingsSaved, showMsg }) => {
   const [flags, setFlags] = useState({});
   const [radius, setRadius] = useState({ default: 50, max: 500 });
   const [loading, setLoading] = useState(true);
@@ -82,10 +174,12 @@ export const FeatureManagementTab = ({ token, currentSettings, onSettingsSaved, 
     setLoading(false);
   }, [token]);
 
-  useEffect(() => { loadFlags(); }, [loadFlags]);
+  useEffect(() => {
+    loadFlags();
+  }, [loadFlags]);
 
   const handleToggle = (key) => {
-    setFlags(f => ({ ...f, [key]: !f[key] }));
+    setFlags((f) => ({ ...f, [key]: f[key] === false }));
   };
 
   const handleSave = async () => {
@@ -97,8 +191,8 @@ export const FeatureManagementTab = ({ token, currentSettings, onSettingsSaved, 
         body: JSON.stringify({
           featureFlags: {
             ...flags,
-            defaultMatchingRadius: Number(radius.default),
-            maximumMatchingRadius: Number(radius.max)
+            defaultMatchingRadius: Number(radius.default) || 50,
+            maximumMatchingRadius: Number(radius.max) || 500
           }
         })
       });
@@ -107,10 +201,10 @@ export const FeatureManagementTab = ({ token, currentSettings, onSettingsSaved, 
         showMsg('Feature settings saved!');
         if (onSettingsSaved) onSettingsSaved(data.settings);
       } else {
-        showMsg(data.message || 'Save failed.', 'error');
+        showMsg(data.message || 'Save failed.');
       }
     } catch {
-      showMsg('Network error.', 'error');
+      showMsg('Network error.');
     } finally {
       setSaving(false);
     }
@@ -125,58 +219,77 @@ export const FeatureManagementTab = ({ token, currentSettings, onSettingsSaved, 
   }
 
   return (
-    <div className="space-y-5 max-w-2xl">
-      <div>
-        <h2 className="text-white font-bold text-lg">Feature Management</h2>
-        <p className="text-slate-400 text-xs mt-0.5">Control which features are available to users. Changes take effect immediately.</p>
+    <div className="space-y-6 max-w-4xl">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h2 className="text-white font-bold text-lg">Centralized Feature Management</h2>
+          <p className="text-slate-400 text-xs mt-0.5">
+            Customize all platform modules and limits in real time without redeployment.
+          </p>
+        </div>
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className="flex items-center gap-2 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white px-5 py-2.5 rounded-xl text-xs font-semibold shadow-lg shadow-violet-900/40 disabled:opacity-50 cursor-pointer"
+        >
+          {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+          <span>Save All Changes</span>
+        </button>
       </div>
 
-      {/* Feature Toggles */}
-      <div className="space-y-2">
-        {FEATURE_DEFS.map(({ key, label, desc, icon: Icon, color }) => {
-          const c = colorMap[color];
-          const isOn = flags[key] !== false;
-          return (
-            <div
-              key={key}
-              className="bg-[#1E1833] border border-violet-900/40 rounded-xl p-4 flex items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-3">
-                <div className={`w-9 h-9 rounded-lg ${c.bg} flex items-center justify-center shrink-0`}>
-                  <Icon size={18} className={c.text} />
+      {FEATURE_GROUPS.map((group) => (
+        <div key={group.title} className="space-y-3">
+          <div className="text-xs font-bold uppercase tracking-wider text-violet-300/80 px-1">
+            {group.title}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {group.items.map(({ key, label, desc, icon: Icon, color }) => {
+              const c = colorMap[color];
+              const isOn = flags[key] !== false;
+              return (
+                <div
+                  key={key}
+                  className="bg-[#1E1833] border border-violet-900/40 rounded-2xl p-4 flex items-center justify-between gap-3 hover:border-violet-700/50 transition"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={`w-9 h-9 rounded-xl ${c.bg} flex items-center justify-center shrink-0`}>
+                      <Icon size={18} className={c.text} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-white text-sm font-semibold truncate">{label}</div>
+                      <div className="text-slate-400 text-xs line-clamp-1">{desc}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleToggle(key)}
+                    className={`transition-colors cursor-pointer shrink-0 ${isOn ? c.on : 'text-slate-600'}`}
+                    title={isOn ? 'Turn off' : 'Turn on'}
+                  >
+                    {isOn ? <ToggleRight size={34} /> : <ToggleLeft size={34} />}
+                  </button>
                 </div>
-                <div>
-                  <div className="text-white text-sm font-semibold">{label}</div>
-                  <div className="text-slate-500 text-xs">{desc}</div>
-                </div>
-              </div>
-              <button
-                onClick={() => handleToggle(key)}
-                className={`text-2xl transition-colors ${isOn ? c.on : 'text-slate-600'}`}
-                title={isOn ? 'Turn off' : 'Turn on'}
-              >
-                {isOn ? <ToggleRight size={34} /> : <ToggleLeft size={34} />}
-              </button>
-            </div>
-          );
-        })}
-      </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
 
       {/* Matching Radius */}
-      <div className="bg-[#1E1833] border border-violet-900/40 rounded-xl p-4 space-y-3">
+      <div className="bg-[#1E1833] border border-violet-900/40 rounded-2xl p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Sliders size={16} className="text-violet-400" />
-          <span className="text-white font-semibold text-sm">Matching Radius</span>
+          <span className="text-white font-semibold text-sm">Friend Match Radius Configuration</span>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs text-violet-300 mb-1">Default Radius (km)</label>
             <input
               type="number"
               min={1}
               value={radius.default}
-              onChange={e => setRadius(r => ({ ...r, default: e.target.value }))}
-              className="w-full bg-[#120e24] border border-violet-900/40 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500"
+              onChange={(e) => setRadius((r) => ({ ...r, default: e.target.value }))}
+              className="w-full bg-[#120e24] border border-violet-900/40 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500"
             />
           </div>
           <div>
@@ -185,22 +298,12 @@ export const FeatureManagementTab = ({ token, currentSettings, onSettingsSaved, 
               type="number"
               min={1}
               value={radius.max}
-              onChange={e => setRadius(r => ({ ...r, max: e.target.value }))}
-              className="w-full bg-[#120e24] border border-violet-900/40 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500"
+              onChange={(e) => setRadius((r) => ({ ...r, max: e.target.value }))}
+              className="w-full bg-[#120e24] border border-violet-900/40 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500"
             />
           </div>
         </div>
       </div>
-
-      {/* Save Button */}
-      <button
-        onClick={handleSave}
-        disabled={saving}
-        className="flex items-center gap-2 bg-violet-600 hover:bg-violet-500 text-white px-5 py-2.5 rounded-xl text-sm font-medium disabled:opacity-50"
-      >
-        {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
-        Save Feature Settings
-      </button>
     </div>
   );
 };

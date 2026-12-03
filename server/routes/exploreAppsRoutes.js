@@ -13,6 +13,7 @@ const {
   deleteAppComment,
   submitAppBugReport,
   updateAppBugReport,
+  deleteAppBugReport,
   requireVerifiedDeveloper,
   getDeveloperStatus,
   requestDeveloperAccess,
@@ -36,6 +37,7 @@ router.post('/:id/comments', protect, exploreGuard, addAppComment);
 router.delete('/:id/comments/:commentId', protect, exploreGuard, deleteAppComment);
 router.post('/:id/bug-report', protect, exploreGuard, submitAppBugReport);
 router.put('/:id/bug-reports/:reportId', protect, updateAppBugReport);
+router.delete('/:id/bug-reports/:reportId', protect, deleteAppBugReport);
 
 // Developer verification & app publishing endpoints
 router.get('/developer/status', protect, getDeveloperStatus);
