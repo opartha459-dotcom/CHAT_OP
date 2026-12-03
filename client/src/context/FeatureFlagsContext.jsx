@@ -13,7 +13,14 @@ const DEFAULT_FLAGS = {
   announcementsEnabled: true,
   e2eeEnabled: true,
   customAvatarUpload: true,
-  allowOldDataRequests: true
+  allowOldDataRequests: true,
+  imageUploadEnabled: true,
+  friendMatchEnabled: true,
+  locationMatchingEnabled: true,
+  exploreAppsEnabled: true,
+  developerModeEnabled: true,
+  defaultMatchingRadius: 50,
+  maximumMatchingRadius: 500
 };
 
 const FeatureFlagsContext = createContext({

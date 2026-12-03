@@ -1195,7 +1195,7 @@ const runStorageCleanup = async (req, res) => {
       targetType: 'SystemStorage',
       details: { target, summary, totalPurged },
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -1319,7 +1319,7 @@ const updateSystemSettings = async (req, res) => {
       action: 'update_system_settings',
       details: 'Updated system feature flags or database assignments',
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -1352,7 +1352,14 @@ const getPublicFeatureFlags = async (req, res) => {
       announcementsEnabled: true,
       e2eeEnabled: true,
       customAvatarUpload: true,
-      allowOldDataRequests: true
+      allowOldDataRequests: true,
+      imageUploadEnabled: true,
+      friendMatchEnabled: true,
+      locationMatchingEnabled: true,
+      exploreAppsEnabled: true,
+      developerModeEnabled: true,
+      defaultMatchingRadius: 50,
+      maximumMatchingRadius: 500
     };
 
     return res.json({
@@ -1393,7 +1400,13 @@ const getPublicFeatureFlags = async (req, res) => {
         announcementsEnabled: true,
         e2eeEnabled: true,
         customAvatarUpload: true,
-        allowOldDataRequests: true
+        allowOldDataRequests: true,
+        imageUploadEnabled: true,
+        friendMatchEnabled: true,
+        locationMatchingEnabled: true,
+        exploreAppsEnabled: true,
+        defaultMatchingRadius: 50,
+        maximumMatchingRadius: 500
       }
     });
   }
@@ -1477,7 +1490,7 @@ const updateSystemTheme = async (req, res) => {
       action: 'update_system_theme',
       details: `Updated default application theme (${config.defaultTheme.primaryColor || ''}, ${config.defaultTheme.fontFamily || ''})`,
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -1594,7 +1607,7 @@ const updateLandingConfig = async (req, res) => {
       action: 'update_landing_page',
       details: 'Updated landing page CMS configuration (text, images, features)',
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -1683,7 +1696,7 @@ const updateAdminContact = async (req, res) => {
       targetId: config._id,
       details: { phone: config.officialContact.phone, enabled: config.officialContact.enabled },
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -1740,8 +1753,8 @@ const resolveRecoveryRequest = async (req, res) => {
     }
 
     const isMigration = recoveryReq.requestType === 'data_migration';
-    const newAccount  = recoveryReq.newAccount;
-    const io          = req.app.get('io');
+    const newAccount = recoveryReq.newAccount;
+    const io = req.app.get('io');
 
     if (action === 'approve') {
       recoveryReq.status = 'approved';
@@ -1764,7 +1777,7 @@ const resolveRecoveryRequest = async (req, res) => {
         emailService.sendRecoveryDecisionEmail(
           newAccount.email, newAccount.username, true,
           `Your old account data (@${targetUser.username}) has been approved for migration to your new account (@${newAccount.username}).`
-        ).catch(() => {});
+        ).catch(() => { });
 
         // Real-time: notify the new account user
         if (io) {
@@ -1782,7 +1795,7 @@ const resolveRecoveryRequest = async (req, res) => {
           targetModel: 'User',
           details: `Approved data migration: old @${targetUser.username} → new @${newAccount.username}`,
           ipAddress: req.ip
-        }).catch(() => {});
+        }).catch(() => { });
 
         return res.json({
           success: true,
@@ -1796,7 +1809,7 @@ const resolveRecoveryRequest = async (req, res) => {
         targetUser.recoveryDeadline = undefined;
         await targetUser.save();
 
-        emailService.sendRecoveryDecisionEmail(targetUser.email, targetUser.username, true, reason).catch(() => {});
+        emailService.sendRecoveryDecisionEmail(targetUser.email, targetUser.username, true, reason).catch(() => { });
 
         if (io) {
           io.to(`user:${targetUser._id}`).emit('recovery:decision', {
@@ -1812,7 +1825,7 @@ const resolveRecoveryRequest = async (req, res) => {
           targetModel: 'User',
           details: `Approved account recovery for ${targetUser.username} (${targetUser.email})`,
           ipAddress: req.ip
-        }).catch(() => {});
+        }).catch(() => { });
 
         return res.json({ success: true, message: `Account recovery approved. @${targetUser.username} is now active.` });
       }
@@ -1829,9 +1842,9 @@ const resolveRecoveryRequest = async (req, res) => {
       await recoveryReq.save();
 
       const notifyEmail = isMigration && newAccount ? newAccount.email : targetUser.email;
-      const notifyName  = isMigration && newAccount ? newAccount.username : targetUser.username;
-      const notifyId    = isMigration && newAccount ? newAccount._id : targetUser._id;
-      emailService.sendRecoveryDecisionEmail(notifyEmail, notifyName, false, reason).catch(() => {});
+      const notifyName = isMigration && newAccount ? newAccount.username : targetUser.username;
+      const notifyId = isMigration && newAccount ? newAccount._id : targetUser._id;
+      emailService.sendRecoveryDecisionEmail(notifyEmail, notifyName, false, reason).catch(() => { });
 
       if (io) {
         io.to(`user:${notifyId}`).emit('recovery:decision', {
@@ -1849,7 +1862,7 @@ const resolveRecoveryRequest = async (req, res) => {
         targetModel: 'User',
         details: `Rejected ${isMigration ? 'data migration' : 'account recovery'} for ${targetUser.username}: ${reason}`,
         ipAddress: req.ip
-      }).catch(() => {});
+      }).catch(() => { });
 
       return res.json({
         success: true,
@@ -1915,7 +1928,7 @@ const resolveDataItem = async (req, res) => {
       targetModel: 'User',
       details: `${action === 'approve' ? 'Approved' : 'Rejected'} data item "${itemKey}" for migration request ${id}`,
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -1951,7 +1964,7 @@ const deleteRecoveryRequests = async (req, res) => {
       targetType: 'AccountRecoveryRequest',
       details: all ? 'Cleared all recovery requests' : `Deleted ${result.deletedCount} request(s)`,
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({ success: true, deleted: result.deletedCount });
   } catch (error) {
@@ -2064,7 +2077,7 @@ const sendVerificationCode = async (req, res) => {
       targetId: codeDoc._id,
       details: { email: codeDoc.email, code: codeDoc.code, action: codeDoc.action },
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -2198,7 +2211,7 @@ const generateVerificationCode = async (req, res) => {
       targetId: codeRecord._id,
       details: { email: targetEmail, code: generatedCode, action, autoDispatch },
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -2259,7 +2272,7 @@ const revokeVerificationCode = async (req, res) => {
       targetId: codeDoc._id,
       details: { email: codeDoc.email, code: codeDoc.code },
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -2375,7 +2388,7 @@ const createMaintenanceSchedule = async (req, res) => {
       action: 'create_maintenance_schedule',
       details: `Created ${status} maintenance: "${title}" (${scope})`,
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.status(201).json({
       success: true,
@@ -2442,7 +2455,7 @@ const updateMaintenanceSchedule = async (req, res) => {
       action: 'update_maintenance_schedule',
       details: `Updated maintenance: "${schedule.title}"`,
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -2500,7 +2513,7 @@ const activateMaintenanceSchedule = async (req, res) => {
       action: 'activate_maintenance_schedule',
       details: `Activated maintenance mode: "${schedule.title}"`,
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -2547,7 +2560,7 @@ const endMaintenanceSchedule = async (req, res) => {
       action: 'end_maintenance_schedule',
       details: `Ended maintenance: "${schedule.title}"`,
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -2603,7 +2616,7 @@ const cancelMaintenanceSchedule = async (req, res) => {
       action: 'cancel_maintenance_schedule',
       details: `Cancelled maintenance schedule: "${schedule.title}"`,
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -2641,7 +2654,7 @@ const deleteMaintenanceHistory = async (req, res) => {
       targetType: 'MaintenanceSchedule',
       details: `Deleted ${result.deletedCount} maintenance history records`,
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -2684,7 +2697,7 @@ const deleteSingleMaintenance = async (req, res) => {
       targetType: 'MaintenanceSchedule',
       details: `Permanently removed maintenance record "${deletedTitle}"`,
       ipAddress: req.ip
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -2792,7 +2805,8 @@ const createAdminStory = async (req, res) => {
       style,
       hasPoll = false,
       poll,
-      durationHours = 24
+      durationHours = 24,
+      customExpiresAt
     } = req.body;
 
     const cleanAuthorName = (officialAuthorName || 'PulseChat').trim();
@@ -2833,8 +2847,24 @@ const createAdminStory = async (req, res) => {
       italic: false
     };
 
-    const hours = Math.max(1, Math.min(720, Number(durationHours) || 24));
-    const expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000);
+    // Resolve expiry: 'never' = stay until deleted (null), 'custom' = admin-picked date, else hours preset
+    let expiresAt;
+    let lifeMode = '24h';
+    if (durationHours === 'never') {
+      expiresAt = null;
+      lifeMode = 'forever';
+    } else if (durationHours === 'custom' && customExpiresAt) {
+      const customDate = new Date(customExpiresAt);
+      if (isNaN(customDate.getTime()) || customDate <= new Date()) {
+        return res.status(400).json({ success: false, message: 'Custom expiry date must be a valid future date/time.' });
+      }
+      expiresAt = customDate;
+      lifeMode = 'custom';
+    } else {
+      const hours = Math.max(1, Math.min(720, Number(durationHours) || 24));
+      expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000);
+      lifeMode = '24h';
+    }
 
     const cleanAvatar = (officialAuthorAvatar || '').trim();
     const finalAvatar = (cleanAvatar && !cleanAvatar.includes('1618005182384')) ? cleanAvatar : '/icons/icon-192.png';
@@ -2860,6 +2890,7 @@ const createAdminStory = async (req, res) => {
       },
       hasPoll: Boolean(pollData),
       poll: pollData,
+      lifeMode,
       expiresAt
     });
 
@@ -2890,8 +2921,8 @@ const createAdminStory = async (req, res) => {
       action: 'create_admin_story',
       target: story._id,
       targetModel: 'Status',
-      details: `Published official story as "${cleanAuthorName}" (expires in ${hours}h)`
-    }).catch(() => {});
+      details: `Published official story as "${cleanAuthorName}" (${lifeMode === 'forever' ? 'stays until deleted' : lifeMode === 'custom' ? `expires at ${expiresAt?.toISOString()}` : `expires in ${Math.round((expiresAt - Date.now()) / 3600000)}h`})`
+    }).catch(() => { });
 
     return res.status(201).json({
       success: true,
@@ -2927,7 +2958,7 @@ const deleteAdminStory = async (req, res) => {
       target: story._id,
       targetModel: 'Status',
       details: `Deleted official story "${story.officialAuthorName || 'PulseChat'}"`
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({ success: true, message: 'Story deleted successfully.' });
   } catch (error) {
@@ -2980,7 +3011,9 @@ const updateAdminStory = async (req, res) => {
       mediaUrl,
       style,
       officialAuthorName,
-      officialAuthorAvatar
+      officialAuthorAvatar,
+      durationHours,
+      customExpiresAt
     } = req.body;
 
     const story = await Status.findById(id);
@@ -2999,6 +3032,24 @@ const updateAdminStory = async (req, res) => {
         bold: style.bold !== undefined ? Boolean(style.bold === true || style.bold === 'true') : story.style?.bold,
         italic: style.italic !== undefined ? Boolean(style.italic === true || style.italic === 'true') : story.style?.italic
       };
+    }
+
+    // Update expiry if provided
+    if (durationHours !== undefined) {
+      if (durationHours === 'never') {
+        story.expiresAt = null;
+        story.lifeMode = 'forever';
+      } else if (durationHours === 'custom' && customExpiresAt) {
+        const customDate = new Date(customExpiresAt);
+        if (!isNaN(customDate.getTime()) && customDate > new Date()) {
+          story.expiresAt = customDate;
+          story.lifeMode = 'custom';
+        }
+      } else {
+        const hours = Math.max(1, Math.min(720, Number(durationHours) || 24));
+        story.expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000);
+        story.lifeMode = '24h';
+      }
     }
 
     story.markModified('style');
@@ -3024,7 +3075,7 @@ const updateAdminStory = async (req, res) => {
       target: story._id,
       targetModel: 'Status',
       details: `Updated official story "${story.officialAuthorName || 'PulseChat'}"`
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({
       success: true,
@@ -3187,7 +3238,7 @@ const sendOfficialReply = async (req, res) => {
       target: targetUserId,
       targetModel: 'User',
       details: `Admin ${req.user.nickname || req.user.username} sent official response to user: "${cleanMessage.substring(0, 60)}"`
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.status(201).json({
       success: true,
@@ -3229,7 +3280,7 @@ const deleteAdminConversation = async (req, res) => {
       target: id,
       targetModel: 'Conversation',
       details: `Admin deleted conversation ${id}`
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({ success: true, message: 'Conversation deleted successfully.' });
   } catch (error) {

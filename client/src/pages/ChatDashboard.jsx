@@ -7,12 +7,23 @@ import { PageAccessDenied } from '../components/common/PageAccessDenied';
 import { Sidebar } from '../components/chat/Sidebar';
 import { ChatArea } from '../components/chat/ChatArea';
 import { AnnouncementBanner } from '../components/chat/AnnouncementBanner';
+import { FriendMatchTab } from '../components/chat/FriendMatchTab';
+import { ExploreAppsTab } from '../components/chat/ExploreAppsTab';
 
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 
 export const ChatDashboard = () => {
   const { user } = useAuth();
-  const { activeConversation, selectConversation, mainTab, setMainTab, settingsSubTab, setSettingsSubTab } = useChat();
+  const {
+    activeConversation,
+    selectConversation,
+    mainTab,
+    setMainTab,
+    settingsSubTab,
+    setSettingsSubTab,
+    selectedExploreApp,
+    setSelectedExploreApp
+  } = useChat();
   const { activeUserId, createModalOpen } = useStatus();
   const convHistoryPushedRef = useRef(false);
   const tabHistoryPushedRef = useRef(false);
@@ -64,12 +75,12 @@ export const ChatDashboard = () => {
       <AnnouncementBanner />
 
       <div className="flex-1 w-full flex overflow-hidden min-h-0">
-        {/* Sidebar: Visible on desktop or when no chat is active on mobile */}
+        {/* Sidebar: Visible on desktop or when no chat / discover view is active on mobile */}
         <div
           className={`h-full ${
             mainTab === 'settings'
               ? 'flex w-full md:w-auto'
-              : activeConversation
+              : mainTab === 'friend-match' || (mainTab === 'explore-apps' && selectedExploreApp) || activeConversation
               ? 'hidden md:flex'
               : 'flex w-full md:w-auto'
           }`}
@@ -77,12 +88,12 @@ export const ChatDashboard = () => {
           <Sidebar />
         </div>
 
-        {/* Main Area: Chat Area or Desktop Settings Detail */}
+        {/* Main Area: Chat Area, Explore Apps, Friend Match, or Desktop Settings Detail */}
         <div
           className={`h-full flex-1 min-w-0 ${
             mainTab === 'settings'
               ? 'hidden md:flex'
-              : activeConversation
+              : mainTab === 'friend-match' || (mainTab === 'explore-apps' && selectedExploreApp) || activeConversation
               ? 'flex'
               : 'hidden md:flex'
           }`}
@@ -105,6 +116,20 @@ export const ChatDashboard = () => {
               />
             </div>
             )
+          ) : mainTab === 'friend-match' ? (
+            <div className="w-full h-full bg-[#0B0F19] text-slate-100 flex flex-col min-w-0 overflow-hidden">
+              <FriendMatchTab
+                onBack={() => setMainTab('chats')}
+                onNavigateSettings={(tab) => {
+                  setSettingsSubTab(tab);
+                  setMainTab('settings');
+                }}
+              />
+            </div>
+          ) : mainTab === 'explore-apps' ? (
+            <div className="w-full h-full bg-[#0B0F19] text-slate-100 flex flex-col min-w-0 overflow-hidden">
+              <ExploreAppsTab onBack={() => setSelectedExploreApp(null)} />
+            </div>
           ) : !canAccessAppPage(user, 'chats') ? (
             <PageAccessDenied
               pageName="Chats"

@@ -46,13 +46,17 @@ import {
   Hourglass,
   ChevronDown,
   ChevronUp,
-  HelpCircle
+  HelpCircle,
+  MapPin,
+  Code2
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { useTheme, THEME_PALETTES, TYPOGRAPHY_FONTS } from '../../context/ThemeContext';
 import { useChat } from '../../context/ChatContext';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { MyLocationsPanel } from './MyLocationsPanel';
+import { DeveloperModePanel } from './DeveloperModePanel';
 import { Avatar } from '../common/Avatar';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 
@@ -979,6 +983,8 @@ export const SettingsPanel = ({
     { id: 'profile', label: 'Profile', icon: User },
     { id: 'privacy', label: 'Privacy & Safety', icon: Shield },
     { id: 'appearance', label: 'Appearance & Sound', icon: Palette },
+    { id: 'locations', label: 'My Locations', icon: MapPin },
+    { id: 'developer', label: 'Developer Option', icon: Code2 },
     { id: 'install', label: 'Install on Phone', icon: Smartphone },
     { id: 'sessions', label: 'Devices & Sessions', icon: Laptop },
     { id: 'account', label: 'Account & Security', icon: KeyRound }
@@ -2624,6 +2630,28 @@ export const SettingsPanel = ({
                   ))
                 )}
               </div>
+            </div>
+          )}
+
+          {/* My Locations Tab */}
+          {activeTab === 'locations' && (
+            <div className="space-y-4 p-1">
+              <div>
+                <h3 className="text-base font-bold text-white mb-0.5">My Locations</h3>
+                <p className="text-xs text-slate-500">Manage your addresses for Friend Match recommendations.</p>
+              </div>
+              <MyLocationsPanel />
+            </div>
+          )}
+
+          {/* Developer Option Tab */}
+          {activeTab === 'developer' && (
+            <div className="space-y-4 p-1">
+              <div>
+                <h3 className="text-base font-bold text-white mb-0.5">Developer Option</h3>
+                <p className="text-xs text-slate-500">Request admin verification to enable Developer Mode and publish apps.</p>
+              </div>
+              <DeveloperModePanel />
             </div>
           )}
 

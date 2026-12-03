@@ -67,30 +67,44 @@ const {
   updateRole,
   duplicateRole,
   deleteRole,
-  assignCustomRoleToUser
+  assignCustomRoleToUser,
+  assignDirectPermissionsToUser
 } = require('../controllers/roleController');
 const { protect } = require('../middlewares/auth');
 const {
   requireAdmin,
   requireSuperAdmin,
+  requireSuperAdminOrRolesManager,
   requirePermission,
   requireAnyPermission
 } = require('../middlewares/adminAuth');
 const upload = require('../middlewares/upload');
 const { uploadFile } = require('../controllers/userController');
+const { enforceFeatureFlag } = require('../middlewares/featureGuard');
+const {
+  getAdminApps,
+  createApp,
+  updateApp,
+  deleteApp,
+  reorderApps,
+  getDeveloperRequests,
+  reviewDeveloperRequest
+} = require('../controllers/exploreAppsController');
 
 router.use(protect);
 router.use(requireAdmin);
 
-// RBAC: Role & Permission Management (Super Admin Only)
-router.get('/permissions', requireSuperAdmin, getPermissionCatalog);
-router.get('/roles', requireSuperAdmin, getRoles);
-router.get('/roles/:id', requireSuperAdmin, getRoleById);
-router.post('/roles', requireSuperAdmin, createRole);
-router.put('/roles/:id', requireSuperAdmin, updateRole);
-router.post('/roles/:id/duplicate', requireSuperAdmin, duplicateRole);
-router.delete('/roles/:id', requireSuperAdmin, deleteRole);
-router.put('/users/:id/custom-role', requireSuperAdmin, assignCustomRoleToUser);
+// RBAC: Role & Permission Management
+// Super Admin always has access; roles.manage holders get delegated access
+router.get('/permissions', requireSuperAdminOrRolesManager, getPermissionCatalog);
+router.get('/roles', requireSuperAdminOrRolesManager, getRoles);
+router.get('/roles/:id', requireSuperAdminOrRolesManager, getRoleById);
+router.post('/roles', requireSuperAdminOrRolesManager, createRole);
+router.put('/roles/:id', requireSuperAdminOrRolesManager, updateRole);
+router.post('/roles/:id/duplicate', requireSuperAdminOrRolesManager, duplicateRole);
+router.delete('/roles/:id', requireSuperAdmin, deleteRole); // delete still super-admin only
+router.put('/users/:id/custom-role', requireSuperAdminOrRolesManager, assignCustomRoleToUser);
+router.put('/users/:id/direct-permissions', requireSuperAdminOrRolesManager, assignDirectPermissionsToUser);
 
 // Overview & Analytics
 router.get('/stats', requirePermission('analytics.view'), getDashboardStats);
@@ -126,7 +140,16 @@ router.get('/landing', requirePermission('system.manage_landing'), getLandingCon
 router.put('/landing', requirePermission('system.manage_landing'), updateLandingConfig);
 router.get('/contact', requirePermission('system.manage_settings'), getAdminContact);
 router.put('/contact', requirePermission('system.manage_settings'), updateAdminContact);
-router.post('/upload', requireAnyPermission(['statuses.create', 'statuses.edit', 'system.manage_landing', 'system.manage_settings']), upload.single('file'), uploadFile);
+router.post('/upload', enforceFeatureFlag('imageUploadEnabled', 'Image Upload'), requireAnyPermission(['statuses.create', 'statuses.edit', 'system.manage_landing', 'system.manage_settings']), upload.single('file'), uploadFile);
+
+// Explore Apps & Developer Verification Management
+router.get('/apps', requirePermission('system.manage_settings'), getAdminApps);
+router.post('/apps', requirePermission('system.manage_settings'), createApp);
+router.put('/apps/reorder', requirePermission('system.manage_settings'), reorderApps);
+router.put('/apps/:id', requirePermission('system.manage_settings'), updateApp);
+router.delete('/apps/:id', requirePermission('system.manage_settings'), deleteApp);
+router.get('/developers', requireAnyPermission(['system.manage_settings', 'users.view']), getDeveloperRequests);
+router.put('/developers/:userId/review', requireAnyPermission(['system.manage_settings', 'users.edit']), reviewDeveloperRequest);
 
 // Scheduled Maintenance Management
 router.get('/maintenance', requirePermission('system.manage_maintenance'), getMaintenanceSchedules);

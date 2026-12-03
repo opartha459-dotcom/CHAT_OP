@@ -17,7 +17,8 @@ import { ModalShell } from '../common/ModalShell';
 import { Avatar } from '../common/Avatar';
 import { PermissionSelector } from './PermissionSelector';
 import { EmptyState, LoadingState, ConfirmationModal } from './AdminSharedUI';
-import { APP_PAGE_OPTIONS } from '../../utils/permissions';
+import { APP_PAGE_OPTIONS, isSuperAdminUser } from '../../utils/permissions';
+import { useAuth } from '../../context/AuthContext';
 
 const DEFAULT_PAGE_ACCESS = {
   chats: true,
@@ -37,6 +38,8 @@ const DEFAULT_RESTRICTED_MESSAGES = {
 };
 
 export const RoleManagementTab = ({ authHeaders, showMsg, onRolesChanged }) => {
+  const { user } = useAuth();
+  const isSuperAdmin = isSuperAdminUser(user);
   const [roles, setRoles] = useState([]);
   const [permissionGroups, setPermissionGroups] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -361,17 +364,19 @@ export const RoleManagementTab = ({ authHeaders, showMsg, onRolesChanged }) => {
                   <Copy className="w-3 h-3" />
                   <span>Duplicate</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeleteTarget(role);
-                    setReassignRoleId('');
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[11px] font-semibold flex items-center space-x-1 cursor-pointer ml-auto"
-                >
-                  <Trash2 className="w-3 h-3" />
-                  <span>Delete</span>
-                </button>
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteTarget(role);
+                      setReassignRoleId('');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[11px] font-semibold flex items-center space-x-1 cursor-pointer ml-auto"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Delete</span>
+                  </button>
+                )}
               </div>
             </div>
           ))}

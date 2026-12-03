@@ -61,7 +61,9 @@ import {
   Globe,
   Pipette,
   Bold,
-  Italic
+  Italic,
+  ToggleLeft,
+  Grid3x3
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useChat } from '../context/ChatContext';
@@ -89,6 +91,8 @@ import { ChatsManagementTab } from '../components/admin/ChatsManagementTab';
 import { StoryRingsCustomizationTab } from '../components/admin/StoryRingsCustomizationTab';
 import { AppCustomizationTab } from '../components/admin/AppCustomizationTab';
 import { RoleManagementTab } from '../components/admin/RoleManagementTab';
+import { ExploreAppsAdminTab } from '../components/admin/ExploreAppsAdminTab';
+import { FeatureManagementTab } from '../components/admin/FeatureManagementTab';
 import { RoleAssignmentModal } from '../components/admin/RoleAssignmentModal';
 import { AccessDenied } from '../components/admin/AdminSharedUI';
 import {
@@ -298,6 +302,9 @@ export const AdminDashboard = () => {
     isBanned: false,
     banReason: ''
   });
+  // Direct permissions for the user being edited
+  const [editUserDirectPerms, setEditUserDirectPerms] = useState([]);
+  const [savingDirectPerms, setSavingDirectPerms] = useState(false);
 
   // Delete User Modal State
   const [deleteUserModal, setDeleteUserModal] = useState(null); // { user }
@@ -418,6 +425,7 @@ export const AdminDashboard = () => {
   const [storyPollQuestion, setStoryPollQuestion] = useState('');
   const [storyPollOptions, setStoryPollOptions] = useState(['', '']);
   const [storyDurationHours, setStoryDurationHours] = useState(24);
+  const [storyCustomExpiry, setStoryCustomExpiry] = useState(''); // ISO datetime-local string for custom expiry
   const [isPublishingStory, setIsPublishingStory] = useState(false);
   const [storyInspectModal, setStoryInspectModal] = useState(null);
 
@@ -737,7 +745,7 @@ export const AdminDashboard = () => {
   const [assignRoleUser, setAssignRoleUser] = useState(null);
 
   const loadCustomRoles = async () => {
-    if (!isSuperAdminUser(user)) return;
+    if (!isSuperAdminUser(user) && !hasPermission(user, 'roles.manage')) return;
     try {
       const res = await fetch('/api/admin/roles', { headers: authHeaders(), credentials: 'include' });
       if (res.ok) {
@@ -764,7 +772,7 @@ export const AdminDashboard = () => {
     if (hasPermission(user, 'audit.view')) tasks.push(loadAuditLogs());
     if (hasPermission(user, 'recoveries.view')) tasks.push(loadRecoveries());
     if (hasPermission(user, 'codes.view')) tasks.push(loadVerificationCodes());
-    if (isSuperAdminUser(user)) tasks.push(loadCustomRoles());
+    if (isSuperAdminUser(user) || hasPermission(user, 'roles.manage')) tasks.push(loadCustomRoles());
 
     await Promise.allSettled(tasks);
     setRefreshing(false);
@@ -1164,7 +1172,34 @@ export const AdminDashboard = () => {
       isBanned: Boolean(u.isBanned),
       banReason: u.banReason || ''
     });
+    setEditUserDirectPerms(Array.isArray(u.directPermissions) ? u.directPermissions : []);
     setUserModalOpen(true);
+  };
+
+  const handleSaveDirectPermissions = async () => {
+    if (!editingUser) return;
+    setSavingDirectPerms(true);
+    try {
+      const res = await fetch(`/api/admin/users/${editingUser._id}/direct-permissions`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({ permissions: editUserDirectPerms })
+      });
+      const d = await res.json();
+      if (d.success) {
+        showMsg(`Direct permissions updated for @${editingUser.username}`);
+        setUsers((prev) => prev.map((u) =>
+          u._id === editingUser._id ? { ...u, directPermissions: editUserDirectPerms } : u
+        ));
+      } else {
+        showMsg(d.message || 'Failed to update permissions.');
+      }
+    } catch {
+      showMsg('Network error while saving permissions.');
+    } finally {
+      setSavingDirectPerms(false);
+    }
   };
 
   const handleDeleteUser = async () => {
@@ -1537,6 +1572,7 @@ export const AdminDashboard = () => {
     setStoryPollQuestion('');
     setStoryPollOptions(['', '']);
     setStoryDurationHours(24);
+    setStoryCustomExpiry('');
     setCreateStoryModalOpen(true);
   };
 
@@ -1561,6 +1597,17 @@ export const AdminDashboard = () => {
       const validOptions = storyPollOptions.map((o) => o.trim()).filter(Boolean);
       if (validOptions.length < 2) {
         showMsg('A poll requires at least 2 valid options.');
+        return;
+      }
+    }
+
+    if (storyDurationHours === 'custom') {
+      if (!storyCustomExpiry) {
+        showMsg('Please select a custom expiry date and time.');
+        return;
+      }
+      if (new Date(storyCustomExpiry) <= new Date()) {
+        showMsg('Custom expiry must be a future date and time.');
         return;
       }
     }
@@ -1590,7 +1637,8 @@ export const AdminDashboard = () => {
               options: storyPollOptions.map((o) => o.trim()).filter(Boolean)
             }
           : undefined,
-        durationHours: Number(storyDurationHours) || 24
+        durationHours: storyDurationHours === 'never' ? 'never' : storyDurationHours === 'custom' ? 'custom' : Number(storyDurationHours) || 24,
+        ...(storyDurationHours === 'custom' && storyCustomExpiry ? { customExpiresAt: new Date(storyCustomExpiry).toISOString() } : {})
       };
 
       const res = await fetch('/api/admin/stories', {
@@ -2512,7 +2560,7 @@ export const AdminDashboard = () => {
     {
       label: 'Administration',
       items: [
-        { id: 'roles', label: 'Role & Permissions', icon: Shield, superAdminOnly: true },
+        { id: 'roles', label: 'Role & Permissions', icon: Shield, permissions: ['roles.manage'], superAdminOrRolesManage: true },
         { id: 'audit', label: 'Admin Activity Logs', icon: FileText, permissions: ['audit.view'] },
       ]
     },
@@ -2534,6 +2582,8 @@ export const AdminDashboard = () => {
       label: 'System & Infrastructure',
       items: [
         { id: 'settings', label: 'Application Settings', icon: Sliders, permissions: ['system.manage_settings', 'system.manage_features'] },
+        { id: 'feature-management', label: 'Feature Management', icon: ToggleLeft, permissions: ['system.manage_settings', 'system.manage_features'] },
+        { id: 'explore-apps', label: 'Explore Apps', icon: Grid3x3, permissions: ['system.manage_settings'] },
         { id: 'maintenance', label: 'Maintenance Mode', icon: Wrench, permissions: ['system.manage_maintenance'] },
         { id: 'databases', label: 'Database Management', icon: HardDrive, permissions: ['database.view', 'analytics.view'] },
         { id: 'storage', label: 'Storage & Cleanup', icon: Database, permissions: ['database.view'] },
@@ -2545,6 +2595,7 @@ export const AdminDashboard = () => {
     if (!item) return false;
     if (isSuperAdminUser(user)) return true;
     if (item.superAdminOnly) return false;
+    if (item.superAdminOrRolesManage) return hasPermission(user, 'roles.manage');
     if (!item.permissions || item.permissions.length === 0) return true;
     return hasAnyPermission(user, item.permissions);
   };
@@ -3619,9 +3670,9 @@ export const AdminDashboard = () => {
             </div>
           )}
 
-          {/* TAB: ROLE & PERMISSION MANAGEMENT (SUPER ADMIN ONLY) */}
+          {/* TAB: ROLE & PERMISSION MANAGEMENT (Super Admin + roles.manage delegated) */}
           {activeTab === 'roles' && (
-            isSuperAdminUser(user) ? (
+            (isSuperAdminUser(user) || hasPermission(user, 'roles.manage')) ? (
               <RoleManagementTab
                 authHeaders={authHeaders}
                 showMsg={showMsg}
@@ -3632,8 +3683,8 @@ export const AdminDashboard = () => {
               />
             ) : (
               <AccessDenied
-                title="Super Admin Only"
-                message="Only the protected Super Admin can create, edit, or delete custom roles."
+                title="Role Manager Access Required"
+                message="Only Super Admins or users with the 'roles.manage' permission can manage custom roles."
                 onBack={() => navItems[0] && setActiveTab(navItems[0].id)}
               />
             )
@@ -3747,7 +3798,7 @@ export const AdminDashboard = () => {
               {/* KPI Metrics Summary */}
               {(() => {
                 const now = new Date();
-                const activeStories = adminStories.filter((s) => new Date(s.expiresAt) > now);
+                const activeStories = adminStories.filter((s) => !s.expiresAt || new Date(s.expiresAt) > now);
                 const totalViews = adminStories.reduce((acc, s) => acc + (s.viewers?.length || 0), 0);
                 const totalReactions = adminStories.reduce((acc, s) => acc + (s.reactions?.length || 0), 0);
                 const totalPollVotes = adminStories.reduce((acc, s) => {
@@ -3858,8 +3909,9 @@ export const AdminDashboard = () => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
                   {adminStories.map((story) => {
-                    const isExpired = new Date(story.expiresAt) <= new Date();
-                    const hoursRemaining = Math.max(0, Math.round((new Date(story.expiresAt) - new Date()) / (1000 * 60 * 60)));
+                    const isNeverExpires = !story.expiresAt;
+                    const isExpired = !isNeverExpires && new Date(story.expiresAt) <= new Date();
+                    const hoursRemaining = isNeverExpires ? Infinity : Math.max(0, Math.round((new Date(story.expiresAt) - new Date()) / (1000 * 60 * 60)));
                     const viewersCount = story.viewers?.length || 0;
                     const reactionsCount = story.reactions?.length || 0;
                     const pollTotalVotes = story.poll?.options?.reduce((acc, opt) => acc + (opt.votes?.length || 0), 0) || 0;
@@ -3919,7 +3971,7 @@ export const AdminDashboard = () => {
                               </div>
                               <div className="text-[10px] text-violet-400/60 flex items-center space-x-1">
                                 <Clock className="w-2.5 h-2.5" />
-                                <span>{isExpired ? 'Expired' : `Expires in ${hoursRemaining}h`}</span>
+                                <span>{isNeverExpires ? '♾️ Stays until deleted' : isExpired ? 'Expired' : `Expires in ${hoursRemaining}h`}</span>
                               </div>
                             </div>
                           </div>
@@ -6588,6 +6640,16 @@ export const AdminDashboard = () => {
             <StorageManagementTab authHeaders={authHeaders} showFeedback={showMsg} />
           )}
 
+          {/* TAB: EXPLORE APPS */}
+          {activeTab === 'explore-apps' && (
+            <ExploreAppsAdminTab token={token} showMsg={(msg) => showMsg(msg)} />
+          )}
+
+          {/* TAB: FEATURE MANAGEMENT */}
+          {activeTab === 'feature-management' && (
+            <FeatureManagementTab token={token} showMsg={(msg) => showMsg(msg)} />
+          )}
+
           {/* Loader Tab — Unsaved Changes Floating Dock */}
           {loaderHasChanges && activeTab === 'settings' && (
             <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-[#1E1833]/95 backdrop-blur-xl border border-violet-500/40 shadow-2xl rounded-2xl px-4 py-2.5 flex items-center space-x-3 text-xs text-white animate-fadeIn">
@@ -7525,19 +7587,43 @@ export const AdminDashboard = () => {
                     </div>
                   </div>
                   <div className="space-y-1">
-                    <label className="block font-bold text-slate-300 text-xs">Duration</label>
+                    <label className="block font-bold text-slate-300 text-xs">Expiry</label>
                     <select
                       value={storyDurationHours}
-                      onChange={(e) => setStoryDurationHours(Number(e.target.value))}
+                      onChange={(e) => setStoryDurationHours(e.target.value === 'never' || e.target.value === 'custom' ? e.target.value : Number(e.target.value))}
                       className="w-full px-3 py-2 bg-[#1C1530] border border-violet-900/40 rounded-xl text-white font-medium cursor-pointer focus:outline-none focus:ring-2 focus:ring-violet-500/50"
                     >
                       <option value={24}>24 Hours</option>
                       <option value={48}>48 Hours</option>
                       <option value={72}>72 Hours</option>
                       <option value={168}>7 Days</option>
+                      <option value="custom">📅 Custom Date &amp; Time</option>
+                      <option value="never">♾️ Stay Until Deleted</option>
                     </select>
                   </div>
                 </div>
+
+                {/* Custom Expiry Date Picker — shown only when 'custom' is selected */}
+                {storyDurationHours === 'custom' && (
+                  <div className="space-y-1">
+                    <label className="block font-bold text-slate-300 text-xs">Custom Expiry Date &amp; Time</label>
+                    <input
+                      type="datetime-local"
+                      value={storyCustomExpiry}
+                      onChange={(e) => setStoryCustomExpiry(e.target.value)}
+                      min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
+                      className="w-full px-3 py-2 bg-[#1C1530] border border-violet-900/40 rounded-xl text-white font-medium cursor-pointer focus:outline-none focus:ring-2 focus:ring-violet-500/50"
+                    />
+                    <p className="text-[10px] text-violet-300/60">Story will auto-expire at the selected date and time.</p>
+                  </div>
+                )}
+
+                {storyDurationHours === 'never' && (
+                  <div className="px-3 py-2 rounded-xl bg-violet-900/20 border border-violet-700/30 text-xs text-violet-300 flex items-center gap-2">
+                    <span>♾️</span>
+                    <span>This story will <strong>never auto-expire</strong> — it stays until you manually delete it.</span>
+                  </div>
+                )}
 
                 {/* 5. Story Text / Message with Rich Formatting & Hyperlinks */}
                 <div className="space-y-1">
@@ -8638,6 +8724,75 @@ export const AdminDashboard = () => {
                 </div>
               )}
 
+              {/* ── Direct Permission Overrides (Super Admin or roles.manage) ── */}
+              {(isSuperAdminUser(user) || hasPermission(user, 'roles.manage')) && editingUser?.role !== 'admin' && (() => {
+                // All available permission keys from the catalog (flat list)
+                const ALL_KNOWN_PERMS = [
+                  'analytics.view',
+                  'users.view','users.edit','users.ban','users.unban','users.delete','users.manage_deletion_requests',
+                  'chats.view','chats.moderate_messages','chats.delete',
+                  'statuses.view','statuses.create','statuses.edit','statuses.delete','statuses.reply',
+                  'announcements.view','announcements.create','announcements.edit','announcements.delete',
+                  'reports.view','reports.resolve',
+                  'codes.view','codes.generate','codes.revoke',
+                  'recoveries.view','recoveries.resolve',
+                  'audit.view',
+                  'system.manage_settings','system.manage_features','system.manage_theme','system.manage_landing','system.manage_maintenance',
+                  'database.view','database.cleanup',
+                  'roles.manage'
+                ];
+                return (
+                  <div className="space-y-2 pt-2 border-t border-violet-900/30">
+                    <div className="flex items-center justify-between">
+                      <label className="block font-bold text-violet-200 flex items-center gap-1.5">
+                        <span>⚡</span>
+                        <span>Direct Permission Overrides</span>
+                      </label>
+                      <span className="text-[10px] text-violet-400/60 bg-violet-900/20 px-2 py-0.5 rounded-full border border-violet-800/30">
+                        {editUserDirectPerms.length} granted
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-400 leading-relaxed">
+                      These permissions apply directly to this user regardless of their custom role. Combined with any role permissions they already have.
+                      {!isSuperAdminUser(user) && <span className="text-amber-400"> Note: You cannot grant <code>roles.manage</code> as it requires Super Admin.</span>}
+                    </p>
+                    <div className="max-h-44 overflow-y-auto space-y-1 pr-1 scrollbar-thin">
+                      {ALL_KNOWN_PERMS.filter(k => isSuperAdminUser(user) || k !== 'roles.manage').map(key => (
+                        <label key={key} className="flex items-center space-x-2.5 cursor-pointer group px-2 py-1.5 rounded-lg hover:bg-violet-900/20 transition">
+                          <input
+                            type="checkbox"
+                            checked={editUserDirectPerms.includes(key)}
+                            onChange={e => {
+                              if (e.target.checked) setEditUserDirectPerms(prev => [...new Set([...prev, key])]);
+                              else setEditUserDirectPerms(prev => prev.filter(k => k !== key));
+                            }}
+                            className="rounded border-violet-700 bg-[#19142B] text-violet-500 cursor-pointer"
+                          />
+                          <span className="text-[11px] font-mono text-violet-200 group-hover:text-white transition">{key}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={savingDirectPerms}
+                        onClick={handleSaveDirectPermissions}
+                        className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-[11px] font-bold rounded-xl flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        {savingDirectPerms ? '⏳ Saving...' : '⚡ Save Permissions'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditUserDirectPerms([])}
+                        className="px-3 py-1.5 bg-[#231C38] hover:bg-rose-900/30 text-slate-400 hover:text-rose-300 text-[11px] font-semibold rounded-xl transition cursor-pointer"
+                      >
+                        Clear All
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="flex items-center justify-end space-x-2 pt-3 border-t border-violet-900/30">
                 <button
                   type="button"
@@ -9312,66 +9467,74 @@ export const AdminDashboard = () => {
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#1E1833]/95 backdrop-blur-xl border-t border-violet-900/40 px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-2xl"
       >
         {/* Overview */}
-        <button
-          onClick={() => setActiveTab('overview')}
-          className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
-            activeTab === 'overview'
-              ? 'text-white font-bold'
-              : 'text-violet-400/60 hover:text-white'
-          }`}
-        >
-          <TrendingUp className={`w-5 h-5 ${activeTab === 'overview' ? 'scale-110 text-violet-400' : ''}`} />
-          <span className="text-[10px] mt-1 tracking-tight">Overview</span>
-        </button>
+        {hasPermission(user, 'analytics.view') && (
+          <button
+            onClick={() => setActiveTab('overview')}
+            className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
+              activeTab === 'overview'
+                ? 'text-white font-bold'
+                : 'text-violet-400/60 hover:text-white'
+            }`}
+          >
+            <TrendingUp className={`w-5 h-5 ${activeTab === 'overview' ? 'scale-110 text-violet-400' : ''}`} />
+            <span className="text-[10px] mt-1 tracking-tight">Overview</span>
+          </button>
+        )}
 
         {/* Chats & Messaging */}
-        <button
-          onClick={() => setActiveTab('groups')}
-          className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer relative ${
-            activeTab === 'groups' || activeTab === 'chats'
-              ? 'text-white font-bold'
-              : 'text-violet-400/60 hover:text-white'
-          }`}
-        >
-          <MessageSquare className={`w-5 h-5 ${activeTab === 'groups' || activeTab === 'chats' ? 'scale-110 text-violet-400' : ''}`} />
-          <span className="text-[10px] mt-1 tracking-tight">Chats</span>
-          {allChats.length > 0 && (
-            <span className="absolute top-1 right-2 px-1 py-0.2 rounded-full text-[8px] font-mono font-bold bg-violet-600/30 border border-violet-500/30 text-violet-300">
-              {allChats.length}
-            </span>
-          )}
-        </button>
+        {hasPermission(user, 'chats.view') && (
+          <button
+            onClick={() => setActiveTab('groups')}
+            className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer relative ${
+              activeTab === 'groups' || activeTab === 'chats'
+                ? 'text-white font-bold'
+                : 'text-violet-400/60 hover:text-white'
+            }`}
+          >
+            <MessageSquare className={`w-5 h-5 ${activeTab === 'groups' || activeTab === 'chats' ? 'scale-110 text-violet-400' : ''}`} />
+            <span className="text-[10px] mt-1 tracking-tight">Chats</span>
+            {allChats.length > 0 && (
+              <span className="absolute top-1 right-2 px-1 py-0.2 rounded-full text-[8px] font-mono font-bold bg-violet-600/30 border border-violet-500/30 text-violet-300">
+                {allChats.length}
+              </span>
+            )}
+          </button>
+        )}
 
         {/* Users */}
-        <button
-          onClick={() => setActiveTab('users')}
-          className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
-            activeTab === 'users'
-              ? 'text-white font-bold'
-              : 'text-violet-400/60 hover:text-white'
-          }`}
-        >
-          <Users className={`w-5 h-5 ${activeTab === 'users' ? 'scale-110 text-violet-400' : ''}`} />
-          <span className="text-[10px] mt-1 tracking-tight">Users</span>
-        </button>
+        {hasPermission(user, 'users.view') && (
+          <button
+            onClick={() => setActiveTab('users')}
+            className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
+              activeTab === 'users'
+                ? 'text-white font-bold'
+                : 'text-violet-400/60 hover:text-white'
+            }`}
+          >
+            <Users className={`w-5 h-5 ${activeTab === 'users' ? 'scale-110 text-violet-400' : ''}`} />
+            <span className="text-[10px] mt-1 tracking-tight">Users</span>
+          </button>
+        )}
 
         {/* Verification Codes */}
-        <button
-          onClick={() => setActiveTab('codes')}
-          className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer relative ${
-            activeTab === 'codes'
-              ? 'text-white font-bold'
-              : 'text-violet-400/60 hover:text-white'
-          }`}
-        >
-          <KeyRound className={`w-5 h-5 ${activeTab === 'codes' ? 'scale-110 text-violet-400' : ''}`} />
-          <span className="text-[10px] mt-1 tracking-tight">Codes</span>
-          {verificationCodes.filter((c) => c.status === 'pending').length > 0 && (
-            <span className="absolute top-1 right-2 px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold bg-amber-500 text-white animate-pulse">
-              {verificationCodes.filter((c) => c.status === 'pending').length}
-            </span>
-          )}
-        </button>
+        {hasPermission(user, 'codes.view') && (
+          <button
+            onClick={() => setActiveTab('codes')}
+            className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer relative ${
+              activeTab === 'codes'
+                ? 'text-white font-bold'
+                : 'text-violet-400/60 hover:text-white'
+            }`}
+          >
+            <KeyRound className={`w-5 h-5 ${activeTab === 'codes' ? 'scale-110 text-violet-400' : ''}`} />
+            <span className="text-[10px] mt-1 tracking-tight">Codes</span>
+            {verificationCodes.filter((c) => c.status === 'pending').length > 0 && (
+              <span className="absolute top-1 right-2 px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold bg-amber-500 text-white animate-pulse">
+                {verificationCodes.filter((c) => c.status === 'pending').length}
+              </span>
+            )}
+          </button>
+        )}
 
         {/* More Menu (Opens Drawer) */}
         <button
@@ -9380,7 +9543,7 @@ export const AdminDashboard = () => {
         >
           <Menu className="w-5 h-5" />
           <span className="text-[10px] mt-1 tracking-tight">More</span>
-          {recoveries.filter((r) => r.status === 'pending' || r.status === 'partial').length > 0 && (
+          {hasPermission(user, 'recoveries.view') && recoveries.filter((r) => r.status === 'pending' || r.status === 'partial').length > 0 && (
             <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-amber-500" />
           )}
         </button>

@@ -14,7 +14,8 @@ const serializeUserWithRbac = (user) => {
     ...obj,
     isSuperAdmin: rbac.isSuperAdmin,
     customRole: rbac.customRole,
-    effectivePermissions: rbac.effectivePermissions
+    effectivePermissions: rbac.effectivePermissions,
+    directPermissions: rbac.directPermissions || []
   };
 };
 

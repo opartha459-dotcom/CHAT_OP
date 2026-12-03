@@ -47,7 +47,11 @@ import {
   Trash2,
   ShieldCheck,
   CheckSquare,
-  Globe
+  Globe,
+  Heart,
+  Grid3x3,
+  MapPin,
+  Code2
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
@@ -68,6 +72,7 @@ import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { usePushNotifications } from '../../hooks/usePushNotifications';
 import { StatusRail } from '../status/StatusRail';
 import { StoryRing } from '../common/StoryRing';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 
 export const Sidebar = () => {
   const navigate = useNavigate();
@@ -84,12 +89,56 @@ export const Sidebar = () => {
     mainTab,
     setMainTab,
     settingsSubTab,
-    setSettingsSubTab
+    setSettingsSubTab,
+    selectedExploreApp,
+    setSelectedExploreApp
   } = useChat();
+  const [sidebarApps, setSidebarApps] = useState([]);
+  const [loadingSidebarApps, setLoadingSidebarApps] = useState(false);
+
+  // Resizable desktop sidebar width (260px - 640px, persisted)
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('pulse_sidebar_width'));
+      if (saved >= 260 && saved <= 640) return saved;
+    } catch {}
+    return 360;
+  });
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+
+  useEffect(() => {
+    if (!isResizingSidebar) return;
+    const handleMouseMove = (e) => {
+      const clamped = Math.min(640, Math.max(260, e.clientX));
+      setSidebarWidth(clamped);
+    };
+    const handleMouseUp = () => {
+      setIsResizingSidebar(false);
+    };
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+  }, [isResizingSidebar]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('pulse_sidebar_width', String(sidebarWidth));
+    } catch {}
+  }, [sidebarWidth]);
   const { startCall } = useCall();
   const { socket, onlineUsers, typingMap } = useSocket();
   const { theme, setTheme } = useTheme();
   const { isInstallable, isInstalled, promptInstall } = usePWAInstall();
+  const { isFeatureEnabled } = useFeatureFlags();
+  const showFriendMatch = isFeatureEnabled('friendMatchEnabled');
+  const showExploreApps = isFeatureEnabled('exploreAppsEnabled');
 
   // Status Context for Statuses & Status Rings
   const {
@@ -131,6 +180,20 @@ export const Sidebar = () => {
       description: 'Last seen, read receipts, blocked users',
       icon: Shield,
       iconBg: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+    },
+    {
+      id: 'locations',
+      label: 'My Locations',
+      description: 'Addresses for Friend Match',
+      icon: MapPin,
+      iconBg: 'bg-violet-500/20 text-violet-400 border border-violet-500/30'
+    },
+    {
+      id: 'developer',
+      label: 'Developer Option',
+      description: 'Verify developer access & publish apps',
+      icon: Code2,
+      iconBg: 'bg-fuchsia-500/20 text-fuchsia-400 border border-fuchsia-500/30'
     },
     {
       id: 'install',
@@ -337,6 +400,22 @@ export const Sidebar = () => {
     return () => socket.off('message:new', handleNewMessage);
   }, [socket]);
 
+  useEffect(() => {
+    if (mainTab !== 'explore-apps' || !showExploreApps) return;
+    let active = true;
+    setLoadingSidebarApps(true);
+    fetch('/api/explore-apps')
+      .then((r) => r.json())
+      .then((d) => {
+        if (active && d.success) setSidebarApps(d.apps || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingSidebarApps(false);
+      });
+    return () => { active = false; };
+  }, [mainTab, showExploreApps]);
+
   // Filter conversations
   const filteredConversations = useMemo(() => {
     return conversations.filter((c) => {
@@ -418,7 +497,10 @@ export const Sidebar = () => {
 
   return (
     <>
-      <aside className="w-full md:w-80 lg:w-96 h-full flex flex-col bg-white dark:bg-slate-950 border-r border-slate-200/80 dark:border-slate-800/80 select-none relative overflow-hidden">
+      <aside
+        style={{ '--sidebar-w': `${sidebarWidth}px` }}
+        className="w-full md:w-[var(--sidebar-w)] h-full flex flex-col bg-white dark:bg-slate-950 border-r border-slate-200/80 dark:border-slate-800/80 select-none relative overflow-hidden"
+      >
         {/* ============================================================ */}
         {/* 1. TOP HEADER - WHATSAPP STYLE                                */}
         {/* ============================================================ */}
@@ -434,12 +516,52 @@ export const Sidebar = () => {
                     ? 'Calls'
                     : mainTab === 'communities'
                       ? 'Communities'
-                      : 'Settings'}
+                      : mainTab === 'friend-match'
+                        ? 'Friend Match'
+                        : mainTab === 'explore-apps'
+                          ? 'Explore Apps'
+                          : 'Settings'}
             </h1>
           </div>
 
           {/* Action icons at top right */}
           <div className="flex items-center space-x-1" ref={menuRef}>
+            {showFriendMatch && (
+              <button
+                type="button"
+                onClick={() => {
+                  selectConversation(null);
+                  setMainTab(mainTab === 'friend-match' ? 'chats' : 'friend-match');
+                }}
+                title="Friend Match"
+                className={`p-2 rounded-full transition active:scale-95 cursor-pointer ${
+                  mainTab === 'friend-match'
+                    ? 'bg-violet-500/20 text-violet-400'
+                    : 'text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Heart className={`w-5 h-5 stroke-[2] ${mainTab === 'friend-match' ? 'fill-violet-400' : ''}`} />
+              </button>
+            )}
+
+            {showExploreApps && (
+              <button
+                type="button"
+                onClick={() => {
+                  selectConversation(null);
+                  setMainTab(mainTab === 'explore-apps' ? 'chats' : 'explore-apps');
+                }}
+                title="Explore Apps"
+                className={`p-2 rounded-full transition active:scale-95 cursor-pointer ${
+                  mainTab === 'explore-apps'
+                    ? 'bg-indigo-500/20 text-indigo-400'
+                    : 'text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Grid3x3 className="w-5 h-5 stroke-[2]" />
+              </button>
+            )}
+
             {/* Camera Button (Opens Status/Photo) */}
             <button
               type="button"
@@ -584,6 +706,34 @@ export const Sidebar = () => {
                     <Radio className="w-4 h-4 text-purple-500 flex-shrink-0" />
                     <span className="font-medium">Post Pulse Story</span>
                   </button>
+
+                  {showFriendMatch && (
+                    <button
+                      onClick={() => {
+                        setIsMenuOpen(false);
+                        selectConversation(null);
+                        setMainTab('friend-match');
+                      }}
+                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
+                    >
+                      <Heart className="w-4 h-4 text-fuchsia-500 flex-shrink-0" />
+                      <span className="font-medium">Friend Match</span>
+                    </button>
+                  )}
+
+                  {showExploreApps && (
+                    <button
+                      onClick={() => {
+                        setIsMenuOpen(false);
+                        selectConversation(null);
+                        setMainTab('explore-apps');
+                      }}
+                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
+                    >
+                      <Grid3x3 className="w-4 h-4 text-indigo-500 flex-shrink-0" />
+                      <span className="font-medium">Explore Apps</span>
+                    </button>
+                  )}
 
                   <button
                     onClick={() => {
@@ -1404,6 +1554,80 @@ export const Sidebar = () => {
             </div>
           )}
 
+          {/* TAB: EXPLORE APPS DIRECTORY (Left list like Chats) */}
+          {mainTab === 'explore-apps' && (
+            <div className="p-3 space-y-1.5">
+              {!showExploreApps ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  Explore Apps is disabled by the administrator.
+                </div>
+              ) : loadingSidebarApps ? (
+                <div className="py-10 text-center text-xs text-slate-400">Loading apps...</div>
+              ) : (
+                (() => {
+                  const q = searchQuery.trim().toLowerCase();
+                  const list = sidebarApps.filter(
+                    (a) =>
+                      !q ||
+                      a.name?.toLowerCase().includes(q) ||
+                      a.category?.toLowerCase().includes(q) ||
+                      a.createdBy?.username?.toLowerCase().includes(q)
+                  );
+                  if (list.length === 0) {
+                    return (
+                      <div className="py-12 text-center text-xs text-slate-400">
+                        {q ? 'No matching apps found.' : 'No apps published yet.'}
+                      </div>
+                    );
+                  }
+                  return list.map((app) => {
+                    const isSelected = selectedExploreApp?._id === app._id;
+                    const publisher = app.createdBy?.nickname || app.createdBy?.username
+                      ? `@${app.createdBy.username}`
+                      : 'Official';
+                    return (
+                      <div
+                        key={app._id}
+                        onClick={() => setSelectedExploreApp(app)}
+                        className={`flex items-center space-x-3 p-2.5 rounded-2xl cursor-pointer transition ${
+                          isSelected
+                            ? 'bg-violet-600/20 border border-violet-500/40'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-900 border border-transparent'
+                        }`}
+                      >
+                        {app.iconUrl ? (
+                          <img
+                            src={app.iconUrl}
+                            alt=""
+                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                            className="w-11 h-11 rounded-xl object-cover shrink-0 bg-violet-900/40 border border-violet-900/30"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-violet-600/40 to-indigo-600/40 border border-violet-500/30 flex items-center justify-center shrink-0 text-violet-200 font-bold text-base">
+                            {app.name?.[0]?.toUpperCase() || 'A'}
+                          </div>
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+                              {app.name}
+                            </span>
+                            {app.isFeatured && (
+                              <span className="text-[10px] font-bold text-amber-400 shrink-0">★</span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {app.category || 'App'} · by {publisher}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  });
+                })()
+              )}
+            </div>
+          )}
+
           {/* TAB: SETTINGS (AUTHENTIC WHATSAPP SETTINGS LIST) */}
           {mainTab === 'settings' && (
             <div className="p-3.5 space-y-3.5 overflow-y-auto no-scrollbar">
@@ -1608,6 +1832,23 @@ export const Sidebar = () => {
             <span className="text-[10px] mt-0.5 tracking-tight font-medium">Settings</span>
           </button>
         </div>
+
+        {/* Desktop Resize Handle */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="Drag to resize sidebar (double-click to reset)"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            setIsResizingSidebar(true);
+          }}
+          onDoubleClick={() => setSidebarWidth(360)}
+          className={`hidden md:block absolute top-0 right-0 w-1.5 h-full z-40 cursor-col-resize transition-colors ${
+            isResizingSidebar
+              ? 'bg-violet-500/70'
+              : 'hover:bg-violet-500/40 bg-transparent'
+          }`}
+        />
       </aside>
 
       {/* Modals */}

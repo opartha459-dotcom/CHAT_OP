@@ -23,8 +23,9 @@ export const ChatProvider = ({ children }) => {
   const [replyMessage, setReplyMessage] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [tab, setTab] = useState('all'); // 'all', 'pinned', 'archived', 'groups'
-  const [mainTab, setMainTab] = useState('chats'); // 'chats' | 'updates' | 'calls' | 'communities' | 'settings'
+  const [mainTab, setMainTab] = useState('chats'); // 'chats' | 'updates' | 'calls' | 'communities' | 'friend-match' | 'explore-apps' | 'settings'
   const [settingsSubTab, setSettingsSubTab] = useState('appearance');
+  const [selectedExploreApp, setSelectedExploreApp] = useState(null);
 
   // Lightweight LRU in-memory message cache (cap: 20 chats × max 50 messages ≈ <1MB RAM).
   // Prevents re-fetching / flickering when switching back and forth between conversations.
@@ -1169,7 +1170,9 @@ export const ChatProvider = ({ children }) => {
         mainTab,
         setMainTab,
         settingsSubTab,
-        setSettingsSubTab
+        setSettingsSubTab,
+        selectedExploreApp,
+        setSelectedExploreApp
       }}
     >
       {children}

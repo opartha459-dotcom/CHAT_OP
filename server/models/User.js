@@ -112,6 +112,30 @@ const userSchema = new mongoose.Schema(
       index: true
     },
 
+    // Direct per-user permission overrides (granted by Super Admin or roles.manage holder)
+    directPermissions: {
+      type: [String],
+      default: []
+    },
+
+    // Developer Mode & Admin Verification Status
+    developerAccess: {
+      status: {
+        type: String,
+        enum: ['none', 'pending', 'approved', 'rejected', 'revoked'],
+        default: 'none',
+        index: true
+      },
+      enabled: { type: Boolean, default: false },
+      requestedAt: { type: Date, default: null },
+      reviewedAt: { type: Date, default: null },
+      reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      reason: { type: String, default: '' },
+      organization: { type: String, default: '' },
+      portfolioUrl: { type: String, default: '' },
+      rejectionReason: { type: String, default: '' }
+    },
+
     isOfficial: {
       type: Boolean,
       default: false,

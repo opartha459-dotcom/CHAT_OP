@@ -107,6 +107,12 @@ export const AuthProvider = ({ children }) => {
         err.username = data.username;
         throw err;
       }
+      if (data.isBanned) {
+        const err = new Error(data.message || 'Your account has been banned.');
+        err.isBanned = true;
+        err.banReason = data.banReason || (data.message || '').replace(/^Account is banned:\s*/i, '') || 'Terms of service violation.';
+        throw err;
+      }
       if (data.requiresRecovery) {
         const err = new Error(data.message || 'Account is currently pending deletion.');
         err.requiresRecovery = true;
@@ -231,7 +237,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const updateUser = (updatedUser) => {
-    setUser(updatedUser);
+    setUser((prev) => (updatedUser?._id ? updatedUser : { ...(prev || {}), ...updatedUser }));
   };
 
   const authHeaders = (isJson = true) => {

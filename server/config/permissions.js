@@ -1,5 +1,13 @@
 const PERMISSION_GROUPS = [
   {
+    id: 'roles',
+    label: 'Role & Permission Management',
+    description: 'Create, edit, and assign custom roles and direct user permissions',
+    permissions: [
+      { key: 'roles.manage', label: 'Manage Roles & Permissions', description: 'Create, edit, duplicate, delete custom roles and assign roles or direct permissions to users. Super Admin grants this to trusted admins.' }
+    ]
+  },
+  {
     id: 'overview',
     label: 'Dashboard & Analytics',
     description: 'View platform metrics, KPIs, and analytics charts',

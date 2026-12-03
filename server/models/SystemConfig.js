@@ -20,7 +20,14 @@ const systemConfigSchema = new mongoose.Schema(
       announcementsEnabled: { type: Boolean, default: true },
       e2eeEnabled: { type: Boolean, default: true },
       customAvatarUpload: { type: Boolean, default: true },
-      allowOldDataRequests: { type: Boolean, default: true }
+      allowOldDataRequests: { type: Boolean, default: true },
+      imageUploadEnabled: { type: Boolean, default: true },
+      friendMatchEnabled: { type: Boolean, default: true },
+      locationMatchingEnabled: { type: Boolean, default: true },
+      exploreAppsEnabled: { type: Boolean, default: true },
+      developerModeEnabled: { type: Boolean, default: true },
+      defaultMatchingRadius: { type: Number, default: 50 },
+      maximumMatchingRadius: { type: Number, default: 500 }
     },
     defaultTheme: {
       appName: { type: String, default: 'PulseChat' },

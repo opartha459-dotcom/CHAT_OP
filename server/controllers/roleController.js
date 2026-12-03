@@ -510,6 +510,72 @@ const assignCustomRoleToUser = async (req, res) => {
   }
 };
 
+// @desc  Assign/update direct per-user permission overrides
+// @route PUT /api/admin/users/:id/direct-permissions
+// Access: Super Admin or roles.manage holder
+const assignDirectPermissionsToUser = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { permissions = [] } = req.body;
+
+    if (!Array.isArray(permissions)) {
+      return res.status(400).json({ success: false, message: 'permissions must be an array.' });
+    }
+
+    const targetUser = await User.findById(id).select(
+      'username nickname email role customRole directPermissions isBanned'
+    );
+    if (!targetUser) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    // Cannot elevate another super admin's direct permissions
+    if (targetUser.role === 'admin') {
+      return res.status(400).json({
+        success: false,
+        message: 'Super Admin already has all permissions. Direct overrides do not apply.'
+      });
+    }
+
+    // roles.manage holders cannot grant roles.manage to others (only Super Admin can)
+    const caller = req.rbac;
+    const cleanPermissions = sanitizePermissions(permissions);
+    if (!caller.isSuperAdmin && cleanPermissions.includes('roles.manage')) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only a Super Admin can grant the roles.manage permission to others.'
+      });
+    }
+
+    const prevPermissions = [...(targetUser.directPermissions || [])];
+    targetUser.directPermissions = cleanPermissions;
+    await targetUser.save();
+
+    await AuditLog.create({
+      admin: req.user._id,
+      action: 'assign_direct_permissions',
+      target: targetUser._id,
+      targetModel: 'User',
+      details: `Set direct permissions for "${targetUser.username}": [${cleanPermissions.join(', ') || 'none'}] (was: [${prevPermissions.join(', ') || 'none'}])`
+    }).catch(() => {});
+
+    return res.json({
+      success: true,
+      message: `Direct permissions updated for "${targetUser.username}".`,
+      user: {
+        _id: targetUser._id,
+        username: targetUser.username,
+        nickname: targetUser.nickname,
+        email: targetUser.email,
+        directPermissions: cleanPermissions
+      }
+    });
+  } catch (error) {
+    console.error('[Assign Direct Permissions Error]', error);
+    return res.status(500).json({ success: false, message: 'Error assigning direct permissions.' });
+  }
+};
+
 module.exports = {
   getPermissionCatalog,
   getRoles,
@@ -518,5 +584,6 @@ module.exports = {
   updateRole,
   duplicateRole,
   deleteRole,
-  assignCustomRoleToUser
+  assignCustomRoleToUser,
+  assignDirectPermissionsToUser
 };

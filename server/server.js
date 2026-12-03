@@ -40,6 +40,8 @@ const adminRoutes = require('./routes/adminRoutes');
 const exportRoutes = require('./routes/exportRoutes');
 const announcementRoutes = require('./routes/announcementRoutes');
 const statusRoutes = require('./routes/statusRoutes');
+const friendMatchRoutes = require('./routes/friendMatchRoutes');
+const exploreAppsRoutes = require('./routes/exploreAppsRoutes');
 
 // ============================================
 // ENVIRONMENT
@@ -316,6 +318,8 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/export', enforceMaintenance(), exportRoutes);
 app.use('/api/announcements', enforceMaintenance(), announcementRoutes);
 app.use('/api/status', enforceMaintenance('status'), statusRoutes);
+app.use('/api/friend-match', friendMatchRoutes);
+app.use('/api/explore-apps', exploreAppsRoutes);
 
 // ============================================
 // 404 HANDLER

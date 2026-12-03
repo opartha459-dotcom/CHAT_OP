@@ -10,6 +10,7 @@ import {
   Check,
   ShieldCheck,
   Phone,
+  Mail,
   Clock,
   Info,
   RefreshCw,
@@ -473,44 +474,74 @@ export const VerifyEmailPage = () => {
         {/* Dynamic Administrator Contact Section */}
         {contact?.enabled && (
           <div className="p-4 bg-slate-950/70 border border-slate-800/80 rounded-2xl text-left space-y-3">
-            <div className="flex items-center justify-between">
+            {/* Header: title + available hours badge */}
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center space-x-2 text-xs font-bold text-slate-200">
                 <HelpCircle className="w-4 h-4 text-indigo-400" />
                 <span>Official Administrator Contact</span>
               </div>
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
-                {contact.availableHours || 'Active'}
-              </span>
+              {contact.availableHours && (
+                <span className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-indigo-950/60 border border-indigo-800/40 text-indigo-300">
+                  🕐 {contact.availableHours}
+                </span>
+              )}
             </div>
 
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              {contact.instructions || 'Contact the administrator to receive your verification code or request expedited activation.'}
-            </p>
+            {/* User Verification Instructions */}
+            {contact.instructions && (
+              <p className="text-[11px] text-slate-300 leading-relaxed bg-slate-900/50 border border-slate-800 rounded-xl px-3 py-2.5">
+                {contact.instructions}
+              </p>
+            )}
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-slate-800/60">
-              <div className="flex items-center space-x-2">
-                <div className="w-7 h-7 rounded-lg bg-indigo-950/80 border border-indigo-800/50 flex items-center justify-center text-indigo-400 shrink-0">
-                  <Phone className="w-3.5 h-3.5" />
-                </div>
-                <div>
-                  <a
-                    href={`tel:${contact.phone}`}
-                    className="text-xs font-mono font-bold text-indigo-300 hover:underline"
+            <div className="border-t border-slate-800/60 pt-3 space-y-2">
+              {/* Phone row */}
+              {contact.phone && (
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center space-x-2">
+                    <div className="w-7 h-7 rounded-lg bg-indigo-950/80 border border-indigo-800/50 flex items-center justify-center text-indigo-400 shrink-0">
+                      <Phone className="w-3.5 h-3.5" />
+                    </div>
+                    <div>
+                      <a
+                        href={`tel:${contact.phone}`}
+                        className="text-xs font-mono font-bold text-indigo-300 hover:underline"
+                      >
+                        {contact.displayPhone || contact.phone}
+                      </a>
+                      {contact.description && (
+                        <div className="text-[10px] text-slate-400">{contact.description}</div>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyPhone}
+                    className="px-2.5 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg flex items-center space-x-1.5 transition cursor-pointer"
                   >
-                    {contact.displayPhone || contact.phone}
-                  </a>
-                  <div className="text-[10px] text-slate-400">{contact.description}</div>
+                    {copiedPhone ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedPhone ? 'Copied' : 'Copy'}</span>
+                  </button>
                 </div>
-              </div>
+              )}
 
-              <button
-                type="button"
-                onClick={handleCopyPhone}
-                className="px-2.5 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg flex items-center space-x-1.5 transition cursor-pointer self-start sm:self-center"
-              >
-                {copiedPhone ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                <span>{copiedPhone ? 'Copied' : 'Copy Number'}</span>
-              </button>
+              {/* Email row */}
+              {contact.email && (
+                <div className="flex items-center space-x-2">
+                  <div className="w-7 h-7 rounded-lg bg-violet-950/80 border border-violet-800/50 flex items-center justify-center text-violet-400 shrink-0">
+                    <Mail className="w-3.5 h-3.5" />
+                  </div>
+                  <div>
+                    <a
+                      href={`mailto:${contact.email}`}
+                      className="text-xs font-semibold text-violet-300 hover:underline break-all"
+                    >
+                      {contact.email}
+                    </a>
+                    <div className="text-[10px] text-slate-400">Support Email</div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
