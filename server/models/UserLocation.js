@@ -37,4 +37,7 @@ const userLocationSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+userLocationSchema.index({ locationConsent: 1, friendMatchEnabled: 1, 'residentialAddress.country': 1, 'residentialAddress.state': 1, 'residentialAddress.city': 1 });
+userLocationSchema.index({ locationConsent: 1, friendMatchEnabled: 1, 'alternativeAddress.country': 1, 'alternativeAddress.state': 1, 'alternativeAddress.city': 1 });
+
 module.exports = mongoose.model('UserLocation', userLocationSchema);

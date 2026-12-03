@@ -143,9 +143,26 @@ const deleteMyLocation = async (req, res) => {
 };
 
 // ───────────── GET /api/friend-match/recommendations ─────────────
+const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ciExact = (val) => (val ? new RegExp(`^${escapeRegex(val.trim())}$`, 'i') : null);
+
+const shuffleArray = (arr) => {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+};
+
 const getRecommendations = async (req, res) => {
   try {
     const myId = req.user._id;
+    const expandGlobal = req.query.expand === 'true';
+    const limit = Math.min(20, Math.max(5, Number(req.query.limit) || 10));
+    const excludeParam = typeof req.query.exclude === 'string'
+      ? req.query.exclude.split(',').filter(Boolean)
+      : [];
 
     // Load my location
     const myLoc = await UserLocation.findOne({ userId: myId }).lean();
@@ -162,11 +179,15 @@ const getRecommendations = async (req, res) => {
       return res.json({ success: true, recommendations: [], reason: 'no_address' });
     }
 
-    // People I've already interacted with
-    const history = await FriendMatchHistory.find({ userId: myId }).select('recommendedUserId').lean();
+    // Exclude users already skipped/requested/accepted + blocked + already in current client batch
+    const history = await FriendMatchHistory.find({
+      userId: myId,
+      action: { $in: ['skipped', 'requested', 'accepted'] }
+    })
+      .select('recommendedUserId')
+      .lean();
     const seenIds = history.map((h) => h.recommendedUserId);
 
-    // People who blocked me or I blocked
     const blockRecords = await Block.find({
       $or: [{ blocker: myId }, { blocked: myId }]
     })
@@ -176,26 +197,86 @@ const getRecommendations = async (req, res) => {
       b.blocker.toString() === myId.toString() ? b.blocked : b.blocker
     );
 
-    const excludeIds = [...seenIds, ...blockedIds, myId];
+    const excludeIds = [...seenIds, ...blockedIds, ...excludeParam, myId];
 
-    // Find user locations that share at least the same country
-    const candidateLocs = await UserLocation.find({
+    const baseFilter = {
       userId: { $nin: excludeIds },
       locationConsent: true,
-      friendMatchEnabled: true,
-      $or: [
-        { 'residentialAddress.country': myAddr.country },
-        { 'alternativeAddress.country': myAddr.country }
-      ]
-    })
-      .lean()
-      .limit(200);
+      friendMatchEnabled: true
+    };
 
-    if (!candidateLocs.length) {
-      return res.json({ success: true, recommendations: [], reason: 'no_nearby' });
+    const cityRx = ciExact(myAddr.city);
+    const districtRx = ciExact(myAddr.district);
+    const stateRx = ciExact(myAddr.state);
+    const countryRx = ciExact(myAddr.country);
+
+    // Progressive tier querying so large datasets never miss nearby users
+    const collectedMap = new Map();
+    let matchedScope = 'city';
+
+    const addCandidates = (docs) => {
+      for (const d of docs) {
+        const uid = d.userId.toString();
+        if (!collectedMap.has(uid)) collectedMap.set(uid, d);
+      }
+    };
+
+    // Tier 1: Same City
+    if (cityRx) {
+      const tier1 = await UserLocation.find({
+        ...baseFilter,
+        $or: [
+          { 'residentialAddress.city': cityRx },
+          { 'alternativeAddress.city': cityRx }
+        ]
+      })
+        .lean()
+        .limit(40);
+      addCandidates(tier1);
     }
 
-    // Fetch user details for candidates
+    // Tier 2: Expand to District / State
+    if (collectedMap.size < limit && (districtRx || stateRx)) {
+      matchedScope = 'state';
+      const tier2Or = [];
+      if (districtRx) {
+        tier2Or.push({ 'residentialAddress.district': districtRx }, { 'alternativeAddress.district': districtRx });
+      }
+      if (stateRx) {
+        tier2Or.push({ 'residentialAddress.state': stateRx }, { 'alternativeAddress.state': stateRx });
+      }
+      const tier2 = await UserLocation.find({ ...baseFilter, $or: tier2Or }).lean().limit(40);
+      addCandidates(tier2);
+    }
+
+    // Tier 3: Expand to Country
+    if (collectedMap.size < limit && countryRx) {
+      matchedScope = 'country';
+      const tier3 = await UserLocation.find({
+        ...baseFilter,
+        $or: [
+          { 'residentialAddress.country': countryRx },
+          { 'alternativeAddress.country': countryRx }
+        ]
+      })
+        .lean()
+        .limit(60);
+      addCandidates(tier3);
+    }
+
+    // Tier 4: Global fallback if area is empty or user requested global expansion
+    if (collectedMap.size === 0 || (expandGlobal && collectedMap.size < limit)) {
+      matchedScope = 'global';
+      const tier4 = await UserLocation.find(baseFilter).lean().limit(60);
+      addCandidates(tier4);
+    }
+
+    const candidateLocs = Array.from(collectedMap.values());
+    if (!candidateLocs.length) {
+      return res.json({ success: true, recommendations: [], hasMore: false, reason: 'no_nearby', scope: matchedScope });
+    }
+
+    // Fetch active, non-banned, non-deleted users (using real User schema fields: nickname, avatar)
     const candidateUserIds = candidateLocs.map((l) => l.userId);
     const users = await User.find({
       _id: { $in: candidateUserIds },
@@ -203,14 +284,14 @@ const getRecommendations = async (req, res) => {
       isDeactivated: { $ne: true },
       'deletionStatus.isDeleted': { $ne: true }
     })
-      .select('_id username displayName avatarUrl bio privacySettings')
+      .select('_id username nickname avatar bio privacySettings')
       .lean();
 
     const userMap = {};
     for (const u of users) userMap[u._id.toString()] = u;
 
-    // Score & rank
-    const scored = [];
+    // Score & rank by proximity, shuffling within each score tier for variety
+    const tiers = { 4: [], 3: [], 2: [], 1: [], 0: [] };
     for (const loc of candidateLocs) {
       const user = userMap[loc.userId.toString()];
       if (!user) continue;
@@ -221,43 +302,47 @@ const getRecommendations = async (req, res) => {
           : loc.residentialAddress;
 
       const score = matchScore(myAddr, theirAddr);
-      if (score === 0) continue; // at least same country
-
-      scored.push({
+      tiers[score].push({
         user,
-        distance: approxDistance(myAddr, theirAddr),
+        distance: score === 0 ? 'Global match' : approxDistance(myAddr, theirAddr),
         score
       });
     }
 
-    // Sort by score desc, then shuffle within same score tier
-    scored.sort((a, b) => b.score - a.score);
+    const ranked = [
+      ...shuffleArray(tiers[4]),
+      ...shuffleArray(tiers[3]),
+      ...shuffleArray(tiers[2]),
+      ...shuffleArray(tiers[1]),
+      ...shuffleArray(tiers[0])
+    ];
 
-    // Take top 10
-    const top = scored.slice(0, 10);
+    const top = ranked.slice(0, limit);
+    const hasMore = ranked.length > limit;
 
     const recommendations = top.map(({ user, distance }) => ({
       _id: user._id,
       username: user.username,
-      displayName: user.displayName || user.username,
-      avatarUrl: user.avatarUrl || null,
+      displayName: user.nickname || user.username,
+      avatarUrl: user.avatar || null,
       bio: user.bio || '',
       distance
     }));
 
-    // Record as 'shown'
-    const historyDocs = recommendations.map((r) => ({
-      userId: myId,
-      recommendedUserId: r._id,
-      action: 'shown'
-    }));
-    if (historyDocs.length) {
-      await FriendMatchHistory.insertMany(historyDocs, { ordered: false }).catch(() => {});
-    }
-
-    return res.json({ success: true, recommendations });
+    return res.json({ success: true, recommendations, hasMore, scope: matchedScope });
   } catch (err) {
     console.error('[friendMatch] getRecommendations:', err);
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
+// ───────────── POST /api/friend-match/reset-skipped ─────────────
+const resetSkippedMatches = async (req, res) => {
+  try {
+    await FriendMatchHistory.deleteMany({ userId: req.user._id, action: 'skipped' });
+    return res.json({ success: true, message: 'Skipped users restored.' });
+  } catch (err) {
+    console.error('[friendMatch] resetSkippedMatches:', err);
     return res.status(500).json({ success: false, message: 'Server error.' });
   }
 };
@@ -289,5 +374,6 @@ module.exports = {
   saveMyLocation,
   deleteMyLocation,
   getRecommendations,
-  recordMatchAction
+  recordMatchAction,
+  resetSkippedMatches
 };

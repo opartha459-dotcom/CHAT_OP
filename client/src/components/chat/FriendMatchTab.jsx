@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Users2, MapPin, UserPlus, SkipForward, Eye, RefreshCw, Loader2,
-  Heart, Settings, Check, ArrowLeft, Sparkles
+  Heart, Settings, Check, ArrowLeft, Sparkles, RotateCcw, Globe
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
@@ -83,7 +83,7 @@ const RecommendationCard = ({ rec, onRequest, onSkip, onView, loading }) => (
         </button>
         <button
           type="button"
-          onClick={() => onView(rec._id)}
+          onClick={() => onView(rec)}
           className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl border border-violet-900/40 text-slate-300 hover:bg-slate-800 text-sm cursor-pointer"
           title="View Profile"
         >
@@ -102,6 +102,13 @@ const RecommendationCard = ({ rec, onRequest, onSkip, onView, loading }) => (
   </div>
 );
 
+const SCOPE_LABELS = {
+  city: 'Same City',
+  state: 'Expanded to District / State',
+  country: 'Expanded to Country',
+  global: 'Global Discovery'
+};
+
 export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
   const { token } = useAuth();
   const { isFeatureEnabled } = useFeatureFlags();
@@ -110,9 +117,12 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
   const [currentIdx, setCurrentIdx] = useState(0);
   const [loadingLoc, setLoadingLoc] = useState(true);
   const [loadingRecs, setLoadingRecs] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [scope, setScope] = useState('city');
   const [reason, setReason] = useState('');
   const [toast, setToast] = useState('');
+  const [profileModalUser, setProfileModalUser] = useState(null);
 
   const friendMatchOn = isFeatureEnabled('friendMatchEnabled');
 
@@ -133,23 +143,41 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
     setLoadingLoc(false);
   }, [token]);
 
-  const fetchRecs = useCallback(async () => {
-    setLoadingRecs(true);
-    setReason('');
+  const fetchRecs = useCallback(async ({ expand = false, append = false, excludeIds = [] } = {}) => {
+    if (append) setLoadingMore(true);
+    else {
+      setLoadingRecs(true);
+      setReason('');
+    }
     try {
-      const res = await fetch('/api/friend-match/recommendations', {
+      const params = new URLSearchParams();
+      params.set('limit', '10');
+      if (expand) params.set('expand', 'true');
+      if (excludeIds.length) params.set('exclude', excludeIds.join(','));
+
+      const res = await fetch(`/api/friend-match/recommendations?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
       if (data.success) {
-        setRecs(data.recommendations || []);
-        setCurrentIdx(0);
+        const incoming = data.recommendations || [];
+        if (data.scope) setScope(data.scope);
+        if (append) {
+          setRecs((prev) => {
+            const existing = new Set(prev.map((r) => r._id));
+            return [...prev, ...incoming.filter((r) => !existing.has(r._id))];
+          });
+        } else {
+          setRecs(incoming);
+          setCurrentIdx(0);
+        }
         if (data.reason) setReason(data.reason);
       }
     } catch {
-      setReason('error');
+      if (!append) setReason('error');
     }
     setLoadingRecs(false);
+    setLoadingMore(false);
   }, [token]);
 
   useEffect(() => {
@@ -161,6 +189,16 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
       fetchRecs();
     }
   }, [loc, fetchRecs]);
+
+  // Auto-load next batch seamlessly when user reaches the last 2 cards or finishes a batch
+  const advanceAndMaybeLoadMore = async () => {
+    const nextIdx = currentIdx + 1;
+    setCurrentIdx(nextIdx);
+    if (nextIdx >= recs.length - 1 && !loadingMore) {
+      const excludeIds = recs.map((r) => r._id);
+      await fetchRecs({ append: true, excludeIds });
+    }
+  };
 
   const handleConsent = async () => {
     try {
@@ -194,7 +232,7 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
   const handleSkip = async (id) => {
     setActionLoading(true);
     await recordAction(id, 'skipped');
-    setCurrentIdx((i) => i + 1);
+    await advanceAndMaybeLoadMore();
     setActionLoading(false);
   };
 
@@ -208,12 +246,20 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
       });
     } catch {}
     showToast('Friend request sent!');
-    setCurrentIdx((i) => i + 1);
+    await advanceAndMaybeLoadMore();
     setActionLoading(false);
   };
 
-  const handleView = () => {
-    showToast('Profile view coming soon!');
+  const handleResetSkipped = async () => {
+    setLoadingRecs(true);
+    try {
+      await fetch('/api/friend-match/reset-skipped', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      await fetchRecs({ expand: scope === 'global' });
+    } catch {}
+    setLoadingRecs(false);
   };
 
   if (!friendMatchOn) {
@@ -241,6 +287,40 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
 
   return (
     <div className="flex flex-col h-full bg-[#0B0F19]">
+      {/* Profile Quick-View Modal */}
+      {profileModalUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-[#161229] border border-violet-900/50 rounded-2xl w-full max-w-sm p-5 space-y-4">
+            <div className="flex items-center gap-3">
+              {profileModalUser.avatarUrl ? (
+                <img src={profileModalUser.avatarUrl} alt="" className="w-14 h-14 rounded-2xl object-cover" />
+              ) : (
+                <div className="w-14 h-14 rounded-2xl bg-violet-800/60 flex items-center justify-center text-xl font-bold text-white">
+                  {(profileModalUser.displayName || profileModalUser.username || '?')[0].toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="font-bold text-white text-base truncate">{profileModalUser.displayName}</div>
+                <div className="text-xs text-slate-400">@{profileModalUser.username}</div>
+                <div className="text-xs text-violet-300 flex items-center gap-1 mt-0.5">
+                  <MapPin size={11} /> {profileModalUser.distance}
+                </div>
+              </div>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {profileModalUser.bio || 'No bio added yet.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setProfileModalUser(null)}
+              className="w-full py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between px-5 py-4 border-b border-violet-900/30 bg-[#110D22]/80 backdrop-blur-md shrink-0">
         <div className="flex items-center gap-3">
@@ -261,13 +341,15 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
               Friend Match
               <Sparkles size={13} className="text-violet-400" />
             </h2>
-            <p className="text-xs text-slate-400">Discover people near your saved location</p>
+            <p className="text-xs text-slate-400">
+              {SCOPE_LABELS[scope] || 'Discover people near your saved location'}
+            </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={fetchRecs}
+            onClick={() => fetchRecs()}
             disabled={loadingRecs}
             className="p-2 rounded-xl bg-[#1E1833] hover:bg-violet-900/40 text-violet-300 border border-violet-900/40 cursor-pointer"
             title="Refresh recommendations"
@@ -324,33 +406,41 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
               <Users2 size={30} className="text-slate-500" />
             </div>
             <div>
-              <div className="text-white font-bold text-lg">No recommendations right now</div>
+              <div className="text-white font-bold text-lg">No more recommendations right now</div>
               <div className="text-slate-400 text-sm mt-1">
-                {reason === 'no_nearby'
-                  ? 'No users found nearby. Try refreshing later.'
-                  : reason === 'no_address'
+                {reason === 'no_address'
                   ? 'Please save your address under My Locations.'
-                  : "You've seen everyone nearby. Check back later!"}
+                  : 'You have viewed everyone available in this range. Expand globally or review skipped users.'}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={fetchRecs}
-              className="flex items-center gap-2 border border-violet-700 text-violet-300 hover:bg-violet-900/20 px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer"
-            >
-              <RefreshCw size={15} /> Refresh
-            </button>
+            <div className="flex items-center gap-2 flex-wrap justify-center">
+              <button
+                type="button"
+                onClick={() => fetchRecs({ expand: true })}
+                className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                <Globe size={14} /> Expand Globally
+              </button>
+              <button
+                type="button"
+                onClick={handleResetSkipped}
+                className="flex items-center gap-1.5 border border-violet-700 text-violet-300 hover:bg-violet-900/20 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                <RotateCcw size={14} /> Review Skipped
+              </button>
+            </div>
           </div>
         ) : (
           <div className="w-full max-w-md space-y-3">
-            <div className="text-xs font-medium text-slate-400 text-center">
-              Recommendation {currentIdx + 1} of {recs.length}
+            <div className="flex items-center justify-between text-xs font-medium text-slate-400 px-1">
+              <span>Match {currentIdx + 1} of {recs.length}{loadingMore ? ' (loading more...)' : ''}</span>
+              <span className="text-violet-300">{SCOPE_LABELS[scope]}</span>
             </div>
             <RecommendationCard
               rec={recs[currentIdx]}
               onSkip={handleSkip}
               onRequest={handleRequest}
-              onView={handleView}
+              onView={setProfileModalUser}
               loading={actionLoading}
             />
           </div>

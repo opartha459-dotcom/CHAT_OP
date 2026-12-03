@@ -235,13 +235,16 @@ const getUsers = async (req, res) => {
       filter.deletionStatus = { $nin: ['deleted_by_admin', 'purged'] };
     }
 
-    const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+    const safePage = Math.max(1, parseInt(page, 10) || 1);
+    const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+    const skip = (safePage - 1) * safeLimit;
     const [users, total] = await Promise.all([
       User.find(filter)
+        .select('-password -__v')
         .populate('customRole', 'name slug description permissions')
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(parseInt(limit, 10))
+        .limit(safeLimit)
         .lean(),
       User.countDocuments(filter)
     ]);
@@ -250,8 +253,8 @@ const getUsers = async (req, res) => {
       success: true,
       users,
       total,
-      page: parseInt(page, 10),
-      pages: Math.ceil(total / parseInt(limit, 10))
+      page: safePage,
+      pages: Math.ceil(total / safeLimit)
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Error fetching users.' });
@@ -426,7 +429,8 @@ const getReports = async (req, res) => {
       .populate('reportedGroup', 'groupDetails.name groupDetails.avatar')
       .populate('resolvedBy', 'username nickname')
       .sort({ createdAt: -1 })
-      .limit(50);
+      .limit(50)
+      .lean();
 
     return res.json({ success: true, reports });
   } catch (error) {
@@ -472,10 +476,16 @@ const resolveReport = async (req, res) => {
 // @route GET /api/admin/audit-logs
 const getAuditLogs = async (req, res) => {
   try {
+    const safeLimit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 100));
+    const safePage = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const skip = (safePage - 1) * safeLimit;
+
     const logs = await AuditLog.find()
       .populate('actor', 'username nickname avatar')
       .sort({ createdAt: -1 })
-      .limit(100);
+      .skip(skip)
+      .limit(safeLimit)
+      .lean();
 
     return res.json({ success: true, logs });
   } catch (error) {
@@ -777,7 +787,9 @@ const getAllChats = async (req, res) => {
       ];
     }
 
-    const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+    const safePage = Math.max(1, parseInt(page, 10) || 1);
+    const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
+    const skip = (safePage - 1) * safeLimit;
     const [conversations, total] = await Promise.all([
       Conversation.find(filter)
         .populate('participants', 'username nickname email avatar isBanned role status')
@@ -790,20 +802,25 @@ const getAllChats = async (req, res) => {
         })
         .sort({ updatedAt: -1 })
         .skip(skip)
-        .limit(parseInt(limit, 10))
+        .limit(safeLimit)
         .lean(),
       Conversation.countDocuments(filter)
     ]);
 
-    const conversationsWithCounts = await Promise.all(
-      conversations.map(async (conv) => {
-        const messageCount = await Message.countDocuments({ conversation: conv._id });
-        return {
-          ...conv,
-          messageCount
-        };
-      })
-    );
+    // Single aggregation query instead of N+1 countDocuments per conversation
+    const convIds = conversations.map((c) => c._id);
+    const countRows = convIds.length
+      ? await Message.aggregate([
+          { $match: { conversation: { $in: convIds } } },
+          { $group: { _id: '$conversation', count: { $sum: 1 } } }
+        ])
+      : [];
+    const countMap = new Map(countRows.map((r) => [r._id.toString(), r.count]));
+
+    const conversationsWithCounts = conversations.map((conv) => ({
+      ...conv,
+      messageCount: countMap.get(conv._id.toString()) || 0
+    }));
 
     return res.json({
       success: true,
@@ -1719,6 +1736,7 @@ const getRecoveryRequests = async (req, res) => {
       .populate('newAccount', 'username email createdAt')
       .populate('decidedBy', 'username')
       .sort({ createdAt: -1 })
+      .limit(100)
       .lean();
 
     return res.json({ success: true, requests });

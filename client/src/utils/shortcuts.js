@@ -13,6 +13,7 @@ export const DEFAULT_SHORTCUTS = {
   openCommunities: 'alt+4',
   openFriendMatch: 'alt+m',
   openExploreApps: 'alt+e',
+  toggleBasketEdit: 'alt+b',
   openSettings: 'alt+s',
   toggleTheme: 'alt+t'
 };
@@ -27,6 +28,7 @@ export const SHORTCUT_META = [
   { id: 'openCommunities', label: 'Open Communities', desc: 'Switch to the Communities tab' },
   { id: 'openFriendMatch', label: 'Open Friend Match', desc: 'Jump to Friend Match discovery' },
   { id: 'openExploreApps', label: 'Open Explore Apps', desc: 'Jump to Explore Apps marketplace' },
+  { id: 'toggleBasketEdit', label: 'Edit App Basket', desc: 'Toggle Edit / Arrange mode in My App Basket' },
   { id: 'openSettings', label: 'Open Settings', desc: 'Open the Settings panel' },
   { id: 'toggleTheme', label: 'Toggle Theme', desc: 'Switch between Dark and Light mode' }
 ];

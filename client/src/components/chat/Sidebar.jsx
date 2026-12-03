@@ -52,7 +52,13 @@ import {
   Grid3x3,
   MapPin,
   Code2,
-  Keyboard
+  Keyboard,
+  ShoppingBasket,
+  Tag,
+  ArrowUp,
+  ArrowDown,
+  LayoutList,
+  GripVertical
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
@@ -75,6 +81,45 @@ import { StatusRail } from '../status/StatusRail';
 import { StoryRing } from '../common/StoryRing';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { getShortcuts, matchesShortcut, isTypingTarget } from '../../utils/shortcuts';
+import {
+  getBasket,
+  removeFromBasket,
+  togglePinInBasket,
+  setBasketItemTag,
+  moveBasketItem,
+  reorderBasketItems,
+  getBasketLayout,
+  setBasketLayout
+} from '../../utils/appBasket';
+import {
+  getFriendPrefs,
+  setFriendNickname,
+  setFriendTag,
+  reorderFriendList,
+  moveFriendItem
+} from '../../utils/friendPrefs';
+
+const BasketAppIcon = ({ src, name, compact }) => {
+  const [failed, setFailed] = useState(false);
+  const sizeClass = compact ? 'w-8 h-8 rounded-lg text-xs' : 'w-11 h-11 rounded-xl text-base';
+  if (!src || failed) {
+    return (
+      <div
+        className={`${sizeClass} bg-gradient-to-br from-violet-600/40 to-indigo-600/40 border border-violet-500/30 flex items-center justify-center shrink-0 text-violet-200 font-bold`}
+      >
+        {name?.[0]?.toUpperCase() || 'A'}
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt=""
+      onError={() => setFailed(true)}
+      className={`${sizeClass} object-cover shrink-0 bg-violet-900/40 border border-violet-900/30`}
+    />
+  );
+};
 
 export const Sidebar = () => {
   const navigate = useNavigate();
@@ -97,6 +142,37 @@ export const Sidebar = () => {
   } = useChat();
   const [sidebarApps, setSidebarApps] = useState([]);
   const [loadingSidebarApps, setLoadingSidebarApps] = useState(false);
+  const [basketItems, setBasketItems] = useState(() => getBasket(user?._id));
+  const [basketTagFilter, setBasketTagFilter] = useState('all');
+  const [basketLayoutMode, setBasketLayoutMode] = useState(() => getBasketLayout(user?._id));
+  const [editingTagAppId, setEditingTagAppId] = useState(null);
+  const [tagDraft, setTagDraft] = useState('');
+  const [isEditingBasket, setIsEditingBasket] = useState(false);
+  const [draggedBasketAppId, setDraggedBasketAppId] = useState(null);
+  const [dragOverBasketAppId, setDragOverBasketAppId] = useState(null);
+  const [friendPrefs, setFriendPrefs] = useState(() => getFriendPrefs(user?._id));
+  const [chatTagFilter, setChatTagFilter] = useState('all');
+  const [isEditingFriends, setIsEditingFriends] = useState(false);
+  const [editingFriendId, setEditingFriendId] = useState(null);
+  const [friendEditMode, setFriendEditMode] = useState('nickname'); // 'nickname' | 'tag'
+  const [friendDraft, setFriendDraft] = useState('');
+  const [draggedFriendId, setDraggedFriendId] = useState(null);
+  const [dragOverFriendId, setDragOverFriendId] = useState(null);
+
+  useEffect(() => {
+    const syncPrefs = () => setFriendPrefs(getFriendPrefs(user?._id));
+    syncPrefs();
+    window.addEventListener('pulse:friend-prefs-updated', syncPrefs);
+    return () => window.removeEventListener('pulse:friend-prefs-updated', syncPrefs);
+  }, [user?._id]);
+
+  useEffect(() => {
+    const syncBasket = () => setBasketItems(getBasket(user?._id));
+    syncBasket();
+    setBasketLayoutMode(getBasketLayout(user?._id));
+    window.addEventListener('pulse:app-basket-updated', syncBasket);
+    return () => window.removeEventListener('pulse:app-basket-updated', syncBasket);
+  }, [user?._id]);
 
   // Resizable desktop sidebar width (260px - 640px, persisted)
   const [sidebarWidth, setSidebarWidth] = useState(() => {
@@ -426,19 +502,22 @@ export const Sidebar = () => {
     return () => { active = false; };
   }, [mainTab, showExploreApps]);
 
-  // Filter conversations
+  // Filter & sort conversations (supports existing pin/archive/unread + custom nickname, tag, & order)
   const filteredConversations = useMemo(() => {
-    return conversations.filter((c) => {
-      // Filter pills
+    const filtered = conversations.filter((c) => {
+      const pref = friendPrefs[c._id] || {};
       if (chatFilter === 'pinned' && !c.isPinned) return false;
       if (chatFilter === 'groups' && c.type !== 'group') return false;
       if (chatFilter === 'unread' && (!c.unreadCount || c.unreadCount <= 0)) return false;
       if (chatFilter === 'all' && c.isArchived) return false;
       if (chatFilter === 'archived' && !c.isArchived) return false;
+      if (chatTagFilter !== 'all' && pref.customTag !== chatTagFilter) return false;
 
-      // Search query filter
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
+        if (pref.customNickname?.toLowerCase().includes(q) || pref.customTag?.toLowerCase().includes(q)) {
+          return true;
+        }
         if (c.type === 'group') {
           return c.groupDetails?.name?.toLowerCase().includes(q);
         }
@@ -449,7 +528,17 @@ export const Sidebar = () => {
       }
       return true;
     });
-  }, [conversations, chatFilter, searchQuery]);
+
+    return filtered.sort((a, b) => {
+      if (Boolean(a.isPinned) !== Boolean(b.isPinned)) return a.isPinned ? -1 : 1;
+      const ordA = friendPrefs[a._id]?.order;
+      const ordB = friendPrefs[b._id]?.order;
+      if (ordA !== undefined && ordB !== undefined) return ordA - ordB;
+      if (ordA !== undefined) return -1;
+      if (ordB !== undefined) return 1;
+      return 0;
+    });
+  }, [conversations, chatFilter, chatTagFilter, searchQuery, friendPrefs]);
 
   // Count unread conversations for bottom navigation badge
   const totalUnreadChats = useMemo(() => {
@@ -512,7 +601,18 @@ export const Sidebar = () => {
           setIsCallSelectMode(false);
           setSelectedCallIds([]);
         }
+        if (isEditingBasket) {
+          setIsEditingBasket(false);
+          setEditingTagAppId(null);
+        }
         setIsMenuOpen(false);
+        return;
+      }
+
+      if (matchesShortcut(e, shortcuts.toggleBasketEdit) && showExploreApps) {
+        e.preventDefault();
+        if (mainTab !== 'explore-apps') setMainTab('explore-apps');
+        setIsEditingBasket((v) => !v);
         return;
       }
 
@@ -961,6 +1061,46 @@ export const Sidebar = () => {
               );
             })}
 
+            {/* Custom Friend Tag Pills */}
+            {Array.from(
+              new Set(
+                Object.values(friendPrefs)
+                  .map((p) => p?.customTag)
+                  .filter(Boolean)
+              )
+            ).map((tag) => (
+              <button
+                key={tag}
+                onClick={() => setChatTagFilter(chatTagFilter === tag ? 'all' : tag)}
+                className={`px-3 py-1.5 rounded-full font-semibold transition flex-shrink-0 active:scale-95 text-xs cursor-pointer flex items-center gap-1 ${
+                  chatTagFilter === tag
+                    ? 'bg-indigo-600/25 text-indigo-300 border border-indigo-500/40'
+                    : 'bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-white'
+                }`}
+              >
+                <Tag className="w-3 h-3" />
+                <span>{tag}</span>
+              </button>
+            ))}
+
+            {/* Arrange / Edit Friends Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditingFriends((v) => !v);
+                setEditingFriendId(null);
+              }}
+              className={`px-2.5 py-1.5 rounded-full font-semibold transition flex-shrink-0 text-xs cursor-pointer flex items-center gap-1 ${
+                isEditingFriends
+                  ? 'bg-violet-600 text-white'
+                  : 'bg-slate-100 dark:bg-slate-900 text-slate-500 hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title="Set friend nicknames, custom tags, or rearrange order"
+            >
+              {isEditingFriends ? <Check className="w-3 h-3" /> : <Edit3 className="w-3 h-3" />}
+              <span>{isEditingFriends ? 'Done' : 'Edit'}</span>
+            </button>
+
             {/* Quick '+' pill */}
             <button
               onClick={() => setIsNewChatOpen(true)}
@@ -1078,9 +1218,11 @@ export const Sidebar = () => {
               ) : (
                 filteredConversations.map((conv) => {
                   const isGroup = conv.type === 'group';
-                  const title = isGroup
+                  const pref = friendPrefs[conv._id] || {};
+                  const realTitle = isGroup
                     ? conv.groupDetails?.name || 'Group'
                     : conv.otherUser?.nickname || conv.otherUser?.username || 'User';
+                  const title = pref.customNickname || realTitle;
                   const avatarUrl = isGroup ? conv.groupDetails?.avatar : conv.otherUser?.avatar;
                   const otherUserId = conv.otherUser?._id?.toString();
                   const isOnline = !isGroup && Boolean(otherUserId && onlineUsers.has(otherUserId));
@@ -1095,16 +1237,68 @@ export const Sidebar = () => {
                   const isSelected = activeConversation?._id === conv._id;
                   const lastMsg = conv.lastMessage;
                   const unread = conv.unreadCount || 0;
+                  const orderedIds = filteredConversations.map((c) => c._id);
+                  const isEditingThis = editingFriendId === conv._id;
+                  const isDragOver = dragOverFriendId === conv._id && draggedFriendId !== conv._id;
 
                   return (
                     <div
                       key={conv._id}
-                      onClick={() => selectConversation(conv)}
-                      className={`px-4 py-3 flex items-center space-x-3 cursor-pointer transition relative group ${isSelected
-                        ? 'bg-emerald-500/10 dark:bg-emerald-500/15'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-900/60'
+                      tabIndex={isEditingFriends ? 0 : undefined}
+                      draggable={isEditingFriends && !isEditingThis}
+                      onDragStart={(e) => {
+                        if (!isEditingFriends) return;
+                        setDraggedFriendId(conv._id);
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragOver={(e) => {
+                        if (!isEditingFriends) return;
+                        e.preventDefault();
+                        if (dragOverFriendId !== conv._id) setDragOverFriendId(conv._id);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverFriendId === conv._id) setDragOverFriendId(null);
+                      }}
+                      onDrop={(e) => {
+                        if (!isEditingFriends) return;
+                        e.preventDefault();
+                        if (draggedFriendId && draggedFriendId !== conv._id) {
+                          reorderFriendList(user?._id, orderedIds, draggedFriendId, conv._id);
+                        }
+                        setDraggedFriendId(null);
+                        setDragOverFriendId(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedFriendId(null);
+                        setDragOverFriendId(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (!isEditingFriends || isEditingThis) return;
+                        if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          moveFriendItem(user?._id, orderedIds, conv._id, 'up');
+                        } else if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          moveFriendItem(user?._id, orderedIds, conv._id, 'down');
+                        }
+                      }}
+                      onClick={() => {
+                        if (!isEditingFriends) selectConversation(conv);
+                      }}
+                      className={`px-4 py-3 flex flex-col transition relative group ${
+                        isEditingFriends ? 'cursor-grab active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-violet-500/50' : 'cursor-pointer'
+                      } ${
+                        isDragOver
+                          ? 'bg-violet-500/20 ring-1 ring-violet-400'
+                          : isSelected
+                          ? 'bg-emerald-500/10 dark:bg-emerald-500/15'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-900/60'
                         }`}
                     >
+                      <div className="flex items-center space-x-3 w-full">
+                        {isEditingFriends && (
+                          <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
                       {/* Avatar with Dynamic Story Ring */}
                       <div className="relative flex-shrink-0">
                         <StoryRing
@@ -1137,6 +1331,11 @@ export const Sidebar = () => {
                             <h3 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
                               {title}
                             </h3>
+                            {friendPrefs[conv._id]?.customTag && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0 truncate max-w-[80px]">
+                                {friendPrefs[conv._id].customTag}
+                              </span>
+                            )}
                             {conv.isOfficial && (
                               <span className="inline-flex items-center space-x-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shrink-0 shadow-xs uppercase tracking-wider">
                                 <ShieldCheck className="w-2.5 h-2.5 mr-0.5" />
@@ -1199,6 +1398,109 @@ export const Sidebar = () => {
                           </div>
                         </div>
                       </div>
+                      </div>
+
+                      {isEditingFriends && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-800/70 flex flex-col space-y-2 w-full"
+                        >
+                          {editingFriendId === conv._id ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                if (friendEditMode === 'nickname') {
+                                  setFriendNickname(user?._id, conv._id, friendDraft);
+                                } else if (friendEditMode === 'tag') {
+                                  setFriendTag(user?._id, conv._id, friendDraft);
+                                }
+                                setEditingFriendId(null);
+                                setFriendEditMode(null);
+                                setFriendDraft('');
+                              }}
+                              className="flex items-center space-x-1.5 w-full"
+                            >
+                              <input
+                                type="text"
+                                autoFocus
+                                value={friendDraft}
+                                onChange={(e) => setFriendDraft(e.target.value)}
+                                placeholder={friendEditMode === 'nickname' ? 'Custom nickname (blank to reset)' : 'Tag name (e.g. Bestie, Work)'}
+                                maxLength={friendEditMode === 'nickname' ? 32 : 20}
+                                className="flex-1 min-w-0 px-2 py-1 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              />
+                              <button
+                                type="submit"
+                                className="px-2 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-[11px] font-semibold flex items-center space-x-1 cursor-pointer shrink-0"
+                                title="Save"
+                              >
+                                <Check className="w-3 h-3" />
+                                <span>Save</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingFriendId(null);
+                                  setFriendEditMode(null);
+                                  setFriendDraft('');
+                                }}
+                                className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-semibold cursor-pointer shrink-0"
+                              >
+                                Cancel
+                              </button>
+                            </form>
+                          ) : (
+                            <div className="flex items-center justify-between w-full">
+                              <div className="flex items-center space-x-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingFriendId(conv._id);
+                                    setFriendEditMode('nickname');
+                                    setFriendDraft(friendPrefs[conv._id]?.customNickname || '');
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-medium flex items-center space-x-1 cursor-pointer transition"
+                                  title="Set custom nickname"
+                                >
+                                  <Edit3 className="w-3 h-3 text-emerald-500" />
+                                  <span>{friendPrefs[conv._id]?.customNickname ? 'Edit Name' : 'Nickname'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingFriendId(conv._id);
+                                    setFriendEditMode('tag');
+                                    setFriendDraft(friendPrefs[conv._id]?.customTag || '');
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-medium flex items-center space-x-1 cursor-pointer transition"
+                                  title="Set tag"
+                                >
+                                  <Tag className="w-3 h-3 text-violet-500" />
+                                  <span>{friendPrefs[conv._id]?.customTag ? 'Edit Tag' : 'Tag'}</span>
+                                </button>
+                              </div>
+                              <div className="flex items-center space-x-1">
+                                <button
+                                  type="button"
+                                  onClick={() => moveFriendItem(user?._id, filteredConversations.map((c) => c._id), conv._id, 'up')}
+                                  className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer transition"
+                                  title="Move up"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => moveFriendItem(user?._id, filteredConversations.map((c) => c._id), conv._id, 'down')}
+                                  className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer transition"
+                                  title="Move down"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })
@@ -1654,76 +1956,350 @@ export const Sidebar = () => {
             </div>
           )}
 
-          {/* TAB: EXPLORE APPS DIRECTORY (Left list like Chats) */}
+          {/* TAB: MY APP BASKET (Saved useful apps from Explore Apps) */}
           {mainTab === 'explore-apps' && (
-            <div className="p-3 space-y-1.5">
+            <div className="p-3 space-y-2.5">
               {!showExploreApps ? (
                 <div className="py-12 text-center text-xs text-slate-400">
                   Explore Apps is disabled by the administrator.
                 </div>
-              ) : loadingSidebarApps ? (
-                <div className="py-10 text-center text-xs text-slate-400">Loading apps...</div>
               ) : (
-                (() => {
-                  const q = searchQuery.trim().toLowerCase();
-                  const list = sidebarApps.filter(
-                    (a) =>
-                      !q ||
-                      a.name?.toLowerCase().includes(q) ||
-                      a.category?.toLowerCase().includes(q) ||
-                      a.createdBy?.username?.toLowerCase().includes(q)
-                  );
-                  if (list.length === 0) {
+                <>
+                  {/* Basket Header Toolbar */}
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-violet-200">
+                      <ShoppingBasket className="w-4 h-4 text-violet-400" />
+                      <span>My App Basket ({basketItems.length})</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {basketItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsEditingBasket((v) => !v);
+                            setEditingTagAppId(null);
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition ${
+                            isEditingBasket
+                              ? 'bg-violet-600 border-violet-500 text-white'
+                              : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-violet-500/50'
+                          }`}
+                          title="Edit / Reorder basket (Alt+B)"
+                        >
+                          {isEditingBasket ? <Check className="w-3 h-3" /> : <Edit3 className="w-3 h-3" />}
+                          <span>{isEditingBasket ? 'Done' : 'Edit'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = basketLayoutMode === 'compact' ? 'detailed' : 'compact';
+                          setBasketLayoutMode(next);
+                          setBasketLayout(user?._id, next);
+                        }}
+                        className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-300 hover:text-violet-400 border border-slate-200 dark:border-slate-800 cursor-pointer"
+                        title={basketLayoutMode === 'compact' ? 'Switch to Detailed View' : 'Switch to Compact View'}
+                      >
+                        <LayoutList className="w-3.5 h-3.5" />
+                      </button>
+                      {selectedExploreApp && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedExploreApp(null)}
+                          className="px-2 py-1 rounded-lg bg-violet-600/20 text-violet-300 border border-violet-500/30 text-[11px] font-semibold hover:bg-violet-600/30 cursor-pointer"
+                        >
+                          Browse All
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isEditingBasket && basketItems.length > 0 && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-violet-950/30 border border-violet-700/30 text-[10px] text-violet-300 flex items-center justify-between gap-2">
+                      <span>Drag items, use ↑↓ buttons, or press Arrow Up/Down keys</span>
+                    </div>
+                  )}
+
+                  {/* Custom Tag & Pin Filter Pills */}
+                  {(() => {
+                    const customTags = Array.from(
+                      new Set(basketItems.map((b) => b.customTag).filter(Boolean))
+                    );
+                    const hasPinned = basketItems.some((b) => b.pinned);
+                    if (!hasPinned && customTags.length === 0) return null;
                     return (
-                      <div className="py-12 text-center text-xs text-slate-400">
-                        {q ? 'No matching apps found.' : 'No apps published yet.'}
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setBasketTagFilter('all')}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border shrink-0 cursor-pointer ${
+                            basketTagFilter === 'all'
+                              ? 'bg-violet-600 border-violet-500 text-white'
+                              : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          All
+                        </button>
+                        {hasPinned && (
+                          <button
+                            type="button"
+                            onClick={() => setBasketTagFilter('pinned')}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border shrink-0 flex items-center gap-1 cursor-pointer ${
+                              basketTagFilter === 'pinned'
+                                ? 'bg-amber-600 border-amber-500 text-white'
+                                : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            <Pin className="w-2.5 h-2.5" /> Pinned
+                          </button>
+                        )}
+                        {customTags.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setBasketTagFilter(t)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border shrink-0 flex items-center gap-1 cursor-pointer ${
+                              basketTagFilter === t
+                                ? 'bg-indigo-600 border-indigo-500 text-white'
+                                : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            <Tag className="w-2.5 h-2.5" /> {t}
+                          </button>
+                        ))}
                       </div>
                     );
-                  }
-                  return list.map((app) => {
-                    const isSelected = selectedExploreApp?._id === app._id;
-                    const publisher = app.createdBy?.nickname || app.createdBy?.username
-                      ? `@${app.createdBy.username}`
-                      : 'Official';
-                    return (
-                      <div
-                        key={app._id}
-                        onClick={() => setSelectedExploreApp(app)}
-                        className={`flex items-center space-x-3 p-2.5 rounded-2xl cursor-pointer transition ${
-                          isSelected
-                            ? 'bg-violet-600/20 border border-violet-500/40'
-                            : 'hover:bg-slate-50 dark:hover:bg-slate-900 border border-transparent'
-                        }`}
-                      >
-                        {app.iconUrl ? (
-                          <img
-                            src={app.iconUrl}
-                            alt=""
-                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                            className="w-11 h-11 rounded-xl object-cover shrink-0 bg-violet-900/40 border border-violet-900/30"
-                          />
-                        ) : (
-                          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-violet-600/40 to-indigo-600/40 border border-violet-500/30 flex items-center justify-center shrink-0 text-violet-200 font-bold text-base">
-                            {app.name?.[0]?.toUpperCase() || 'A'}
+                  })()}
+
+                  {loadingSidebarApps ? (
+                    <div className="py-10 text-center text-xs text-slate-400">Loading basket...</div>
+                  ) : (
+                    (() => {
+                      const appMap = new Map(sidebarApps.map((a) => [a._id, a]));
+                      const q = searchQuery.trim().toLowerCase();
+                      const sorted = [...basketItems]
+                        .map((entry) => ({ entry, app: appMap.get(entry.appId) }))
+                        .filter(({ app }) => Boolean(app))
+                        .sort((a, b) => {
+                          if (a.entry.pinned !== b.entry.pinned) return a.entry.pinned ? -1 : 1;
+                          return (a.entry.order || 0) - (b.entry.order || 0);
+                        })
+                        .filter(({ entry, app }) => {
+                          if (basketTagFilter === 'pinned' && !entry.pinned) return false;
+                          if (basketTagFilter !== 'all' && basketTagFilter !== 'pinned' && entry.customTag !== basketTagFilter) {
+                            return false;
+                          }
+                          if (!q) return true;
+                          return (
+                            app.name?.toLowerCase().includes(q) ||
+                            app.category?.toLowerCase().includes(q) ||
+                            entry.customTag?.toLowerCase().includes(q) ||
+                            app.createdBy?.username?.toLowerCase().includes(q)
+                          );
+                        });
+
+                      if (basketItems.length === 0) {
+                        return (
+                          <div className="py-10 px-4 text-center space-y-2 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                            <ShoppingBasket className="w-8 h-8 text-violet-400/70 mx-auto" />
+                            <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                              Your App Basket is empty
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                              Explore apps on the right and click <span className="text-violet-400 font-semibold">+ Basket</span> on any useful app to pin, tag, and organize it here.
+                            </p>
                           </div>
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
-                              {app.name}
-                            </span>
-                            {app.isFeatured && (
-                              <span className="text-[10px] font-bold text-amber-400 shrink-0">★</span>
+                        );
+                      }
+
+                      if (sorted.length === 0) {
+                        return (
+                          <div className="py-10 text-center text-xs text-slate-400">
+                            No basket apps match your filter.
+                          </div>
+                        );
+                      }
+
+                      const isCompact = basketLayoutMode === 'compact';
+
+                      return sorted.map(({ entry, app }) => {
+                        const isSelected = selectedExploreApp?._id === app._id;
+                        const publisher = app.createdBy?.username ? `@${app.createdBy.username}` : 'Official';
+                        const isEditingTag = editingTagAppId === app._id;
+                        const isDragOver = dragOverBasketAppId === app._id && draggedBasketAppId !== app._id;
+
+                        return (
+                          <div
+                            key={app._id}
+                            tabIndex={isEditingBasket ? 0 : undefined}
+                            draggable={isEditingBasket && !isEditingTag}
+                            onDragStart={(e) => {
+                              if (!isEditingBasket) return;
+                              setDraggedBasketAppId(app._id);
+                              e.dataTransfer.effectAllowed = 'move';
+                            }}
+                            onDragOver={(e) => {
+                              if (!isEditingBasket) return;
+                              e.preventDefault();
+                              if (dragOverBasketAppId !== app._id) setDragOverBasketAppId(app._id);
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverBasketAppId === app._id) setDragOverBasketAppId(null);
+                            }}
+                            onDrop={(e) => {
+                              if (!isEditingBasket) return;
+                              e.preventDefault();
+                              if (draggedBasketAppId && draggedBasketAppId !== app._id) {
+                                reorderBasketItems(user?._id, draggedBasketAppId, app._id);
+                              }
+                              setDraggedBasketAppId(null);
+                              setDragOverBasketAppId(null);
+                            }}
+                            onDragEnd={() => {
+                              setDraggedBasketAppId(null);
+                              setDragOverBasketAppId(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (!isEditingBasket || isEditingTag) return;
+                              if (e.key === 'ArrowUp') {
+                                e.preventDefault();
+                                moveBasketItem(user?._id, app._id, 'up');
+                              } else if (e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                moveBasketItem(user?._id, app._id, 'down');
+                              }
+                            }}
+                            onClick={() => {
+                              if (!isEditingBasket) setSelectedExploreApp(app);
+                            }}
+                            className={`rounded-2xl transition border ${
+                              isEditingBasket ? 'cursor-grab active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-violet-500/60' : 'cursor-pointer'
+                            } ${
+                              isCompact ? 'p-2' : 'p-2.5'
+                            } ${
+                              isDragOver
+                                ? 'border-violet-400 bg-violet-600/25 ring-2 ring-violet-500/40'
+                                : isSelected
+                                ? 'bg-violet-600/20 border-violet-500/50'
+                                : 'bg-slate-50/50 dark:bg-slate-900/50 hover:bg-slate-100 dark:hover:bg-slate-900 border-slate-200/60 dark:border-slate-800/80'
+                            }`}
+                          >
+                            <div className="flex items-center space-x-2.5">
+                              {isEditingBasket && (
+                                <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                              )}
+                              <BasketAppIcon src={app.iconUrl} name={app.name} compact={isCompact} />
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  {entry.pinned && <Pin className="w-3 h-3 text-amber-400 shrink-0 fill-amber-400" />}
+                                  <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+                                    {app.name}
+                                  </span>
+                                </div>
+                                {!isCompact && (
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                    {app.category || 'App'} · {publisher}
+                                  </div>
+                                )}
+                                {entry.customTag && (
+                                  <span className="inline-flex items-center gap-1 mt-1 text-[10px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full">
+                                    <Tag className="w-2.5 h-2.5" /> {entry.customTag}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Arrange / Pin / Custom Tag / Remove Controls — ONLY visible when Edit mode is ON */}
+                            {isEditingBasket && (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="mt-2 pt-1.5 border-t border-slate-200/50 dark:border-slate-800/80 flex items-center justify-between gap-1"
+                              >
+                                {isEditingTag ? (
+                                  <form
+                                    onSubmit={(e) => {
+                                      e.preventDefault();
+                                      setBasketItemTag(user?._id, app._id, tagDraft);
+                                      setEditingTagAppId(null);
+                                    }}
+                                    className="flex items-center gap-1 flex-1"
+                                  >
+                                    <input
+                                      value={tagDraft}
+                                      onChange={(e) => setTagDraft(e.target.value)}
+                                      placeholder="Custom tag (e.g. Work)"
+                                      maxLength={24}
+                                      autoFocus
+                                      className="flex-1 min-w-0 bg-white dark:bg-slate-950 border border-violet-500/50 rounded-lg px-2 py-0.5 text-[11px] text-slate-900 dark:text-white focus:outline-none"
+                                    />
+                                    <button
+                                      type="submit"
+                                      className="px-2 py-0.5 rounded-lg bg-violet-600 text-white text-[10px] font-semibold cursor-pointer"
+                                    >
+                                      Save
+                                    </button>
+                                  </form>
+                                ) : (
+                                  <>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => togglePinInBasket(user?._id, app._id)}
+                                        className={`p-1 rounded-lg transition cursor-pointer ${
+                                          entry.pinned
+                                            ? 'text-amber-400 bg-amber-500/15'
+                                            : 'text-slate-400 hover:text-amber-400 hover:bg-slate-800/40'
+                                        }`}
+                                        title={entry.pinned ? 'Unpin' : 'Pin to top'}
+                                      >
+                                        <Pin className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingTagAppId(app._id);
+                                          setTagDraft(entry.customTag || '');
+                                        }}
+                                        className="p-1 rounded-lg text-slate-400 hover:text-indigo-400 hover:bg-slate-800/40 cursor-pointer"
+                                        title="Set custom tag"
+                                      >
+                                        <Tag className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => moveBasketItem(user?._id, app._id, 'up')}
+                                        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/40 cursor-pointer"
+                                        title="Move up (or press Arrow Up)"
+                                      >
+                                        <ArrowUp className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => moveBasketItem(user?._id, app._id, 'down')}
+                                        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/40 cursor-pointer"
+                                        title="Move down (or press Arrow Down)"
+                                      >
+                                        <ArrowDown className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => removeFromBasket(user?._id, app._id)}
+                                      className="p-1 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                                      title="Remove from basket"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {app.category || 'App'} · by {publisher}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  });
-                })()
+                        );
+                      });
+                    })()
+                  )}
+                </>
               )}
             </div>
           )}

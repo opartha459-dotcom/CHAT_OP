@@ -9,7 +9,8 @@ const {
   saveMyLocation,
   deleteMyLocation,
   getRecommendations,
-  recordMatchAction
+  recordMatchAction,
+  resetSkippedMatches
 } = require('../controllers/friendMatchController');
 
 const friendMatchGuard = enforceFeatureFlag('friendMatchEnabled', 'Friend Match');
@@ -23,5 +24,6 @@ router.put('/location', saveMyLocation);
 router.delete('/location/:type', deleteMyLocation);
 router.get('/recommendations', friendMatchGuard, locationGuard, getRecommendations);
 router.post('/action', friendMatchGuard, recordMatchAction);
+router.post('/reset-skipped', friendMatchGuard, resetSkippedMatches);
 
 module.exports = router;

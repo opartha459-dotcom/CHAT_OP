@@ -22,7 +22,8 @@ export const ChatDashboard = () => {
     settingsSubTab,
     setSettingsSubTab,
     selectedExploreApp,
-    setSelectedExploreApp
+    setSelectedExploreApp,
+    isLiveAppOpen
   } = useChat();
   const { activeUserId, createModalOpen } = useStatus();
   const convHistoryPushedRef = useRef(false);
@@ -75,14 +76,18 @@ export const ChatDashboard = () => {
       <AnnouncementBanner />
 
       <div className="flex-1 w-full flex overflow-hidden min-h-0">
-        {/* Sidebar: Visible on desktop or when no chat / discover view is active on mobile */}
+        {/* Sidebar: Visible on desktop (animates closed when Live App is open) or when no chat / discover view is active on mobile */}
         <div
-          className={`h-full ${
+          className={`h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0 ${
             mainTab === 'settings'
-              ? 'flex w-full md:w-auto'
-              : mainTab === 'friend-match' || (mainTab === 'explore-apps' && selectedExploreApp) || activeConversation
-              ? 'hidden md:flex'
-              : 'flex w-full md:w-auto'
+              ? 'flex w-full md:w-auto md:opacity-100'
+              : mainTab === 'friend-match' || mainTab === 'explore-apps' || activeConversation
+              ? `hidden md:flex ${
+                  mainTab === 'explore-apps' && selectedExploreApp && isLiveAppOpen
+                    ? 'md:w-0 md:opacity-0 md:pointer-events-none'
+                    : 'md:w-auto md:opacity-100'
+                }`
+              : 'flex w-full md:w-auto md:opacity-100'
           }`}
         >
           <Sidebar />
@@ -93,7 +98,7 @@ export const ChatDashboard = () => {
           className={`h-full flex-1 min-w-0 ${
             mainTab === 'settings'
               ? 'hidden md:flex'
-              : mainTab === 'friend-match' || (mainTab === 'explore-apps' && selectedExploreApp) || activeConversation
+              : mainTab === 'friend-match' || mainTab === 'explore-apps' || activeConversation
               ? 'flex'
               : 'hidden md:flex'
           }`}
@@ -128,7 +133,12 @@ export const ChatDashboard = () => {
             </div>
           ) : mainTab === 'explore-apps' ? (
             <div className="w-full h-full bg-[#0B0F19] text-slate-100 flex flex-col min-w-0 overflow-hidden">
-              <ExploreAppsTab onBack={() => setSelectedExploreApp(null)} />
+              <ExploreAppsTab
+                onBack={() => {
+                  if (selectedExploreApp) setSelectedExploreApp(null);
+                  else setMainTab('chats');
+                }}
+              />
             </div>
           ) : !canAccessAppPage(user, 'chats') ? (
             <PageAccessDenied

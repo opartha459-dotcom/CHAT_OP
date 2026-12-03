@@ -757,26 +757,56 @@ export const AdminDashboard = () => {
     } catch {}
   };
 
-  // Full dashboard reload pass (only fetches endpoints permitted for current user)
-  const loadDashboard = async () => {
-    setRefreshing(true);
-    const tasks = [];
-    if (hasPermission(user, 'analytics.view')) tasks.push(loadStats());
-    if (hasAnyPermission(user, ['database.view', 'analytics.view'])) tasks.push(loadDbStatus());
-    if (hasPermission(user, 'users.manage_deletion_requests')) tasks.push(loadTrashAccounts());
-    if (hasAnyPermission(user, ['system.manage_settings', 'system.manage_features'])) tasks.push(loadSystemSettings());
-    if (hasPermission(user, 'users.view')) tasks.push(loadUsers());
-    if (hasPermission(user, 'chats.view')) tasks.push(loadGroups());
-    if (hasPermission(user, 'statuses.view')) {
-      tasks.push(loadAdminStories(), loadAdminStoryReplies());
-    }
-    if (hasPermission(user, 'announcements.view')) tasks.push(loadAnnouncements());
-    if (hasPermission(user, 'audit.view')) tasks.push(loadAuditLogs());
-    if (hasPermission(user, 'recoveries.view')) tasks.push(loadRecoveries());
-    if (hasPermission(user, 'codes.view')) tasks.push(loadVerificationCodes());
-    if (isSuperAdminUser(user) || hasPermission(user, 'roles.manage')) tasks.push(loadCustomRoles());
+  // Track which tabs have been loaded so we don't hammer all 13 endpoints on initial mount
+  const loadedTabsRef = React.useRef(new Set());
 
-    await Promise.allSettled(tasks);
+  const loadTabData = async (tabId) => {
+    const tasks = [];
+    if (tabId === 'overview') {
+      if (hasPermission(user, 'analytics.view')) tasks.push(loadStats());
+      if (hasAnyPermission(user, ['database.view', 'analytics.view'])) tasks.push(loadDbStatus());
+    } else if (tabId === 'users') {
+      if (hasPermission(user, 'users.view')) tasks.push(loadUsers());
+      if (hasPermission(user, 'users.manage_deletion_requests')) tasks.push(loadTrashAccounts());
+      if (isSuperAdminUser(user) || hasPermission(user, 'roles.manage')) tasks.push(loadCustomRoles());
+    } else if (tabId === 'groups' || tabId === 'chats') {
+      if (hasPermission(user, 'chats.view')) tasks.push(loadGroups());
+    } else if (tabId === 'stories') {
+      if (hasPermission(user, 'statuses.view')) tasks.push(loadAdminStories(), loadAdminStoryReplies());
+    } else if (tabId === 'announcements') {
+      if (hasPermission(user, 'announcements.view')) tasks.push(loadAnnouncements());
+    } else if (tabId === 'audit') {
+      if (hasPermission(user, 'audit.view')) tasks.push(loadAuditLogs());
+    } else if (tabId === 'recoveries') {
+      if (hasPermission(user, 'recoveries.view')) tasks.push(loadRecoveries());
+    } else if (tabId === 'codes') {
+      if (hasPermission(user, 'codes.view')) tasks.push(loadVerificationCodes());
+    } else if (tabId === 'roles') {
+      if (isSuperAdminUser(user) || hasPermission(user, 'roles.manage')) tasks.push(loadCustomRoles());
+    } else if (tabId === 'settings' || tabId === 'feature-management') {
+      if (hasAnyPermission(user, ['system.manage_settings', 'system.manage_features'])) tasks.push(loadSystemSettings());
+    } else if (tabId === 'databases') {
+      if (hasAnyPermission(user, ['database.view', 'analytics.view'])) tasks.push(loadDbStatus());
+    }
+    loadedTabsRef.current.add(tabId);
+    if (tasks.length) {
+      setRefreshing(true);
+      await Promise.allSettled(tasks);
+      setRefreshing(false);
+    }
+  };
+
+  // Progressive initial load: only fetch lightweight core + active tab immediately (non-blocking)
+  const loadDashboard = async () => {
+    loadedTabsRef.current.clear();
+    setRefreshing(true);
+    const coreTasks = [];
+    if (hasPermission(user, 'analytics.view')) coreTasks.push(loadStats());
+    if (hasAnyPermission(user, ['database.view', 'analytics.view'])) coreTasks.push(loadDbStatus());
+    if (hasAnyPermission(user, ['system.manage_settings', 'system.manage_features'])) coreTasks.push(loadSystemSettings());
+    coreTasks.push(loadTabData(activeTab));
+
+    await Promise.allSettled(coreTasks);
     setRefreshing(false);
   };
 
@@ -785,6 +815,12 @@ export const AdminDashboard = () => {
       loadDashboard();
     }
   }, [token, user]);
+
+  useEffect(() => {
+    if (hasAdminAccess(user) && !loadedTabsRef.current.has(activeTab)) {
+      loadTabData(activeTab);
+    }
+  }, [activeTab]);
 
   // Real-time listeners for admin events (verification codes, maintenance, feature flags, stats, announcements)
   useEffect(() => {

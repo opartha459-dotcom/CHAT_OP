@@ -2,12 +2,21 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   Grid3x3, ExternalLink, Star, Loader2, Search, Tag, ArrowLeft,
   Heart, MessageCircle, Send, Trash2, Play, Monitor, Info, Sparkles,
-  Smile, Check, Plus, Bug, UserCheck, X
+  Smile, Check, Plus, Bug, UserCheck, X, ShoppingBasket, PanelLeftOpen,
+  PanelLeftClose, Pin, ArrowUp, ArrowDown, Edit3
 } from 'lucide-react';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { AppFormModal } from '../admin/ExploreAppsAdminTab';
+import {
+  getBasket,
+  addToBasket,
+  removeFromBasket,
+  togglePinInBasket,
+  setBasketItemTag,
+  moveBasketItem
+} from '../../utils/appBasket';
 
 const REACTION_EMOJIS = ['❤️', '🔥', '👍', '🎉', '😍'];
 
@@ -60,17 +69,17 @@ const SafeIcon = ({ src, name, sizeClass = 'w-11 h-11 rounded-xl text-lg' }) => 
   );
 };
 
-const AppCard = ({ app, onOpen }) => {
+const AppCard = ({ app, onOpen, inBasket, onToggleBasket }) => {
   const likesCount = app.likes?.length || 0;
   const commentsCount = app.comments?.length || 0;
   const publisher = getPublisherName(app);
 
   return (
     <div
-      onClick={() => onOpen(app)}
+      onClick={() => onOpen(app, 'media')}
       role="button"
       tabIndex={0}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onOpen(app); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onOpen(app, 'media'); }}
       className="bg-[#161229] border border-violet-900/40 rounded-2xl overflow-hidden hover:border-violet-500/60 hover:shadow-lg hover:shadow-violet-950/50 transition-all group cursor-pointer flex flex-col"
     >
       <SafeBanner src={app.bannerUrl} alt={app.name}>
@@ -116,9 +125,34 @@ const AppCard = ({ app, onOpen }) => {
               <MessageCircle size={12} className="text-violet-400" /> {commentsCount}
             </span>
           </div>
-          <span className="inline-flex items-center gap-1.5 bg-violet-600 group-hover:bg-violet-500 text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors">
-            Open App
-          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleBasket(app._id);
+              }}
+              className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-xl border transition-colors cursor-pointer ${
+                inBasket
+                  ? 'bg-emerald-950/60 border-emerald-600/50 text-emerald-300'
+                  : 'bg-[#1E1833] border-violet-900/40 text-violet-200 hover:border-violet-500'
+              }`}
+              title={inBasket ? 'Remove from Basket' : 'Add to Basket'}
+            >
+              <ShoppingBasket size={12} />
+              <span>{inBasket ? 'Saved' : '+ Basket'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(app, 'app');
+              }}
+              className="inline-flex items-center gap-1.5 bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
+            >
+              Open App
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -231,10 +265,20 @@ const BugReportModal = ({ app, token, onClose, onSubmitted }) => {
   );
 };
 
-const AppDetailWorkspace = ({ app, onClose, onAppUpdated }) => {
+const AppDetailWorkspace = ({ app, onClose, onAppUpdated, inBasket, onToggleBasket, initialViewMode = 'media' }) => {
   const { token, user } = useAuth();
-  const [viewMode, setViewMode] = useState('app'); // 'app' | 'media'
+  const { isLiveAppOpen, setIsLiveAppOpen } = useChat();
+  const [viewMode, setViewMode] = useState(initialViewMode); // 'app' | 'media'
   const [showComments, setShowComments] = useState(false);
+
+  useEffect(() => {
+    setViewMode(initialViewMode);
+  }, [app._id, initialViewMode]);
+
+  useEffect(() => {
+    setIsLiveAppOpen(viewMode === 'app');
+    return () => setIsLiveAppOpen(false);
+  }, [viewMode, setIsLiveAppOpen]);
   const [bugModalOpen, setBugModalOpen] = useState(false);
   const [bugToast, setBugToast] = useState('');
   const [commentText, setCommentText] = useState('');
@@ -340,6 +384,16 @@ const AppDetailWorkspace = ({ app, onClose, onAppUpdated }) => {
       {/* Top App Bar */}
       <div className="px-4 py-3 border-b border-violet-900/30 bg-[#110D22] flex items-center justify-between gap-3 flex-wrap shrink-0">
         <div className="flex items-center gap-3 min-w-0">
+          {viewMode === 'app' && (
+            <button
+              type="button"
+              onClick={() => setIsLiveAppOpen((v) => !v)}
+              className="hidden md:flex items-center justify-center p-1.5 rounded-xl bg-[#1E1833] hover:bg-violet-900/40 text-violet-200 border border-violet-900/40 transition cursor-pointer shrink-0"
+              title={isLiveAppOpen ? 'Show Left Sidebar' : 'Hide Left Sidebar'}
+            >
+              {isLiveAppOpen ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -390,6 +444,20 @@ const AppDetailWorkspace = ({ app, onClose, onAppUpdated }) => {
             </button>
           </div>
 
+          <button
+            type="button"
+            onClick={() => onToggleBasket(app._id)}
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer shrink-0 ${
+              inBasket
+                ? 'bg-emerald-950/60 border-emerald-600/50 text-emerald-300'
+                : 'bg-[#1E1833] hover:bg-violet-900/40 text-violet-200 border-violet-900/40'
+            }`}
+            title={inBasket ? 'Remove from Basket' : 'Add to Basket'}
+          >
+            <ShoppingBasket size={13} />
+            <span className="hidden sm:inline">{inBasket ? 'In Basket' : '+ Basket'}</span>
+          </button>
+
           {token && (
             <button
               type="button"
@@ -432,61 +500,235 @@ const AppDetailWorkspace = ({ app, onClose, onAppUpdated }) => {
               sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals"
             />
           ) : (
-            <div className="p-6 max-w-3xl mx-auto space-y-5">
-              {app.bannerUrl && (
-                <img
-                  src={app.bannerUrl}
-                  alt={app.name}
-                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                  className="w-full max-h-64 object-cover rounded-2xl border border-violet-900/40"
-                />
-              )}
-              {app.videoUrl && (
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-violet-300 flex items-center gap-1.5">
-                    <Play size={13} /> Preview Video
-                  </div>
-                  <video
-                    src={app.videoUrl}
-                    controls
-                    className="w-full max-h-80 rounded-2xl border border-violet-900/40 bg-black"
-                  />
-                </div>
-              )}
-              <div className="bg-[#161229] border border-violet-900/40 rounded-2xl p-5 space-y-4">
-                <div>
-                  <h3 className="text-lg font-bold text-white">{app.name}</h3>
-                  <div className="text-xs text-emerald-300/90 mt-0.5 flex items-center gap-1.5">
-                    <UserCheck size={12} /> Published by {publisher}
-                  </div>
-                  {app.description && (
-                    <p className="text-sm text-slate-300 leading-relaxed mt-2">{app.description}</p>
+            <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-5">
+              {/* Facebook-style Cover + Profile Header */}
+              <div className="bg-[#161229] border border-violet-900/40 rounded-3xl overflow-hidden shadow-2xl">
+                <div className="relative">
+                  {app.bannerUrl ? (
+                    <div className="h-44 sm:h-56 overflow-hidden bg-[#120e24]">
+                      <img
+                        src={app.bannerUrl}
+                        alt={app.name}
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  ) : (
+                    <div className="h-32 sm:h-40 bg-gradient-to-r from-violet-700/40 via-fuchsia-700/30 to-indigo-700/40" />
                   )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#161229] via-[#161229]/20 to-transparent" />
                 </div>
 
-                {app.about && (
-                  <div className="pt-3 border-t border-violet-900/30 space-y-1.5">
-                    <div className="text-xs font-bold uppercase tracking-wider text-violet-300">About This App</div>
-                    <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-line">{app.about}</p>
-                  </div>
-                )}
-
-                {app.features?.length > 0 && (
-                  <div className="pt-3 border-t border-violet-900/30 space-y-2">
-                    <div className="text-xs font-bold uppercase tracking-wider text-violet-300">Key Features</div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {app.features.map((feat, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center gap-2 text-xs text-slate-200 bg-[#1E1833] border border-violet-900/30 px-3 py-2 rounded-xl"
-                        >
-                          <Check size={13} className="text-emerald-400 shrink-0" />
-                          <span>{feat}</span>
-                        </div>
-                      ))}
+                <div className="px-5 pb-5 -mt-10 relative flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                  <div className="flex items-end gap-3.5 min-w-0">
+                    <div className="p-[3px] rounded-full bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 shadow-xl shrink-0">
+                      <div className="p-[3px] rounded-full bg-[#161229]">
+                        <SafeIcon src={app.iconUrl} name={app.name} sizeClass="w-16 h-16 sm:w-20 sm:h-20 rounded-full text-2xl" />
+                      </div>
+                    </div>
+                    <div className="min-w-0 pb-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-lg sm:text-xl font-extrabold text-white truncate">{app.name}</h3>
+                        {app.isFeatured && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-950/70 text-amber-300 px-2 py-0.5 rounded-full border border-amber-700/40">
+                            <Star size={9} className="fill-amber-300" /> Featured
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-400 flex items-center gap-1.5 flex-wrap mt-0.5">
+                        <span className="text-emerald-300 font-medium inline-flex items-center gap-1">
+                          <UserCheck size={12} /> {publisher}
+                        </span>
+                        {app.category && (
+                          <>
+                            <span>·</span>
+                            <span className="text-violet-300">{app.category}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
-                )}
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onToggleBasket(app._id)}
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
+                        inBasket
+                          ? 'bg-emerald-950/60 border-emerald-600/50 text-emerald-300'
+                          : 'bg-[#1E1833] border-violet-900/40 text-violet-200 hover:border-violet-500'
+                      }`}
+                    >
+                      <ShoppingBasket size={14} />
+                      <span>{inBasket ? 'Saved' : 'Save'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('app')}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white text-xs font-bold shadow-lg shadow-violet-600/25 cursor-pointer transition"
+                    >
+                      <Monitor size={14} />
+                      <span>Open App</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Instagram-style Post Card (Media + Action Bar + Caption + Inline Comments) */}
+              <div className="bg-[#161229] border border-violet-900/40 rounded-3xl overflow-hidden shadow-xl">
+                {/* Post Header */}
+                <div className="px-4 py-3 flex items-center justify-between border-b border-violet-900/25">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="p-[2px] rounded-full bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 shrink-0">
+                      <div className="p-[1.5px] rounded-full bg-[#161229]">
+                        <SafeIcon src={app.iconUrl} name={app.name} sizeClass="w-8 h-8 rounded-full text-xs" />
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">{publisher}</div>
+                      <div className="text-[10px] text-slate-400 truncate">{app.category || 'Application Showcase'}</div>
+                    </div>
+                  </div>
+                  <a
+                    href={app.applicationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] font-semibold text-violet-300 hover:text-white flex items-center gap-1"
+                  >
+                    <span>Visit</span>
+                    <ExternalLink size={11} />
+                  </a>
+                </div>
+
+                {/* Post Media (Video or Banner) */}
+                {app.videoUrl ? (
+                  <div className="bg-black flex items-center justify-center">
+                    <video
+                      src={app.videoUrl}
+                      controls
+                      className="w-full max-h-[420px] object-contain"
+                    />
+                  </div>
+                ) : app.bannerUrl ? (
+                  <div className="bg-[#0B0F19] flex items-center justify-center">
+                    <img
+                      src={app.bannerUrl}
+                      alt={app.name}
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      className="w-full max-h-[380px] object-cover"
+                    />
+                  </div>
+                ) : null}
+
+                {/* Instagram Action Strip */}
+                <div className="px-4 py-3 flex items-center justify-between border-b border-violet-900/20">
+                  <div className="flex items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={handleToggleLove}
+                      disabled={!token || togglingLike}
+                      className="flex items-center gap-1.5 text-xs font-semibold text-slate-200 hover:text-rose-400 cursor-pointer"
+                    >
+                      <Heart size={20} className={isLiked ? 'fill-rose-500 text-rose-500' : ''} />
+                      <span>{likes.length}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowComments((v) => !v)}
+                      className="flex items-center gap-1.5 text-xs font-semibold text-slate-200 hover:text-violet-400 cursor-pointer"
+                    >
+                      <MessageCircle size={20} />
+                      <span>{comments.length}</span>
+                    </button>
+                    <div className="flex items-center gap-1">
+                      {REACTION_EMOJIS.map((em) => {
+                        const active = myReaction === em;
+                        const count = reactionCounts[em] || 0;
+                        return (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() => handleReact(em)}
+                            disabled={!token || reacting}
+                            className={`px-1.5 py-0.5 rounded-full text-xs cursor-pointer transition ${
+                              active ? 'bg-violet-600/40 ring-1 ring-violet-400' : 'hover:bg-violet-900/30'
+                            }`}
+                          >
+                            {em}{count > 0 ? ` ${count}` : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onToggleBasket(app._id)}
+                    className={`cursor-pointer transition ${
+                      inBasket ? 'text-emerald-400' : 'text-slate-300 hover:text-white'
+                    }`}
+                    title={inBasket ? 'Saved in Basket' : 'Save to Basket'}
+                  >
+                    <ShoppingBasket size={20} />
+                  </button>
+                </div>
+
+                {/* Caption, About & Features */}
+                <div className="p-4 space-y-3">
+                  <div className="text-sm text-slate-200 leading-relaxed">
+                    <span className="font-bold text-white mr-2">{app.name}</span>
+                    <span>{app.description || app.about || 'Explore this application inside PulseChat.'}</span>
+                  </div>
+
+                  {app.about && app.description && (
+                    <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-line bg-[#120e24] border border-violet-900/30 rounded-2xl p-3.5">
+                      {app.about}
+                    </p>
+                  )}
+
+                  {app.features?.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {app.features.map((feat, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-violet-200 bg-[#1E1833] border border-violet-900/40 px-2.5 py-1 rounded-full"
+                        >
+                          <Check size={11} className="text-emerald-400" />
+                          {feat}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Inline Comments Preview */}
+                  <div className="pt-3 border-t border-violet-900/25 space-y-2.5">
+                    {comments.slice(-3).map((c) => (
+                      <div key={c._id} className="text-xs text-slate-300 flex items-start justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-white mr-1.5">{c.displayName || c.username || 'User'}</span>
+                          <span>{c.text}</span>
+                        </div>
+                      </div>
+                    ))}
+                    <form onSubmit={handleAddComment} className="flex items-center gap-2 pt-1">
+                      <input
+                        value={commentText}
+                        onChange={(e) => setCommentText(e.target.value)}
+                        placeholder={token ? 'Add a comment...' : 'Login to comment'}
+                        disabled={!token || submittingComment}
+                        maxLength={500}
+                        className="flex-1 bg-[#120e24] border border-violet-900/40 rounded-full px-3.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!token || !commentText.trim() || submittingComment}
+                        className="text-xs font-bold text-violet-400 hover:text-violet-300 disabled:opacity-40 cursor-pointer px-2"
+                      >
+                        Post
+                      </button>
+                    </form>
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -635,6 +877,39 @@ export const ExploreAppsTab = ({ onBack }) => {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [openAppMode, setOpenAppMode] = useState('media');
+  const [mobileBasketOpen, setMobileBasketOpen] = useState(false);
+  const [mobileBasketEdit, setMobileBasketEdit] = useState(false);
+  const [editingTagId, setEditingTagId] = useState(null);
+  const [tagDraft, setTagDraft] = useState('');
+
+  const handleOpenApp = (app, mode = 'media') => {
+    setOpenAppMode(mode);
+    setSelectedExploreApp(app);
+  };
+  const [basketEntries, setBasketEntries] = useState(() => getBasket(user?._id));
+  const [basketIds, setBasketIds] = useState(() =>
+    new Set(getBasket(user?._id).map((i) => i.appId))
+  );
+
+  useEffect(() => {
+    const sync = () => {
+      const list = getBasket(user?._id);
+      setBasketEntries(list);
+      setBasketIds(new Set(list.map((i) => i.appId)));
+    };
+    sync();
+    window.addEventListener('pulse:app-basket-updated', sync);
+    return () => window.removeEventListener('pulse:app-basket-updated', sync);
+  }, [user?._id]);
+
+  const handleToggleBasket = (appId) => {
+    if (basketIds.has(appId)) {
+      removeFromBasket(user?._id, appId);
+    } else {
+      addToBasket(user?._id, appId);
+    }
+  };
 
   const exploreOn = isFeatureEnabled('exploreAppsEnabled');
   const devModeOn = isFeatureEnabled('developerModeEnabled');
@@ -690,6 +965,9 @@ export const ExploreAppsTab = ({ onBack }) => {
     return (
       <AppDetailWorkspace
         app={selectedExploreApp}
+        initialViewMode={openAppMode}
+        inBasket={basketIds.has(selectedExploreApp._id)}
+        onToggleBasket={handleToggleBasket}
         onClose={() => {
           setSelectedExploreApp(null);
           if (onBack) onBack();
@@ -739,6 +1017,16 @@ export const ExploreAppsTab = ({ onBack }) => {
       <div className="px-5 py-4 border-b border-violet-900/30 bg-[#110D22]/80 backdrop-blur-md space-y-3 shrink-0">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="md:hidden p-2 rounded-xl bg-[#1E1833] text-violet-200 border border-violet-900/40 cursor-pointer"
+                title="Back"
+              >
+                <ArrowLeft size={16} />
+              </button>
+            )}
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-violet-600/20">
               <Sparkles size={18} />
             </div>
@@ -758,6 +1046,15 @@ export const ExploreAppsTab = ({ onBack }) => {
                 className="w-full pl-9 pr-3 py-2 bg-[#161229] border border-violet-900/40 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
               />
             </div>
+            <button
+              type="button"
+              onClick={() => setMobileBasketOpen(true)}
+              className="md:hidden flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1E1833] border border-violet-900/40 text-violet-200 text-xs font-semibold shrink-0 cursor-pointer"
+              title="Open My App Basket"
+            >
+              <ShoppingBasket size={14} className="text-violet-400" />
+              <span>Basket ({basketEntries.length})</span>
+            </button>
             {isVerifiedDev && (
               <button
                 type="button"
@@ -791,6 +1088,178 @@ export const ExploreAppsTab = ({ onBack }) => {
         )}
       </div>
 
+      {/* Mobile App Basket Drawer */}
+      {mobileBasketOpen && (
+        <div className="md:hidden fixed inset-0 z-50 flex">
+          <div
+            onClick={() => setMobileBasketOpen(false)}
+            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+          />
+          <div className="relative w-4/5 max-w-xs bg-[#110D22] h-full border-r border-violet-900/40 z-10 flex flex-col">
+            <div className="p-4 border-b border-violet-900/30 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-bold text-white">
+                <ShoppingBasket size={16} className="text-violet-400" />
+                <span>My Basket ({basketEntries.length})</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {basketEntries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileBasketEdit((v) => !v);
+                      setEditingTagId(null);
+                    }}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                      mobileBasketEdit
+                        ? 'bg-violet-600 border-violet-500 text-white'
+                        : 'bg-[#1E1833] border-violet-900/40 text-violet-200'
+                    }`}
+                  >
+                    {mobileBasketEdit ? 'Done' : 'Edit'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMobileBasketOpen(false)}
+                  className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              {(() => {
+                const appMap = new Map(apps.map((a) => [a._id, a]));
+                const sorted = [...basketEntries]
+                  .map((entry) => ({ entry, app: appMap.get(entry.appId) }))
+                  .filter(({ app }) => Boolean(app))
+                  .sort((a, b) => {
+                    if (a.entry.pinned !== b.entry.pinned) return a.entry.pinned ? -1 : 1;
+                    return (a.entry.order || 0) - (b.entry.order || 0);
+                  });
+
+                if (sorted.length === 0) {
+                  return (
+                    <div className="py-12 px-4 text-center space-y-2">
+                      <ShoppingBasket size={32} className="text-violet-400/60 mx-auto" />
+                      <div className="text-xs font-semibold text-white">Your Basket is empty</div>
+                      <p className="text-[11px] text-slate-400">
+                        Tap <span className="text-violet-300 font-semibold">+ Basket</span> on any app in the market to save it here.
+                      </p>
+                    </div>
+                  );
+                }
+
+                return sorted.map(({ entry, app }) => (
+                  <div
+                    key={app._id}
+                    onClick={() => {
+                      if (!mobileBasketEdit) {
+                        setMobileBasketOpen(false);
+                        handleOpenApp(app, 'media');
+                      }
+                    }}
+                    className="p-2.5 rounded-2xl bg-[#161229] border border-violet-900/40 space-y-2 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <SafeIcon src={app.iconUrl} name={app.name} sizeClass="w-10 h-10 rounded-xl text-sm" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          {entry.pinned && <Pin size={11} className="text-amber-400 fill-amber-400 shrink-0" />}
+                          <span className="text-xs font-bold text-white truncate">{app.name}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {app.category || 'App'} · {getPublisherName(app)}
+                        </div>
+                        {entry.customTag && (
+                          <span className="inline-flex items-center gap-1 mt-1 text-[10px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full">
+                            <Tag size={9} /> {entry.customTag}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {mobileBasketEdit && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="pt-1.5 border-t border-violet-900/30 flex items-center justify-between gap-1"
+                      >
+                        {editingTagId === app._id ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              setBasketItemTag(user?._id, app._id, tagDraft);
+                              setEditingTagId(null);
+                            }}
+                            className="flex items-center gap-1 flex-1"
+                          >
+                            <input
+                              value={tagDraft}
+                              onChange={(e) => setTagDraft(e.target.value)}
+                              placeholder="Custom tag..."
+                              maxLength={24}
+                              autoFocus
+                              className="flex-1 min-w-0 bg-[#120e24] border border-violet-500/50 rounded-lg px-2 py-1 text-[11px] text-white"
+                            />
+                            <button type="submit" className="px-2 py-1 rounded-lg bg-violet-600 text-white text-[10px] font-semibold">
+                              Save
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => togglePinInBasket(user?._id, app._id)}
+                                className={`p-1 rounded-lg ${entry.pinned ? 'text-amber-400 bg-amber-500/15' : 'text-slate-400'}`}
+                              >
+                                <Pin size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingTagId(app._id);
+                                  setTagDraft(entry.customTag || '');
+                                }}
+                                className="p-1 rounded-lg text-slate-400"
+                              >
+                                <Tag size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveBasketItem(user?._id, app._id, 'up')}
+                                className="p-1 rounded-lg text-slate-400"
+                              >
+                                <ArrowUp size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveBasketItem(user?._id, app._id, 'down')}
+                                className="p-1 rounded-lg text-slate-400"
+                              >
+                                <ArrowDown size={12} />
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => removeFromBasket(user?._id, app._id)}
+                              className="p-1 rounded-lg text-rose-400"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ));
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-5 space-y-6">
         {apps.length === 0 ? (
@@ -810,7 +1279,13 @@ export const ExploreAppsTab = ({ onBack }) => {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {featured.map((app) => (
-                    <AppCard key={app._id} app={app} onOpen={setSelectedExploreApp} />
+                    <AppCard
+                      key={app._id}
+                      app={app}
+                      onOpen={handleOpenApp}
+                      inBasket={basketIds.has(app._id)}
+                      onToggleBasket={handleToggleBasket}
+                    />
                   ))}
                 </div>
               </div>
@@ -826,7 +1301,13 @@ export const ExploreAppsTab = ({ onBack }) => {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                 {(search || category !== 'All' ? filtered : apps.filter((a) => !a.isFeatured)).map((app) => (
-                  <AppCard key={app._id} app={app} onOpen={setSelectedExploreApp} />
+                  <AppCard
+                    key={app._id}
+                    app={app}
+                    onOpen={handleOpenApp}
+                    inBasket={basketIds.has(app._id)}
+                    onToggleBasket={handleToggleBasket}
+                  />
                 ))}
               </div>
             </div>
