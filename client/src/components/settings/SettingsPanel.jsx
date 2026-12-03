@@ -49,7 +49,10 @@ import {
   HelpCircle,
   MapPin,
   Code2,
-  Keyboard
+  Keyboard,
+  Monitor,
+  Tablet,
+  Globe
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
@@ -877,10 +880,20 @@ export const SettingsPanel = ({
   };
 
   const handleRevokeAllOtherDevices = async () => {
-    if (!window.confirm('Are you sure you want to revoke all other devices?')) return;
+    if (!window.confirm('Remove all other logged-in devices? Your current device will stay logged in.')) return;
     try {
-      await logoutAll();
-      navigate('/');
+      const res = await fetch('/api/users/sessions/others', {
+        method: 'DELETE',
+        headers: authHeaders(),
+        credentials: 'include'
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSessions((prev) => prev.filter((s) => s.isCurrent));
+        showFeedback(data.message || 'All other devices removed.');
+      } else {
+        showFeedback(data.message || 'Error revoking sessions', 'error');
+      }
     } catch (err) {
       showFeedback('Error revoking sessions', 'error');
     }
@@ -2600,37 +2613,64 @@ export const SettingsPanel = ({
                 {sessions.length === 0 ? (
                   <p className="text-xs text-slate-500 italic">No active sessions found.</p>
                 ) : (
-                  sessions.map((s) => (
-                    <div
-                      key={s._id}
-                      className="p-3 rounded-2xl bg-[#0E1422] border border-slate-800 flex items-center justify-between text-xs"
-                    >
-                      <div className="flex items-center space-x-3">
-                        <Laptop className="w-5 h-5 text-purple-400 flex-shrink-0" />
-                        <div>
-                          <div className="font-semibold text-white flex items-center space-x-1.5">
-                            <span>{s.deviceInfo?.os || s.os || 'Device'} · {s.deviceInfo?.browser || s.browser || 'Browser'}</span>
-                            {s.isCurrent && (
-                              <span className="px-1.5 py-0.5 text-[9px] bg-emerald-500/20 text-emerald-400 rounded-md font-bold">
-                                Current
-                              </span>
-                            )}
+                  sessions.map((s) => {
+                    const deviceType = (s.deviceInfo?.deviceType || s.deviceType || '').toLowerCase();
+                    const osName = (s.deviceInfo?.os || s.os || 'Desktop').toLowerCase();
+                    const browserName = s.deviceInfo?.browser || s.browser || 'Browser';
+                    const isMobile = deviceType.includes('mobile') || osName.includes('android') || osName.includes('ios');
+                    const isTablet = deviceType.includes('tablet') || osName.includes('ipad');
+                    const DeviceLogo = isMobile ? Smartphone : isTablet ? Tablet : Monitor;
+                    const badgeStyle = isMobile
+                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                      : isTablet
+                      ? 'bg-sky-500/15 text-sky-400 border-sky-500/30'
+                      : 'bg-violet-500/15 text-violet-400 border-violet-500/30';
+
+                    return (
+                      <div
+                        key={s._id}
+                        className={`p-3.5 rounded-2xl border flex items-center justify-between text-xs transition ${
+                          s.isCurrent
+                            ? 'bg-emerald-950/20 border-emerald-500/30'
+                            : 'bg-[#0E1422] border-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center space-x-3 min-w-0">
+                          <div
+                            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${badgeStyle}`}
+                            title={s.deviceInfo?.os || s.os || 'Device'}
+                          >
+                            <DeviceLogo className="w-5 h-5" />
                           </div>
-                          <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                            IP: {s.ipAddress || s.ip || 'Unknown'} · Last active {new Date(s.lastActive || s.createdAt).toLocaleDateString()}
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white flex items-center gap-1.5 flex-wrap">
+                              <span>{s.deviceInfo?.os || s.os || 'Device'}</span>
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-800/80 text-slate-300 text-[10px] font-medium border border-slate-700/60">
+                                <Globe className="w-2.5 h-2.5 text-indigo-400" />
+                                {browserName}
+                              </span>
+                              {s.isCurrent && (
+                                <span className="px-2 py-0.5 text-[9px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-full font-bold uppercase tracking-wider">
+                                  Current Device
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-400 font-mono mt-0.5 truncate">
+                              IP: {s.ipAddress || s.ip || 'Unknown'} · Active {new Date(s.lastActive || s.createdAt).toLocaleDateString()}
+                            </div>
                           </div>
                         </div>
+                        {!s.isCurrent && (
+                          <button
+                            onClick={() => handleRevokeSession(s._id)}
+                            className="px-2.5 py-1.5 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 rounded-xl cursor-pointer shrink-0"
+                          >
+                            Remove
+                          </button>
+                        )}
                       </div>
-                      {!s.isCurrent && (
-                        <button
-                          onClick={() => handleRevokeSession(s._id)}
-                          className="px-2.5 py-1 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/10 rounded-lg cursor-pointer"
-                        >
-                          Revoke
-                        </button>
-                      )}
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>

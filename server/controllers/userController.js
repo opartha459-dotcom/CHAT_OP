@@ -766,6 +766,38 @@ const revokeSession = async (req, res) => {
 };
 
 // --------------------------------------------------
+// REVOKE ALL OTHER SESSIONS (PRESERVE CURRENT DEVICE)
+// @route DELETE /api/users/sessions/others
+// --------------------------------------------------
+
+const revokeOtherSessions = async (req, res) => {
+  try {
+    const query = {
+      user: req.user._id,
+      isValid: true
+    };
+    if (req.sessionId) {
+      query._id = { $ne: req.sessionId };
+    }
+
+    const result = await Session.updateMany(query, { $set: { isValid: false } });
+
+    return res.json({
+      success: true,
+      revokedCount: result.modifiedCount || 0,
+      message: 'All other devices have been logged out.'
+    });
+  } catch (error) {
+    console.error('[Revoke Other Sessions Error]', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Error revoking other sessions.'
+    });
+  }
+};
+
+// --------------------------------------------------
 // UPLOAD FILE
 // @route POST /api/users/upload
 // --------------------------------------------------
@@ -1124,6 +1156,7 @@ module.exports = {
   getBlockedUsers,
   getActiveSessions,
   revokeSession,
+  revokeOtherSessions,
   uploadFile,
   getPushPublicKey,
   subscribePush,

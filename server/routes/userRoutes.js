@@ -11,6 +11,7 @@ const {
   getBlockedUsers,
   getActiveSessions,
   revokeSession,
+  revokeOtherSessions,
   uploadFile,
   getPushPublicKey,
   subscribePush,
@@ -35,6 +36,7 @@ const multer = require('multer');
 router.get('/search', protect, searchUsers);
 router.get('/blocked', protect, getBlockedUsers);
 router.get('/sessions', protect, getActiveSessions);
+router.delete('/sessions/others', protect, revokeOtherSessions);
 router.delete('/sessions/:id', protect, revokeSession);
 
 // Upload with multer error handler so size/type rejections return clean JSON

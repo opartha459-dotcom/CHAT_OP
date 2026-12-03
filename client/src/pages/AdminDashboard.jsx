@@ -93,6 +93,7 @@ import { AppCustomizationTab } from '../components/admin/AppCustomizationTab';
 import { RoleManagementTab } from '../components/admin/RoleManagementTab';
 import { ExploreAppsAdminTab } from '../components/admin/ExploreAppsAdminTab';
 import { FeatureManagementTab } from '../components/admin/FeatureManagementTab';
+import { AdminThemeCustomizer, getSavedAdminTheme } from '../components/admin/AdminThemeCustomizer';
 import { RoleAssignmentModal } from '../components/admin/RoleAssignmentModal';
 import { AccessDenied } from '../components/admin/AdminSharedUI';
 import {
@@ -209,6 +210,7 @@ export const AdminDashboard = () => {
   };
 
   const [activeTab, setActiveTab] = useState('overview');
+  const [panelStyle, setPanelStyle] = useState(getSavedAdminTheme);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -2543,48 +2545,49 @@ export const AdminDashboard = () => {
 
   const allNavSections = [
     {
-      label: 'Overview',
+      label: 'Overview & Insights',
       items: [
         { id: 'overview', label: 'Dashboard', icon: TrendingUp, permissions: ['analytics.view'] },
-      ]
-    },
-    {
-      label: 'Management',
-      items: [
-        { id: 'users', label: 'Users', icon: Users, permissions: ['users.view'] },
-        { id: 'groups', label: 'Chats & Groups', icon: MessageSquare, permissions: ['chats.view'] },
-        { id: 'stories', label: 'Official Stories', icon: CircleDashed, permissions: ['statuses.view'] },
-        { id: 'announcements', label: 'Announcements', icon: Bell, permissions: ['announcements.view'] },
-      ]
-    },
-    {
-      label: 'Administration',
-      items: [
-        { id: 'roles', label: 'Role & Permissions', icon: Shield, permissions: ['roles.manage'], superAdminOrRolesManage: true },
         { id: 'audit', label: 'Admin Activity Logs', icon: FileText, permissions: ['audit.view'] },
       ]
     },
     {
-      label: 'Security & Access',
+      label: 'Users, Roles & Security',
       items: [
+        { id: 'users', label: 'Users', icon: Users, permissions: ['users.view'] },
+        { id: 'roles', label: 'Role & Permissions', icon: Shield, permissions: ['roles.manage'], superAdminOrRolesManage: true },
         { id: 'codes', label: 'Code Dispatch', icon: KeyRound, permissions: ['codes.view'] },
         { id: 'recoveries', label: 'Account Recoveries', icon: RotateCcw, permissions: ['recoveries.view'] },
       ]
     },
     {
-      label: 'Theme & Appearance',
+      label: 'Communication & Apps',
       items: [
+        { id: 'groups', label: 'Chats & Groups', icon: MessageSquare, permissions: ['chats.view'] },
+        { id: 'stories', label: 'Official Stories', icon: CircleDashed, permissions: ['statuses.view'] },
+        { id: 'announcements', label: 'Announcements', icon: Bell, permissions: ['announcements.view'] },
+        { id: 'explore-apps', label: 'Explore Apps', icon: Grid3x3, permissions: ['system.manage_settings'] },
+      ]
+    },
+    {
+      label: 'UI, Style & Branding',
+      items: [
+        { id: 'admin-style', label: 'Admin Panel Style', icon: Palette, permissions: [] },
         { id: 'customization', label: 'App Customization', icon: Sparkles, permissions: ['system.manage_theme'] },
         { id: 'landing', label: 'Landing Page CMS', icon: Globe, permissions: ['system.manage_landing'] },
       ]
     },
     {
-      label: 'System & Infrastructure',
+      label: 'Features & Maintenance',
       items: [
-        { id: 'settings', label: 'Application Settings', icon: Sliders, permissions: ['system.manage_settings', 'system.manage_features'] },
         { id: 'feature-management', label: 'Feature Management', icon: ToggleLeft, permissions: ['system.manage_settings', 'system.manage_features'] },
-        { id: 'explore-apps', label: 'Explore Apps', icon: Grid3x3, permissions: ['system.manage_settings'] },
+        { id: 'settings', label: 'Application Settings', icon: Sliders, permissions: ['system.manage_settings', 'system.manage_features'] },
         { id: 'maintenance', label: 'Maintenance Mode', icon: Wrench, permissions: ['system.manage_maintenance'] },
+      ]
+    },
+    {
+      label: 'Database & Storage',
+      items: [
         { id: 'databases', label: 'Database Management', icon: HardDrive, permissions: ['database.view', 'analytics.view'] },
         { id: 'storage', label: 'Storage & Cleanup', icon: Database, permissions: ['database.view'] },
       ]
@@ -2622,7 +2625,124 @@ export const AdminDashboard = () => {
 
   return (
     <>
-      <div className="h-screen bg-[#161226] text-white flex flex-col font-sans selection:bg-purple-500 selection:text-white overflow-hidden">
+      <style>{`
+        .pulse-admin-shell {
+          background-color: var(--admin-bg) !important;
+          color: var(--admin-text) !important;
+        }
+        .pulse-admin-shell main,
+        .pulse-admin-shell .bg-\\[\\#161226\\],
+        .pulse-admin-shell [class*="bg-[#161226"] {
+          background-color: var(--admin-bg) !important;
+        }
+        .pulse-admin-shell header,
+        .pulse-admin-shell aside,
+        .pulse-admin-shell nav[aria-label="Mobile Admin Navigation"],
+        .pulse-admin-shell .bg-\\[\\#1E1833\\],
+        .pulse-admin-shell .bg-\\[\\#13102a\\],
+        .pulse-admin-shell [class*="bg-[#1E1833"],
+        .pulse-admin-shell [class*="bg-[#13102a"],
+        .pulse-admin-shell [class*="bg-[#1A142C"] {
+          background-color: var(--admin-surface) !important;
+        }
+        .pulse-admin-shell .bg-\\[\\#120e24\\],
+        .pulse-admin-shell .bg-\\[\\#19142B\\],
+        .pulse-admin-shell .bg-\\[\\#231C38\\],
+        .pulse-admin-shell [class*="bg-[#120e24"],
+        .pulse-admin-shell [class*="bg-[#19142B"],
+        .pulse-admin-shell [class*="bg-[#231C38"],
+        .pulse-admin-shell [class*="bg-[#241E3A"] {
+          background-color: var(--admin-surface-alt) !important;
+        }
+        .pulse-admin-shell [class*="border-violet-900"],
+        .pulse-admin-shell [class*="border-purple-900"],
+        .pulse-admin-shell [class*="border-indigo-900"] {
+          border-color: var(--admin-border) !important;
+        }
+        .pulse-admin-shell .border-violet-500,
+        .pulse-admin-shell .border-violet-400,
+        .pulse-admin-shell .border-purple-500,
+        .pulse-admin-shell [class*="border-violet-500/"],
+        .pulse-admin-shell [class*="border-fuchsia-500/"] {
+          border-color: var(--admin-accent) !important;
+        }
+        .pulse-admin-shell .bg-violet-600,
+        .pulse-admin-shell .bg-violet-700,
+        .pulse-admin-shell .bg-purple-600,
+        .pulse-admin-shell [class*="from-violet-600"] {
+          background-color: var(--admin-accent) !important;
+          background-image: none !important;
+        }
+        .pulse-admin-shell [class*="bg-violet-600/"],
+        .pulse-admin-shell [class*="bg-violet-900/"],
+        .pulse-admin-shell [class*="bg-purple-600/"],
+        .pulse-admin-shell [class*="bg-purple-500/"],
+        .pulse-admin-shell [class*="bg-fuchsia-500/"] {
+          background-color: var(--admin-accent-soft) !important;
+        }
+        .pulse-admin-shell .text-violet-400,
+        .pulse-admin-shell .text-violet-300,
+        .pulse-admin-shell .text-purple-400,
+        .pulse-admin-shell .text-fuchsia-300,
+        .pulse-admin-shell .text-fuchsia-400,
+        .pulse-admin-shell [class*="text-violet-400/"] {
+          color: var(--admin-accent) !important;
+        }
+        .pulse-admin-shell [class*="text-violet-300/"] {
+          color: var(--admin-muted) !important;
+        }
+        .pulse-admin-shell .bg-violet-600,
+        .pulse-admin-shell .bg-violet-600 *,
+        .pulse-admin-shell .bg-violet-600 svg,
+        .pulse-admin-shell [class*="from-violet-600"],
+        .pulse-admin-shell [class*="from-violet-600"] *,
+        .pulse-admin-shell [class*="from-violet-600"] svg {
+          color: #FFFFFF !important;
+        }
+        .pulse-admin-shell * {
+          scrollbar-color: var(--admin-border) transparent;
+        }
+        .pulse-admin-shell ::-webkit-scrollbar-thumb {
+          background-color: var(--admin-border) !important;
+          border-radius: 9999px;
+        }
+        ${panelStyle.mode === 'light' ? `
+          .pulse-admin-shell .text-white { color: #0F172A !important; }
+          .pulse-admin-shell .bg-violet-600,
+          .pulse-admin-shell .bg-violet-600 *,
+          .pulse-admin-shell .bg-violet-600 svg,
+          .pulse-admin-shell [class*="from-violet-600"],
+          .pulse-admin-shell [class*="from-violet-600"] *,
+          .pulse-admin-shell [class*="from-violet-600"] svg { color: #FFFFFF !important; }
+          .pulse-admin-shell .text-slate-300,
+          .pulse-admin-shell .text-violet-200,
+          .pulse-admin-shell .text-violet-300 { color: #334155 !important; }
+          .pulse-admin-shell .text-slate-400,
+          .pulse-admin-shell .text-slate-500,
+          .pulse-admin-shell [class*="text-violet-300/"],
+          .pulse-admin-shell [class*="text-violet-400/"] { color: #475569 !important; }
+        ` : ''}
+      `}</style>
+      <div
+        style={{
+          '--admin-bg': panelStyle.bg,
+          '--admin-surface': panelStyle.surface,
+          '--admin-surface-alt': panelStyle.surfaceAlt || panelStyle.surface,
+          '--admin-accent': panelStyle.accent,
+          '--admin-accent-soft': `${panelStyle.accent}24`,
+          '--admin-border': panelStyle.mode === 'light' ? 'rgba(15, 23, 42, 0.14)' : `${panelStyle.accent}38`,
+          '--admin-muted': panelStyle.mode === 'light' ? '#475569' : 'rgba(226, 232, 240, 0.72)',
+          '--admin-text': panelStyle.text
+        }}
+        className="pulse-admin-shell h-screen bg-[#161226] text-white flex flex-col font-sans selection:bg-purple-500 selection:text-white overflow-hidden relative"
+      >
+      {Number(panelStyle.warmth) > 0 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[9999]"
+          style={{ backgroundColor: `rgba(255, 166, 43, ${Math.min(0.35, Number(panelStyle.warmth) / 100)})` }}
+        />
+      )}
       {/* Top Navigation Bar — Craveat Dark Theme */}
       <header className="h-14 sm:h-16 bg-[#1E1833] border-b border-violet-900/30 px-3 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-md">
         <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
@@ -2655,6 +2775,20 @@ export const AdminDashboard = () => {
 
         {/* Top Header Actions */}
         <div className="flex items-center space-x-2.5 shrink-0">
+          {/* Quick Eye-Comfort Style Button */}
+          <button
+            onClick={() => setActiveTab('admin-style')}
+            className={`p-2 sm:px-3 sm:py-1.5 border rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition cursor-pointer shadow-xs ${
+              activeTab === 'admin-style'
+                ? 'bg-violet-600 border-violet-500 text-white'
+                : 'bg-[#231C38] hover:bg-violet-900/40 border-violet-900/40 text-violet-200 hover:text-white'
+            }`}
+            title="Admin Panel Colors & Eye Style"
+          >
+            <Palette className="w-3.5 h-3.5 text-violet-400" />
+            <span className="hidden lg:inline">Style</span>
+          </button>
+
           {/* Live Refresh Button */}
           <button
             onClick={loadDashboard}
@@ -5770,6 +5904,15 @@ export const AdminDashboard = () => {
                 )}
               </div>
             </div>
+          )}
+
+          {/* TAB: ADMIN PANEL STYLE & EYE COMFORT */}
+          {activeTab === 'admin-style' && (
+            <AdminThemeCustomizer
+              adminTheme={panelStyle}
+              onChangeTheme={setPanelStyle}
+              showMsg={showMsg}
+            />
           )}
 
           {/* TAB: APP CUSTOMIZATION STUDIO (UNIFIED LOGO, COLORS, FONTS, RINGS) */}
