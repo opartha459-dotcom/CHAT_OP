@@ -772,11 +772,11 @@ export const Sidebar = () => {
                 title={pendingFriendReqCount > 0 ? `Friend Match (${pendingFriendReqCount} pending)` : 'Friend Match'}
                 className={`relative p-2 rounded-full transition active:scale-95 cursor-pointer ${
                   mainTab === 'friend-match'
-                    ? 'bg-violet-500/20 text-violet-400'
+                    ? 'bg-indigo-500/15 text-indigo-400'
                     : 'text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
-                <Heart className={`w-5 h-5 stroke-[2] ${mainTab === 'friend-match' ? 'fill-violet-400' : ''}`} />
+                <Heart className="w-5 h-5 stroke-[1.75]" />
                 {pendingFriendReqCount > 0 && (
                   <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold leading-none flex items-center justify-center shadow">
                     {pendingFriendReqCount > 99 ? '99+' : pendingFriendReqCount}
@@ -2011,6 +2011,35 @@ export const Sidebar = () => {
                     </div>
                   ))
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB: FRIEND MATCH SIDEBAR SUMMARY */}
+          {mainTab === 'friend-match' && (
+            <div className="p-3 space-y-3">
+              <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-white">Friend Requests</span>
+                  {pendingFriendReqCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white">
+                      {pendingFriendReqCount > 99 ? '99+' : pendingFriendReqCount} pending
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {pendingFriendReqCount > 0
+                    ? `You have ${pendingFriendReqCount} incoming friend ${pendingFriendReqCount === 1 ? 'request' : 'requests'} waiting in the Requests tab.`
+                    : 'Discover nearby people or manage your incoming and sent friend requests on the right.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openSettingsTo('locations')}
+                  className="w-full py-2 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center space-x-1.5 cursor-pointer transition"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Manage My Locations</span>
+                </button>
               </div>
             </div>
           )}

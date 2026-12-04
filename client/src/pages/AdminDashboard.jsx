@@ -209,7 +209,19 @@ export const AdminDashboard = () => {
     return headers;
   };
 
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      return sessionStorage.getItem('pulse_admin_active_tab') || 'overview';
+    } catch {
+      return 'overview';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('pulse_admin_active_tab', activeTab);
+    } catch {}
+  }, [activeTab]);
   const [panelStyle, setPanelStyle] = useState(getSavedAdminTheme);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [stats, setStats] = useState(null);

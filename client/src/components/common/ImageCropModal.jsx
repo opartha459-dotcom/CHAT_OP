@@ -22,7 +22,8 @@ export const ImageCropModal = ({
   initialAspectRatio = '16:9',
   token,
   title = 'Crop & Adjust Image',
-  onCropComplete
+  onCropComplete,
+  uploadEndpoint
 }) => {
   const [aspectRatio, setAspectRatio] = useState(initialAspectRatio);
   const [scale, setScale] = useState(1);
@@ -320,14 +321,15 @@ export const ImageCropModal = ({
         headers['Authorization'] = `Bearer ${storedToken}`;
       }
 
-      let res = await fetch('/api/admin/upload', {
+      const primaryEndpoint = uploadEndpoint || '/api/admin/upload';
+      let res = await fetch(primaryEndpoint, {
         method: 'POST',
         headers,
         credentials: 'include',
         body: formData
       });
 
-      if (!res.ok && res.status !== 400) {
+      if (!res.ok && res.status !== 400 && primaryEndpoint !== '/api/users/upload') {
         res = await fetch('/api/users/upload', {
           method: 'POST',
           headers,

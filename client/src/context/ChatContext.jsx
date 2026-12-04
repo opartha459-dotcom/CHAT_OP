@@ -13,6 +13,7 @@ export const ChatProvider = ({ children }) => {
   const [conversations, setConversations] = useState([]);
   const [activeConversation, setActiveConversation] = useState(null);
   const activeConversationRef = useRef(activeConversation);
+  const selectConversationRef = useRef(null);
   useEffect(() => {
     activeConversationRef.current = activeConversation;
   }, [activeConversation]);
@@ -22,11 +23,66 @@ export const ChatProvider = ({ children }) => {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [replyMessage, setReplyMessage] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [tab, setTab] = useState('all'); // 'all', 'pinned', 'archived', 'groups'
-  const [mainTab, setMainTab] = useState('chats'); // 'chats' | 'updates' | 'calls' | 'communities' | 'friend-match' | 'explore-apps' | 'settings'
-  const [settingsSubTab, setSettingsSubTab] = useState('appearance');
-  const [selectedExploreApp, setSelectedExploreApp] = useState(null);
+  const [tab, setTab] = useState(() => {
+    try {
+      return sessionStorage.getItem('pulse_chat_filter_tab') || 'all';
+    } catch {
+      return 'all';
+    }
+  }); // 'all', 'pinned', 'archived', 'groups'
+  const [mainTab, setMainTab] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('pulse_main_tab');
+      const allowed = ['chats', 'updates', 'calls', 'communities', 'friend-match', 'explore-apps', 'settings'];
+      return allowed.includes(saved) ? saved : 'chats';
+    } catch {
+      return 'chats';
+    }
+  }); // 'chats' | 'updates' | 'calls' | 'communities' | 'friend-match' | 'explore-apps' | 'settings'
+  const [settingsSubTab, setSettingsSubTab] = useState(() => {
+    try {
+      return sessionStorage.getItem('pulse_settings_sub_tab') || 'appearance';
+    } catch {
+      return 'appearance';
+    }
+  });
+  const [selectedExploreApp, setSelectedExploreApp] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem('pulse_selected_explore_app');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
   const [isLiveAppOpen, setIsLiveAppOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('pulse_chat_filter_tab', tab);
+    } catch {}
+  }, [tab]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('pulse_main_tab', mainTab);
+    } catch {}
+  }, [mainTab]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('pulse_settings_sub_tab', settingsSubTab);
+    } catch {}
+  }, [settingsSubTab]);
+
+  useEffect(() => {
+    try {
+      if (selectedExploreApp) {
+        sessionStorage.setItem('pulse_selected_explore_app', JSON.stringify(selectedExploreApp));
+      } else {
+        sessionStorage.removeItem('pulse_selected_explore_app');
+      }
+    } catch {}
+  }, [selectedExploreApp]);
 
   useEffect(() => {
     if (mainTab !== 'explore-apps' || !selectedExploreApp) {
@@ -120,6 +176,20 @@ export const ChatProvider = ({ children }) => {
           })
         );
         setConversations(normalized);
+
+        // Restore previously open conversation on page refresh when on Chats tab
+        if (isInitial && !activeConversationRef.current) {
+          try {
+            const savedConvId = sessionStorage.getItem('pulse_active_conversation_id');
+            const savedMain = sessionStorage.getItem('pulse_main_tab') || 'chats';
+            if (savedConvId && savedMain === 'chats') {
+              const found = normalized.find((c) => c._id?.toString() === savedConvId);
+              if (found) {
+                selectConversationRef.current?.(found);
+              }
+            }
+          } catch {}
+        }
       }
     } catch (err) {
       console.error('Failed to load conversations:', err);
@@ -237,10 +307,16 @@ export const ChatProvider = ({ children }) => {
       setReplyMessage(null);
       setMessages([]);
       setLoadingMessages(false);
+      try {
+        sessionStorage.removeItem('pulse_active_conversation_id');
+      } catch {}
       return;
     }
 
     const cId = conversation._id?.toString();
+    try {
+      if (cId) sessionStorage.setItem('pulse_active_conversation_id', cId);
+    } catch {}
     setActiveConversation(conversation);
     activeConversationRef.current = conversation;
     setReplyMessage(null);
@@ -272,6 +348,7 @@ export const ChatProvider = ({ children }) => {
       loadMessages(conversation._id, false);
     }
   };
+  selectConversationRef.current = selectConversation;
 
   // Auto-select pending conversation (e.g. from Admin Dashboard navigation)
   useEffect(() => {

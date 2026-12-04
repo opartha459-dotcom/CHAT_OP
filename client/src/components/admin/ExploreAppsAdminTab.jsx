@@ -2,9 +2,10 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Plus, Edit3, Trash2, Save, X, ExternalLink, Star, ToggleLeft, ToggleRight,
   Loader2, AlertCircle, Check, Grid3x3, Image as ImageIcon, Upload, Video,
-  FileImage, Film, Code2, ShieldCheck, XCircle, Clock, Bug, MessageCircle, Search
+  FileImage, Film, Code2, ShieldCheck, XCircle, Clock, Bug, MessageCircle, Search, Crop
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { ImageCropModal } from '../common/ImageCropModal';
 
 const CATEGORY_PRESETS = [
   'Chat Application',
@@ -35,16 +36,43 @@ const MediaUploadField = ({
   icon: Icon,
   token,
   hint,
-  uploadEndpoint = '/api/admin/upload'
+  uploadEndpoint = '/api/admin/upload',
+  initialAspectRatio = '16:9'
 }) => {
   const inputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState('');
+  const [cropSrc, setCropSrc] = useState('');
+  const [isCropOpen, setIsCropOpen] = useState(false);
+  const blobUrlRef = useRef(null);
+
+  const isImageField = Boolean(accept?.includes('image'));
+
+  const closeCropModal = () => {
+    setIsCropOpen(false);
+    setCropSrc('');
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+  };
 
   const handleFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setErr('');
+
+    // For images, open the Crop / Zoom / Rotate editor first
+    if (isImageField && file.type.startsWith('image/')) {
+      if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+      const localUrl = URL.createObjectURL(file);
+      blobUrlRef.current = localUrl;
+      setCropSrc(localUrl);
+      setIsCropOpen(true);
+      e.target.value = '';
+      return;
+    }
+
     setUploading(true);
     try {
       const fd = new FormData();
@@ -78,11 +106,25 @@ const MediaUploadField = ({
           placeholder="https://... or upload →"
           className="flex-1 bg-[#120e24] border border-violet-900/40 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
         />
+        {isImageField && value && (
+          <button
+            type="button"
+            onClick={() => {
+              setCropSrc(value);
+              setIsCropOpen(true);
+            }}
+            className="flex items-center gap-1 px-2.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-lg shrink-0 cursor-pointer"
+            title="Crop, zoom & rotate image"
+          >
+            <Crop size={12} />
+            <span>Edit</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={uploading}
-          className="flex items-center gap-1 px-2.5 py-2 bg-violet-700 hover:bg-violet-600 text-white text-xs rounded-lg disabled:opacity-50 shrink-0"
+          className="flex items-center gap-1 px-2.5 py-2 bg-violet-700 hover:bg-violet-600 text-white text-xs rounded-lg disabled:opacity-50 shrink-0 cursor-pointer"
           title="Upload file"
         >
           {uploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
@@ -99,7 +141,7 @@ const MediaUploadField = ({
       {hint && <p className="text-xs text-slate-600 mt-0.5">{hint}</p>}
       {err && <p className="text-xs text-red-400 mt-0.5">{err}</p>}
       {/* Preview */}
-      {value && accept?.includes('image') && (
+      {value && isImageField && (
         <div className="mt-1.5 w-14 h-14 rounded-lg border border-violet-900/40 overflow-hidden">
           <img src={value} alt="" className="w-full h-full object-cover" onError={e => e.target.style.display = 'none'} />
         </div>
@@ -108,6 +150,19 @@ const MediaUploadField = ({
         <div className="mt-1.5">
           <video src={value} controls className="max-w-full h-20 rounded-lg border border-violet-900/40" />
         </div>
+      )}
+
+      {isImageField && (
+        <ImageCropModal
+          isOpen={isCropOpen}
+          onClose={closeCropModal}
+          imageSrc={cropSrc}
+          initialAspectRatio={initialAspectRatio}
+          token={token}
+          uploadEndpoint={uploadEndpoint}
+          title={`Adjust ${label}`}
+          onCropComplete={(finalUrl) => onChange(finalUrl)}
+        />
       )}
     </div>
   );
@@ -315,6 +370,7 @@ export const AppFormModal = ({
             icon={ImageIcon}
             token={token}
             uploadEndpoint={uploadEndpoint}
+            initialAspectRatio="1:1"
             hint="Recommended: 256×256 PNG or square image"
           />
 
@@ -326,6 +382,7 @@ export const AppFormModal = ({
             icon={ImageIcon}
             token={token}
             uploadEndpoint={uploadEndpoint}
+            initialAspectRatio="16:9"
             hint="Recommended: 1200×400 or 16:9 landscape image"
           />
 

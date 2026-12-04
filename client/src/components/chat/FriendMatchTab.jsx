@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Users2, MapPin, UserPlus, SkipForward, Eye, RefreshCw, Loader2,
-  Heart, Settings, Check, ArrowLeft, Sparkles, RotateCcw, Globe,
+  Settings, Check, ArrowLeft, Compass, RotateCcw, Globe,
   UserCheck, X, Clock, Inbox, Send
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -11,8 +11,8 @@ import { useChat } from '../../context/ChatContext';
 
 const ConsentScreen = ({ onAccept, onDecline }) => (
   <div className="flex flex-col items-center justify-center h-full px-6 py-12 text-center space-y-6">
-    <div className="w-16 h-16 bg-violet-900/30 border border-violet-500/30 rounded-2xl flex items-center justify-center">
-      <MapPin size={32} className="text-violet-400" />
+    <div className="w-14 h-14 bg-slate-900 border border-slate-800 rounded-2xl flex items-center justify-center">
+      <MapPin size={26} className="text-indigo-400" />
     </div>
     <div>
       <h2 className="text-xl font-bold text-white mb-2">Friend Match uses your location</h2>
@@ -20,7 +20,7 @@ const ConsentScreen = ({ onAccept, onDecline }) => (
         We use the city/region from your saved address to find nearby users. <strong className="text-slate-200">Your exact address is never shared.</strong>
       </p>
     </div>
-    <div className="bg-[#161229] border border-violet-900/40 rounded-2xl p-4 text-left space-y-2.5 w-full max-w-sm">
+    <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 text-left space-y-2.5 w-full max-w-sm">
       {[
         'Only approximate distance is shown to others',
         'You can disable this at any time',
@@ -36,14 +36,14 @@ const ConsentScreen = ({ onAccept, onDecline }) => (
       <button
         type="button"
         onClick={onDecline}
-        className="px-5 py-2.5 rounded-xl border border-violet-900/40 text-slate-400 text-sm hover:bg-slate-800 cursor-pointer"
+        className="px-5 py-2.5 rounded-xl border border-slate-800 text-slate-300 text-sm hover:bg-slate-900 cursor-pointer transition"
       >
         Not now
       </button>
       <button
         type="button"
         onClick={onAccept}
-        className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white text-sm font-semibold shadow-lg shadow-violet-600/20 cursor-pointer"
+        className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold shadow-sm cursor-pointer transition"
       >
         Enable Friend Match
       </button>
@@ -56,24 +56,24 @@ const RecommendationCard = ({ rec, onRequest, onAccept, onDecline, onCancel, onS
   const isOutgoing = rec.friendRequestStatus === 'outgoing_pending';
 
   return (
-    <div className="bg-[#161229] border border-violet-900/40 rounded-3xl overflow-hidden shadow-2xl">
+    <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
       <div className="relative">
         {rec.avatarUrl ? (
           <img src={rec.avatarUrl} alt="" className="w-full h-64 object-cover" />
         ) : (
-          <div className="w-full h-64 bg-gradient-to-br from-violet-900/40 to-indigo-900/40 flex items-center justify-center">
-            <div className="w-24 h-24 rounded-full bg-violet-800/60 border border-violet-500/30 flex items-center justify-center text-4xl font-bold text-white">
+          <div className="w-full h-64 bg-slate-950 flex items-center justify-center border-b border-slate-800/80">
+            <div className="w-24 h-24 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-4xl font-bold text-slate-200">
               {(rec.displayName || rec.username || '?')[0].toUpperCase()}
             </div>
           </div>
         )}
         {isIncoming && (
-          <div className="absolute top-3 left-3 bg-emerald-600/90 backdrop-blur-md text-[11px] font-bold text-white px-3 py-1 rounded-full flex items-center gap-1.5 border border-emerald-400/30 shadow-lg">
+          <div className="absolute top-3 left-3 bg-emerald-600 text-[11px] font-semibold text-white px-3 py-1 rounded-full flex items-center gap-1.5 shadow-md">
             <UserCheck size={12} /> Sent you a request
           </div>
         )}
-        <div className="absolute bottom-3 right-3 bg-black/70 backdrop-blur-md text-xs font-semibold text-violet-200 px-3 py-1 rounded-full flex items-center gap-1.5 border border-white/10">
-          <MapPin size={12} className="text-violet-400" /> {rec.distance}
+        <div className="absolute bottom-3 right-3 bg-slate-950/85 backdrop-blur-md text-xs font-medium text-slate-200 px-3 py-1 rounded-full flex items-center gap-1.5 border border-slate-800">
+          <MapPin size={12} className="text-indigo-400" /> {rec.distance}
         </div>
       </div>
       <div className="p-5 space-y-4">
@@ -91,14 +91,14 @@ const RecommendationCard = ({ rec, onRequest, onAccept, onDecline, onCancel, onS
                 type="button"
                 onClick={() => onDecline(rec._id)}
                 disabled={loading}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-rose-500/40 text-rose-300 hover:bg-rose-500/10 text-sm font-semibold cursor-pointer"
+                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-rose-300 text-sm font-medium cursor-pointer transition"
               >
                 <X size={15} /> Decline
               </button>
               <button
                 type="button"
                 onClick={() => onView(rec)}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl border border-violet-900/40 text-slate-300 hover:bg-slate-800 text-sm cursor-pointer"
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl border border-slate-800 text-slate-300 hover:bg-slate-800 text-sm cursor-pointer transition"
                 title="View Profile"
               >
                 <Eye size={15} />
@@ -107,7 +107,7 @@ const RecommendationCard = ({ rec, onRequest, onAccept, onDecline, onCancel, onS
                 type="button"
                 onClick={() => onAccept(rec._id)}
                 disabled={loading}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-sm font-semibold shadow-lg shadow-emerald-600/20 cursor-pointer"
+                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold cursor-pointer transition"
               >
                 <UserCheck size={15} /> Accept Request
               </button>
@@ -118,14 +118,14 @@ const RecommendationCard = ({ rec, onRequest, onAccept, onDecline, onCancel, onS
                 type="button"
                 onClick={() => onSkip(rec._id)}
                 disabled={loading}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-violet-900/40 text-slate-300 hover:bg-slate-800 text-sm font-semibold cursor-pointer"
+                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-slate-800 text-slate-300 hover:bg-slate-800 text-sm font-medium cursor-pointer transition"
               >
                 <SkipForward size={15} /> Skip
               </button>
               <button
                 type="button"
                 onClick={() => onView(rec)}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl border border-violet-900/40 text-slate-300 hover:bg-slate-800 text-sm cursor-pointer"
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl border border-slate-800 text-slate-300 hover:bg-slate-800 text-sm cursor-pointer transition"
                 title="View Profile"
               >
                 <Eye size={15} />
@@ -134,7 +134,7 @@ const RecommendationCard = ({ rec, onRequest, onAccept, onDecline, onCancel, onS
                 type="button"
                 onClick={() => onCancel(rec._id)}
                 disabled={loading}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-sm font-semibold cursor-pointer"
+                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-sm font-semibold cursor-pointer transition"
               >
                 <X size={15} /> Cancel Request
               </button>
@@ -145,14 +145,14 @@ const RecommendationCard = ({ rec, onRequest, onAccept, onDecline, onCancel, onS
                 type="button"
                 onClick={() => onSkip(rec._id)}
                 disabled={loading}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-violet-900/40 text-slate-300 hover:bg-slate-800 text-sm font-semibold cursor-pointer"
+                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-slate-800 text-slate-300 hover:bg-slate-800 text-sm font-medium cursor-pointer transition"
               >
                 <SkipForward size={15} /> Skip
               </button>
               <button
                 type="button"
                 onClick={() => onView(rec)}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl border border-violet-900/40 text-slate-300 hover:bg-slate-800 text-sm cursor-pointer"
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl border border-slate-800 text-slate-300 hover:bg-slate-800 text-sm cursor-pointer transition"
                 title="View Profile"
               >
                 <Eye size={15} />
@@ -161,7 +161,7 @@ const RecommendationCard = ({ rec, onRequest, onAccept, onDecline, onCancel, onS
                 type="button"
                 onClick={() => onRequest(rec._id)}
                 disabled={loading}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white text-sm font-semibold shadow-lg shadow-violet-600/20 cursor-pointer"
+                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold cursor-pointer transition"
               >
                 <UserPlus size={15} /> Add Friend
               </button>
@@ -185,7 +185,20 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
   const { isFeatureEnabled } = useFeatureFlags();
   const { socket } = useSocket();
   const { fetchConversations } = useChat();
-  const [activeView, setActiveView] = useState('discover'); // 'discover' | 'requests' | 'sent'
+  const [activeView, setActiveView] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('pulse_friend_match_view');
+      return ['discover', 'requests', 'sent'].includes(saved) ? saved : 'discover';
+    } catch {
+      return 'discover';
+    }
+  }); // 'discover' | 'requests' | 'sent'
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('pulse_friend_match_view', activeView);
+    } catch {}
+  }, [activeView]);
   const [loc, setLoc] = useState(null);
   const [recs, setRecs] = useState([]);
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -628,24 +641,23 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
       )}
 
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-violet-900/30 bg-[#110D22]/80 backdrop-blur-md shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800/80 bg-[#0B0F19] shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
-              className="md:hidden p-2 rounded-xl bg-[#1E1833] text-violet-200 border border-violet-900/40"
+              className="md:hidden p-2 rounded-xl bg-slate-900 text-slate-200 border border-slate-800 cursor-pointer"
             >
               <ArrowLeft size={16} />
             </button>
           )}
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center text-white shadow-md shadow-violet-600/20 shrink-0">
-            <Heart size={18} className="fill-white" />
+          <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center text-indigo-400 shrink-0">
+            <Users2 size={18} />
           </div>
           <div className="min-w-0">
-            <h2 className="font-bold text-white text-base flex items-center gap-1.5">
+            <h2 className="font-semibold text-white text-base tracking-tight">
               Friend Match
-              <Sparkles size={13} className="text-violet-400" />
             </h2>
             <p className="text-xs text-slate-400 truncate">
               {SCOPE_LABELS[scope] || 'Discover people near your saved location'}
@@ -654,26 +666,26 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
         </div>
 
         {/* Inline View Switcher: Discover | Requests | Sent */}
-        <div className="flex items-center gap-1.5 bg-[#0B0817] p-1 rounded-2xl border border-violet-900/30 order-3 sm:order-2 w-full sm:w-auto justify-center sm:justify-start overflow-x-auto">
+        <div className="flex items-center gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800 order-3 sm:order-2 w-full sm:w-auto justify-center sm:justify-start overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveView('discover')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer shrink-0 ${
               activeView === 'discover'
-                ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md shadow-violet-600/20'
-                : 'text-slate-300 hover:text-white hover:bg-violet-900/30'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
             }`}
           >
-            <Sparkles size={13} />
+            <Compass size={13} />
             <span>Discover</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveView('requests')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer shrink-0 ${
               activeView === 'requests'
-                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/20'
-                : 'text-slate-300 hover:text-white hover:bg-violet-900/30'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
             }`}
           >
             <Inbox size={13} />
@@ -687,10 +699,10 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
           <button
             type="button"
             onClick={() => setActiveView('sent')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer shrink-0 ${
               activeView === 'sent'
-                ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-600/20'
-                : 'text-slate-300 hover:text-white hover:bg-violet-900/30'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
             }`}
           >
             <Send size={13} />
@@ -708,7 +720,7 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
             type="button"
             onClick={() => fetchRecs()}
             disabled={loadingRecs}
-            className="p-2 rounded-xl bg-[#1E1833] hover:bg-violet-900/40 text-violet-300 border border-violet-900/40 cursor-pointer"
+            className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 cursor-pointer transition"
             title="Refresh recommendations"
           >
             <RefreshCw size={15} className={loadingRecs ? 'animate-spin' : ''} />
@@ -716,7 +728,7 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
           <button
             type="button"
             onClick={() => onNavigateSettings?.('locations')}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1E1833] hover:bg-violet-900/40 text-slate-300 border border-violet-900/40 text-xs font-semibold cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 text-xs font-medium cursor-pointer transition"
             title="Location settings"
           >
             <Settings size={14} />
@@ -929,14 +941,14 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
               <button
                 type="button"
                 onClick={() => fetchRecs({ expand: true })}
-                className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
+                className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition"
               >
                 <Globe size={14} /> Expand Globally
               </button>
               <button
                 type="button"
                 onClick={handleResetSkipped}
-                className="flex items-center gap-1.5 border border-violet-700 text-violet-300 hover:bg-violet-900/20 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
+                className="flex items-center gap-1.5 border border-slate-700 text-slate-300 hover:bg-slate-800 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition"
               >
                 <RotateCcw size={14} /> Review Skipped
               </button>

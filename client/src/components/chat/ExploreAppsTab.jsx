@@ -268,11 +268,28 @@ const BugReportModal = ({ app, token, onClose, onSubmitted }) => {
 const AppDetailWorkspace = ({ app, onClose, onAppUpdated, inBasket, onToggleBasket, initialViewMode = 'media' }) => {
   const { token, user } = useAuth();
   const { isLiveAppOpen, setIsLiveAppOpen } = useChat();
-  const [viewMode, setViewMode] = useState(initialViewMode); // 'app' | 'media'
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('pulse_explore_view_mode');
+      return saved === 'app' || saved === 'media' ? saved : initialViewMode;
+    } catch {
+      return initialViewMode;
+    }
+  }); // 'app' | 'media'
   const [showComments, setShowComments] = useState(false);
 
   useEffect(() => {
-    setViewMode(initialViewMode);
+    try {
+      sessionStorage.setItem('pulse_explore_view_mode', viewMode);
+    } catch {}
+  }, [viewMode]);
+
+  const prevAppIdRef = React.useRef(app._id);
+  useEffect(() => {
+    if (prevAppIdRef.current !== app._id) {
+      prevAppIdRef.current = app._id;
+      setViewMode(initialViewMode);
+    }
   }, [app._id, initialViewMode]);
 
   useEffect(() => {
@@ -1027,8 +1044,8 @@ export const ExploreAppsTab = ({ onBack }) => {
                 <ArrowLeft size={16} />
               </button>
             )}
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-violet-600/20">
-              <Sparkles size={18} />
+            <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center text-indigo-400">
+              <Grid3x3 size={18} />
             </div>
             <div>
               <h2 className="font-bold text-white text-base">Explore Apps</h2>
@@ -1059,7 +1076,7 @@ export const ExploreAppsTab = ({ onBack }) => {
               <button
                 type="button"
                 onClick={() => setAddModalOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer transition"
               >
                 <Plus size={14} />
                 <span>Add App</span>
