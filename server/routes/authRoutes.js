@@ -16,6 +16,7 @@ const {
   getOldDataStatus,
   requestOldData,
   deletionAppeal,
+  getDeletionAppealStatus,
   logout,
   logoutAll,
   getMe,
@@ -37,6 +38,7 @@ router.get('/pending-code', getPendingDispatchedCode);
 router.post('/recover-account', submitAccountRecovery);
 router.post('/create-alternative-account', createAlternativeAccount);
 router.post('/deletion-appeal', deletionAppeal);
+router.get('/deletion-appeal/status', getDeletionAppealStatus);
 
 // Protected Routes (Session Required)
 router.post('/logout', protect, logout);

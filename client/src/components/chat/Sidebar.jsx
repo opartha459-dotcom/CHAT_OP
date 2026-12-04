@@ -158,6 +158,7 @@ export const Sidebar = () => {
   const [friendDraft, setFriendDraft] = useState('');
   const [draggedFriendId, setDraggedFriendId] = useState(null);
   const [dragOverFriendId, setDragOverFriendId] = useState(null);
+  const [pendingFriendReqCount, setPendingFriendReqCount] = useState(0);
 
   useEffect(() => {
     const syncPrefs = () => setFriendPrefs(getFriendPrefs(user?._id));
@@ -165,6 +166,52 @@ export const Sidebar = () => {
     window.addEventListener('pulse:friend-prefs-updated', syncPrefs);
     return () => window.removeEventListener('pulse:friend-prefs-updated', syncPrefs);
   }, [user?._id]);
+
+  // Live incoming friend request count badge
+  useEffect(() => {
+    if (!user?._id) return;
+    let active = true;
+
+    const loadFriendCounts = async () => {
+      try {
+        const res = await fetch('/api/friends/requests/counts', {
+          headers: authHeaders(),
+          credentials: 'include'
+        });
+        const data = await res.json();
+        if (active && data.success) {
+          setPendingFriendReqCount(data.incoming || 0);
+        }
+      } catch {}
+    };
+
+    loadFriendCounts();
+
+    const handleCountsEvent = (e) => {
+      if (typeof e?.detail?.incoming === 'number') {
+        setPendingFriendReqCount(e.detail.incoming);
+      } else {
+        loadFriendCounts();
+      }
+    };
+
+    window.addEventListener('pulse:friend-counts-updated', handleCountsEvent);
+    if (socket) {
+      socket.on('friend:request_received', loadFriendCounts);
+      socket.on('friend:request_accepted', loadFriendCounts);
+      socket.on('friend:request_cancelled', loadFriendCounts);
+    }
+
+    return () => {
+      active = false;
+      window.removeEventListener('pulse:friend-counts-updated', handleCountsEvent);
+      if (socket) {
+        socket.off('friend:request_received', loadFriendCounts);
+        socket.off('friend:request_accepted', loadFriendCounts);
+        socket.off('friend:request_cancelled', loadFriendCounts);
+      }
+    };
+  }, [user?._id, socket, authHeaders]);
 
   useEffect(() => {
     const syncBasket = () => setBasketItems(getBasket(user?._id));
@@ -722,14 +769,19 @@ export const Sidebar = () => {
                   selectConversation(null);
                   setMainTab(mainTab === 'friend-match' ? 'chats' : 'friend-match');
                 }}
-                title="Friend Match"
-                className={`p-2 rounded-full transition active:scale-95 cursor-pointer ${
+                title={pendingFriendReqCount > 0 ? `Friend Match (${pendingFriendReqCount} pending)` : 'Friend Match'}
+                className={`relative p-2 rounded-full transition active:scale-95 cursor-pointer ${
                   mainTab === 'friend-match'
                     ? 'bg-violet-500/20 text-violet-400'
                     : 'text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
                 <Heart className={`w-5 h-5 stroke-[2] ${mainTab === 'friend-match' ? 'fill-violet-400' : ''}`} />
+                {pendingFriendReqCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold leading-none flex items-center justify-center shadow">
+                    {pendingFriendReqCount > 99 ? '99+' : pendingFriendReqCount}
+                  </span>
+                )}
               </button>
             )}
 
@@ -913,10 +965,17 @@ export const Sidebar = () => {
                         selectConversation(null);
                         setMainTab('friend-match');
                       }}
-                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
+                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between transition text-left cursor-pointer"
                     >
-                      <Heart className="w-4 h-4 text-fuchsia-500 flex-shrink-0" />
-                      <span className="font-medium">Friend Match</span>
+                      <span className="flex items-center space-x-2.5">
+                        <Heart className="w-4 h-4 text-fuchsia-500 flex-shrink-0" />
+                        <span className="font-medium">Friend Match</span>
+                      </span>
+                      {pendingFriendReqCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none">
+                          {pendingFriendReqCount > 99 ? '99+' : pendingFriendReqCount}
+                        </span>
+                      )}
                     </button>
                   )}
 

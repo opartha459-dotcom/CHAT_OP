@@ -1,6 +1,7 @@
 // server/controllers/friendMatchController.js
 const UserLocation = require('../models/UserLocation');
 const FriendMatchHistory = require('../models/FriendMatchHistory');
+const FriendRequest = require('../models/FriendRequest');
 const User = require('../models/User');
 const Block = require('../models/Block');
 
@@ -278,14 +279,45 @@ const getRecommendations = async (req, res) => {
 
     // Fetch active, non-banned, non-deleted users (using real User schema fields: nickname, avatar)
     const candidateUserIds = candidateLocs.map((l) => l.userId);
-    const users = await User.find({
-      _id: { $in: candidateUserIds },
-      isBanned: { $ne: true },
-      isDeactivated: { $ne: true },
-      'deletionStatus.isDeleted': { $ne: true }
-    })
-      .select('_id username nickname avatar bio privacySettings')
-      .lean();
+    const [users, friendRequests] = await Promise.all([
+      User.find({
+        _id: { $in: candidateUserIds },
+        isBanned: { $ne: true },
+        isDeactivated: { $ne: true },
+        'deletionStatus.isDeleted': { $ne: true }
+      })
+        .select('_id username nickname avatar bio privacySettings')
+        .lean(),
+      FriendRequest.find({
+        status: { $in: ['pending', 'accepted'] },
+        $or: [
+          { sender: myId, recipient: { $in: candidateUserIds } },
+          { recipient: myId, sender: { $in: candidateUserIds } }
+        ]
+      })
+        .select('_id sender recipient status')
+        .lean()
+    ]);
+
+    const myIdStr = myId.toString();
+    const friendRelMap = new Map();
+    for (const fr of friendRequests) {
+      const sId = fr.sender.toString();
+      const rId = fr.recipient.toString();
+      const otherId = sId === myIdStr ? rId : sId;
+      if (fr.status === 'accepted') {
+        friendRelMap.set(otherId, { status: 'accepted', requestId: fr._id });
+      } else if (fr.status === 'pending') {
+        // Incoming takes priority if somehow both existed
+        const prev = friendRelMap.get(otherId);
+        if (!prev || prev.status !== 'incoming_pending') {
+          friendRelMap.set(otherId, {
+            status: rId === myIdStr ? 'incoming_pending' : 'outgoing_pending',
+            requestId: fr._id
+          });
+        }
+      }
+    }
 
     const userMap = {};
     for (const u of users) userMap[u._id.toString()] = u;
@@ -293,8 +325,12 @@ const getRecommendations = async (req, res) => {
     // Score & rank by proximity, shuffling within each score tier for variety
     const tiers = { 4: [], 3: [], 2: [], 1: [], 0: [] };
     for (const loc of candidateLocs) {
-      const user = userMap[loc.userId.toString()];
+      const uid = loc.userId.toString();
+      const user = userMap[uid];
       if (!user) continue;
+
+      const rel = friendRelMap.get(uid);
+      if (rel?.status === 'accepted') continue; // Already friends
 
       const theirAddr =
         loc.selectedMatchLocation === 'alternative' && loc.hasAlternative
@@ -305,7 +341,9 @@ const getRecommendations = async (req, res) => {
       tiers[score].push({
         user,
         distance: score === 0 ? 'Global match' : approxDistance(myAddr, theirAddr),
-        score
+        score,
+        friendRequestStatus: rel?.status || 'none',
+        friendRequestId: rel?.requestId || null
       });
     }
 
@@ -320,13 +358,15 @@ const getRecommendations = async (req, res) => {
     const top = ranked.slice(0, limit);
     const hasMore = ranked.length > limit;
 
-    const recommendations = top.map(({ user, distance }) => ({
+    const recommendations = top.map(({ user, distance, friendRequestStatus, friendRequestId }) => ({
       _id: user._id,
       username: user.username,
       displayName: user.nickname || user.username,
       avatarUrl: user.avatar || null,
       bio: user.bio || '',
-      distance
+      distance,
+      friendRequestStatus,
+      friendRequestId
     }));
 
     return res.json({ success: true, recommendations, hasMore, scope: matchedScope });

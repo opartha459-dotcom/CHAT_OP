@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { ShieldAlert, Send, CheckCircle2, ArrowLeft, AlertTriangle } from 'lucide-react';
+import { ShieldAlert, Send, CheckCircle2, ArrowLeft, AlertTriangle, XCircle, Clock } from 'lucide-react';
 import { PulseLogo } from '../components/common/PulseLogo';
 
 export const DeletionAppealPage = () => {
@@ -12,6 +12,32 @@ export const DeletionAppealPage = () => {
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+  const [appealInfo, setAppealInfo] = useState(null);
+
+  const checkAppealStatus = useCallback(async (targetEmail) => {
+    const clean = String(targetEmail || '').trim();
+    if (!clean || !clean.includes('@')) {
+      setAppealInfo(null);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/auth/deletion-appeal/status?email=${encodeURIComponent(clean)}`);
+      const data = await res.json();
+      if (data.success && data.appeal) {
+        setAppealInfo(data.appeal);
+      } else {
+        setAppealInfo(null);
+      }
+    } catch {
+      setAppealInfo(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (prefillEmail) {
+      checkAppealStatus(prefillEmail);
+    }
+  }, [prefillEmail, checkAppealStatus]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -30,6 +56,7 @@ export const DeletionAppealPage = () => {
       const data = await res.json();
       if (data.success) {
         setSubmitted(true);
+        checkAppealStatus(email);
       } else {
         setError(data.message || 'Failed to submit appeal. Please try again.');
       }
@@ -78,6 +105,32 @@ export const DeletionAppealPage = () => {
               <span className="text-sm font-semibold text-slate-300">Submit Appeal</span>
             </div>
 
+            {/* Previous Appeal Status / Rejection Reason */}
+            {appealInfo?.status === 'rejected' && (
+              <div className="p-3.5 bg-rose-950/70 border border-rose-600/60 rounded-2xl space-y-1.5">
+                <div className="flex items-center space-x-2 text-rose-300 font-bold text-xs">
+                  <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>Previous Appeal Rejected</span>
+                </div>
+                <p className="text-xs text-white leading-relaxed">
+                  <span className="text-rose-300 font-semibold">Reason: </span>
+                  {appealInfo.adminDecisionReason || 'Your appeal did not meet restoration requirements.'}
+                </p>
+                {appealInfo.decidedAt && (
+                  <p className="text-[10px] text-rose-300/70">
+                    Reviewed on {new Date(appealInfo.decidedAt).toLocaleString()}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {appealInfo?.status === 'pending' && (
+              <div className="p-3.5 bg-amber-950/60 border border-amber-600/50 rounded-2xl flex items-start space-x-2.5 text-xs text-amber-200">
+                <Clock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <span>Your appeal is currently <strong>pending administrator review</strong>.</span>
+              </div>
+            )}
+
             {/* Email */}
             <div>
               <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
@@ -87,6 +140,7 @@ export const DeletionAppealPage = () => {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                onBlur={() => checkAppealStatus(email)}
                 placeholder="your@email.com"
                 required
                 className="w-full px-4 py-3 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"

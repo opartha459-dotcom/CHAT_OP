@@ -27,9 +27,9 @@ const upload = require('../middlewares/upload');
 router.get('/push-key', getPushPublicKey);
 router.post('/push-subscribe', protect, subscribePush);
 router.post('/push-unsubscribe', protect, unsubscribePush);
-router.get('/call/:callId', getCallInfo);
-router.post('/call/:callId/decline', declineCall);
-router.post('/call/:callId/answer', answerCall);
+router.get('/call/:callId', protect, getCallInfo);
+router.post('/call/:callId/decline', protect, declineCall);
+router.post('/call/:callId/answer', protect, answerCall);
 
 const multer = require('multer');
 
@@ -64,8 +64,10 @@ router.post(
 router.put('/profile', protect, updateProfile);
 router.put('/settings/privacy', protect, updatePrivacySettings);
 router.put('/settings/chat', protect, updateChatSettings);
+const { sendFriendRequest } = require('../controllers/friendRequestController');
 router.post('/block/:id', protect, blockUser);
 router.post('/unblock/:id', protect, unblockUser);
+router.post('/:id/friend-request', protect, sendFriendRequest);
 router.get('/:id', protect, getUserProfile);
 
 module.exports = router;

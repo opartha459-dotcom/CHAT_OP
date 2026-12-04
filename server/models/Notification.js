@@ -14,7 +14,7 @@ const notificationSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['message', 'group_invite', 'group_role', 'mention', 'system'],
+      enum: ['message', 'group_invite', 'group_role', 'mention', 'friend_request', 'system'],
       default: 'system'
     },
     title: {

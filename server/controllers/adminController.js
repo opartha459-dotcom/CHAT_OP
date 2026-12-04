@@ -1821,10 +1821,13 @@ const resolveRecoveryRequest = async (req, res) => {
         });
 
       } else {
-        // RESTORE
+        // RESTORE (handles both user-requested retention and admin-deleted accounts)
         targetUser.deletionStatus = 'active';
+        targetUser.deletionReason = '';
+        targetUser.deletedAt = undefined;
         targetUser.deletionConfirmedAt = undefined;
         targetUser.recoveryDeadline = undefined;
+        targetUser.isDeactivated = false;
         await targetUser.save();
 
         emailService.sendRecoveryDecisionEmail(targetUser.email, targetUser.username, true, reason).catch(() => { });
@@ -1834,6 +1837,7 @@ const resolveRecoveryRequest = async (req, res) => {
             requestId: recoveryReq._id,
             action: 'approved'
           });
+          io.emit('admin:recoveries_updated');
         }
 
         await AuditLog.create({
@@ -1850,27 +1854,29 @@ const resolveRecoveryRequest = async (req, res) => {
 
     } else {
       // REJECT
+      const finalReason = (reason || '').trim() || 'Your appeal did not meet restoration requirements.';
       recoveryReq.status = 'rejected';
       recoveryReq.decidedBy = req.user._id;
       recoveryReq.decidedAt = new Date();
-      recoveryReq.adminDecisionReason = reason || 'Ownership verification failed.';
+      recoveryReq.adminDecisionReason = finalReason;
       recoveryReq.requestedItems = recoveryReq.requestedItems.map(item =>
-        item.status === 'pending' ? { ...item.toObject(), status: 'rejected', adminNote: reason, decidedAt: new Date() } : item.toObject()
+        item.status === 'pending' ? { ...item.toObject(), status: 'rejected', adminNote: finalReason, decidedAt: new Date() } : item.toObject()
       );
       await recoveryReq.save();
 
       const notifyEmail = isMigration && newAccount ? newAccount.email : targetUser.email;
       const notifyName = isMigration && newAccount ? newAccount.username : targetUser.username;
       const notifyId = isMigration && newAccount ? newAccount._id : targetUser._id;
-      emailService.sendRecoveryDecisionEmail(notifyEmail, notifyName, false, reason).catch(() => { });
+      emailService.sendRecoveryDecisionEmail(notifyEmail, notifyName, false, finalReason).catch(() => { });
 
       if (io) {
         io.to(`user:${notifyId}`).emit('recovery:decision', {
           requestId: recoveryReq._id,
           action: 'rejected',
-          reason,
+          reason: finalReason,
           items: recoveryReq.requestedItems
         });
+        io.emit('admin:recoveries_updated');
       }
 
       await AuditLog.create({

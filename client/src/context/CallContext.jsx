@@ -108,12 +108,14 @@ export const CallProvider = ({ children }) => {
     if (socket && pendingJoinCallIdRef.current) {
       const pid = pendingJoinCallIdRef.current;
       pendingJoinCallIdRef.current = null;
-      if (socket.connected) {
+      const emitAcceptAndJoin = () => {
+        socket.emit('call:accept', { callId: pid });
         socket.emit('call:join', { callId: pid });
+      };
+      if (socket.connected) {
+        emitAcceptAndJoin();
       } else {
-        socket.once('connect', () => {
-          socket.emit('call:join', { callId: pid });
-        });
+        socket.once('connect', emitAcceptAndJoin);
       }
     }
   }, [socket]);
@@ -456,13 +458,19 @@ export const CallProvider = ({ children }) => {
 
       // Immediately inform caller via REST and Socket so caller's ringback halts right away
       try {
+        const authToken = localStorage.getItem('pulsechat_token');
         fetch(`/api/users/call/${encodeURIComponent(callToAccept.callId)}/answer`, {
-          method: 'POST'
+          method: 'POST',
+          credentials: 'include',
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {}
         }).catch(() => { });
       } catch (e) { }
 
-      if (socket && socket.connected) {
-        socket.emit('call:accept', { callId: callToAccept.callId });
+      if (navigator.serviceWorker?.controller) {
+        navigator.serviceWorker.controller.postMessage({
+          type: 'CLOSE_CALL_NOTIFICATION',
+          callId: callToAccept.callId
+        });
       }
 
       await acquireMedia(callToAccept.callType || 'video');
@@ -477,12 +485,14 @@ export const CallProvider = ({ children }) => {
         }, 1000);
       }
 
-      // Join the call room (queue join if socket is still establishing connection)
+      // Accept & Join the call room (queue if socket is still establishing connection)
       const joinCall = () => {
         if (socket && socket.connected) {
+          socket.emit('call:accept', { callId: callToAccept.callId });
           socket.emit('call:join', { callId: callToAccept.callId });
         } else if (socket) {
           socket.once('connect', () => {
+            socket.emit('call:accept', { callId: callToAccept.callId });
             socket.emit('call:join', { callId: callToAccept.callId });
           });
         } else {
@@ -1015,7 +1025,11 @@ useEffect(() => {
     // In background, fetch full call details from REST endpoint to enrich if needed
     const loadCallFromRest = async () => {
       try {
-        const res = await fetch(`/api/users/call/${encodeURIComponent(pushCallId)}`);
+        const authToken = localStorage.getItem('pulsechat_token');
+        const res = await fetch(`/api/users/call/${encodeURIComponent(pushCallId)}`, {
+          credentials: 'include',
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {}
+        });
         if (res.ok) {
           const data = await res.json();
           if (data.success && data.call) {

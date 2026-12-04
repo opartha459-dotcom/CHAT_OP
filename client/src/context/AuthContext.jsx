@@ -103,6 +103,9 @@ export const AuthProvider = ({ children }) => {
         err.deletedAt = data.deletedAt;
         err.recoveryDeadline = data.recoveryDeadline;
         err.appealUrl = data.appealUrl;
+        err.appealStatus = data.appealStatus || null;
+        err.appealDecisionReason = data.appealDecisionReason || '';
+        err.appealDecidedAt = data.appealDecidedAt || null;
         err.email = data.email;
         err.username = data.username;
         throw err;
@@ -155,6 +158,9 @@ export const AuthProvider = ({ children }) => {
         err.deletedAt = data.deletedAt;
         err.recoveryDeadline = data.recoveryDeadline;
         err.appealUrl = data.appealUrl;
+        err.appealStatus = data.appealStatus || null;
+        err.appealDecisionReason = data.appealDecisionReason || '';
+        err.appealDecidedAt = data.appealDecidedAt || null;
         err.email = data.email;
         err.username = data.username;
         throw err;

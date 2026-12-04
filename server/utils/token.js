@@ -17,21 +17,33 @@ const verifyToken = (token) => {
   }
 };
 
-const setTokenCookie = (res, token) => {
-  const isProduction = process.env.NODE_ENV === 'production';
-  res.cookie('token', token, {
+function getCookieOptions(res) {
+  const req = res?.req;
+  const isHttps = req
+    ? Boolean(req.secure || req.headers?.['x-forwarded-proto'] === 'https')
+    : process.env.NODE_ENV === 'production';
+
+  const origin = req?.headers?.origin || '';
+  const host = req?.headers?.host || '';
+  const isCrossSite = Boolean(origin && host && !origin.includes(host));
+
+  return {
     httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? 'strict' : 'lax',
+    secure: isHttps,
+    sameSite: isHttps && (isCrossSite || process.env.NODE_ENV === 'production') ? 'none' : 'lax',
+    path: '/'
+  };
+}
+
+const setTokenCookie = (res, token) => {
+  res.cookie('token', token, {
+    ...getCookieOptions(res),
     maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
   });
 };
 
 const clearTokenCookie = (res) => {
-  res.clearCookie('token', {
-    httpOnly: true,
-    sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax'
-  });
+  res.clearCookie('token', getCookieOptions(res));
 };
 
 module.exports = {

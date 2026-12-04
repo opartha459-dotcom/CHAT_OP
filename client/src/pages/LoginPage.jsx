@@ -88,7 +88,10 @@ export const LoginPage = () => {
           reason: err.deletionReason || err.adminMessage || 'Your account was deleted by an administrator.',
           deletedAt: err.deletedAt,
           recoveryDeadline: err.recoveryDeadline,
-          appealUrl: err.appealUrl || `/deletion-appeal?email=${encodeURIComponent(err.email || identifier)}`
+          appealUrl: err.appealUrl || `/deletion-appeal?email=${encodeURIComponent(err.email || identifier)}`,
+          appealStatus: err.appealStatus || null,
+          appealDecisionReason: err.appealDecisionReason || '',
+          appealDecidedAt: err.appealDecidedAt || null
         });
         return;
       }
@@ -192,6 +195,21 @@ export const LoginPage = () => {
                 "{adminDeletionNotice.reason}"
               </p>
             </div>
+            {adminDeletionNotice.appealStatus === 'rejected' && (
+              <div className="p-3 bg-rose-950/80 rounded-xl border border-rose-500/50 space-y-1">
+                <span className="text-[10px] uppercase font-bold text-rose-300 tracking-wider block">
+                  Previous Appeal Rejected — Reason:
+                </span>
+                <p className="text-white font-semibold text-xs leading-relaxed">
+                  {adminDeletionNotice.appealDecisionReason || 'Your appeal did not meet restoration requirements.'}
+                </p>
+              </div>
+            )}
+            {adminDeletionNotice.appealStatus === 'pending' && (
+              <div className="p-2.5 bg-amber-950/60 rounded-xl border border-amber-500/40 text-amber-200 text-xs font-medium">
+                Your deletion appeal is currently pending administrator review.
+              </div>
+            )}
             <p className="text-[11px] text-slate-300 leading-relaxed">
               Your account has been deactivated and moved to Trash DB retention. If you believe this was an error, you can submit a deletion appeal.
             </p>

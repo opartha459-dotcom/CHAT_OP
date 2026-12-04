@@ -474,6 +474,10 @@ const login = async (req, res) => {
     // Check if account was deleted by an administrator (Trash DB retention)
     if (user.deletionStatus === 'deleted_by_admin') {
       const reasonText = user.deletionReason || 'Your account was deleted by an administrator.';
+      const latestAppeal = await AccountRecoveryRequest.findOne({ user: user._id })
+        .sort({ createdAt: -1 })
+        .select('status adminDecisionReason decidedAt')
+        .lean();
       return res.status(403).json({
         success: false,
         isDeletedByAdmin: true,
@@ -484,7 +488,10 @@ const login = async (req, res) => {
         recoveryDeadline: user.recoveryDeadline,
         email: user.email,
         username: user.username,
-        appealUrl: `/deletion-appeal?email=${encodeURIComponent(user.email)}`
+        appealUrl: `/deletion-appeal?email=${encodeURIComponent(user.email)}`,
+        appealStatus: latestAppeal?.status || null,
+        appealDecisionReason: latestAppeal?.adminDecisionReason || '',
+        appealDecidedAt: latestAppeal?.decidedAt || null
       });
     }
 
@@ -764,10 +771,10 @@ const submitAccountRecovery = async (req, res) => {
 
     const cleanIdentifier = identifier.trim().toLowerCase();
 
-    // Find the retained account
+    // Find the retained or admin-deleted account
     const user = await User.findOne({
       $or: [{ username: cleanIdentifier }, { email: cleanIdentifier }],
-      deletionStatus: { $in: ['pending_deletion', 'retained'] }
+      deletionStatus: { $in: ['pending_deletion', 'retained', 'deleted_by_admin'] }
     }).select('+password');
 
     if (!user) {
@@ -810,6 +817,11 @@ const submitAccountRecovery = async (req, res) => {
       userNote: reason || 'User requested account restoration during retention period.',
       ipAddress: req.ip
     });
+
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('admin:recoveries_updated');
+    }
 
     // Notify user via email
     emailService.sendRecoveryNotificationEmail(user.email, user.username, recoveryReq._id.toString()).catch(() => {});
@@ -993,6 +1005,56 @@ const deletionAppeal = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Email and reason are required.' });
     }
     const cleanEmail = email.trim().toLowerCase();
+    const cleanReason = reason.trim();
+
+    // Find the deleted / retained user so we can create an actionable AccountRecoveryRequest for Admins
+    const user = await User.findOne({
+      email: cleanEmail,
+      deletionStatus: { $in: ['deleted_by_admin', 'pending_deletion', 'retained', 'confirmed_pending_purge'] }
+    }).select('_id username email deletionStatus');
+
+    if (!user) {
+      const activeUser = await User.findOne({ email: cleanEmail }).select('deletionStatus').lean();
+      if (activeUser && activeUser.deletionStatus === 'active') {
+        return res.status(400).json({
+          success: false,
+          message: 'This account is already active. Please log in normally.'
+        });
+      }
+      return res.status(404).json({
+        success: false,
+        message: 'No deleted or retained account found for that email address.'
+      });
+    }
+
+    const existingPending = await AccountRecoveryRequest.findOne({
+      user: user._id,
+      status: 'pending'
+    });
+
+    if (existingPending) {
+      return res.json({
+        success: true,
+        alreadyPending: true,
+        requestId: existingPending._id,
+        message: 'Your appeal is already pending administrator review.'
+      });
+    }
+
+    const recoveryReq = await AccountRecoveryRequest.create({
+      user: user._id,
+      email: user.email,
+      originalUsername: user.username,
+      requestType: 'restore',
+      userNote: cleanReason,
+      ipAddress: req.ip,
+      status: 'pending'
+    });
+
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('admin:recoveries_updated');
+    }
 
     // Notify admin(s) by email (non-blocking)
     const adminEmails = (process.env.ADMIN_EMAILS || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -1015,18 +1077,64 @@ const deletionAppeal = async (req, res) => {
           from: process.env.EMAIL_FROM || `"PulseChat Admin" <${smtpUser}>`,
           to: notifyTargets.join(', '),
           subject: `PulseChat Deletion Appeal — ${cleanEmail}`,
-          html: `<h2>Account Deletion Appeal</h2><p><strong>From:</strong> ${cleanEmail}</p><p><strong>Reason:</strong></p><blockquote style="border-left:4px solid #6366f1;padding:10px 16px;background:#f5f3ff;margin:12px 0;">${reason.replace(/\n/g, '<br/>')}</blockquote><p style="color:#6b7280;font-size:13px;">Review this appeal in the PulseChat admin panel.</p>`
+          html: `<h2>Account Deletion Appeal</h2><p><strong>From:</strong> ${cleanEmail} (@${user.username})</p><p><strong>Reason:</strong></p><blockquote style="border-left:4px solid #6366f1;padding:10px 16px;background:#f5f3ff;margin:12px 0;">${cleanReason.replace(/\n/g, '<br/>')}</blockquote><p style="color:#6b7280;font-size:13px;">Review and approve/reject this appeal in the PulseChat Admin Panel → Account Recoveries.</p>`
         }).catch((err) => console.warn('[Appeal] Admin notify error:', err.message));
       }
     }
 
-    return res.json({
+    return res.status(201).json({
       success: true,
-      message: 'Your appeal has been submitted. An admin will review it shortly.'
+      requestId: recoveryReq._id,
+      message: 'Your appeal has been submitted. An administrator will review it shortly.'
     });
   } catch (error) {
     console.error('[Deletion Appeal Error]', error);
     return res.status(500).json({ success: false, message: 'Error submitting appeal.' });
+  }
+};
+
+// @desc Check latest deletion appeal status & rejection reason by email (public — no auth)
+// @route GET /api/auth/deletion-appeal/status?email=...
+const getDeletionAppealStatus = async (req, res) => {
+  try {
+    const cleanEmail = String(req.query.email || '').trim().toLowerCase();
+    if (!cleanEmail) {
+      return res.json({ success: true, appeal: null });
+    }
+
+    const user = await User.findOne({ email: cleanEmail })
+      .select('_id deletionStatus deletionReason')
+      .lean();
+
+    if (!user || user.deletionStatus === 'active') {
+      return res.json({
+        success: true,
+        accountStatus: user?.deletionStatus || null,
+        appeal: null
+      });
+    }
+
+    const latest = await AccountRecoveryRequest.findOne({ user: user._id })
+      .sort({ createdAt: -1 })
+      .select('status adminDecisionReason decidedAt createdAt')
+      .lean();
+
+    return res.json({
+      success: true,
+      accountStatus: user.deletionStatus,
+      deletionReason: user.deletionReason || '',
+      appeal: latest
+        ? {
+            status: latest.status,
+            adminDecisionReason: latest.adminDecisionReason || '',
+            decidedAt: latest.decidedAt || null,
+            createdAt: latest.createdAt
+          }
+        : null
+    });
+  } catch (error) {
+    console.error('[Deletion Appeal Status Error]', error);
+    return res.status(500).json({ success: false, message: 'Failed to check appeal status.' });
   }
 };
 
@@ -1398,6 +1506,7 @@ module.exports = {
   getOldDataStatus,
   requestOldData,
   deletionAppeal,
+  getDeletionAppealStatus,
   logout,
   logoutAll,
   getMe,

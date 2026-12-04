@@ -8,8 +8,12 @@ const protect = async (req, res, next) => {
 
     // Prefer explicit Authorization header over cookies to prevent cookie bleed across tabs
     if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-      token = req.headers.authorization.split(' ')[1];
-    } else if (req.cookies?.token) {
+      const headerToken = req.headers.authorization.split(' ')[1];
+      if (headerToken && headerToken !== 'null' && headerToken !== 'undefined') {
+        token = headerToken;
+      }
+    }
+    if (!token && req.cookies?.token) {
       token = req.cookies.token;
     }
 

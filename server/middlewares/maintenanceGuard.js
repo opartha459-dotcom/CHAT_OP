@@ -9,8 +9,12 @@ const isAdminRequest = async (req) => {
   try {
     let token;
     if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-      token = req.headers.authorization.split(' ')[1];
-    } else if (req.cookies?.token) {
+      const headerToken = req.headers.authorization.split(' ')[1];
+      if (headerToken && headerToken !== 'null' && headerToken !== 'undefined') {
+        token = headerToken;
+      }
+    }
+    if (!token && req.cookies?.token) {
       token = req.cookies.token;
     }
     if (!token) return false;

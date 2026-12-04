@@ -292,20 +292,12 @@ self.addEventListener("notificationclick", (event) => {
           await appClient.focus().catch(() => {});
         }
 
-        if (isCall) {
-          appClient.postMessage({
-            type: "INCOMING_CALL_ACTION",
-            callId,
-            action: isAnswer ? "answer" : "incoming",
-            callData,
-          });
-        }
-
-        // Navigate only when needed. The URL carries the call params, so a reload is safe.
+        // Check if we need to navigate to /chat first; if so, avoid racing postMessage before reload
+        let needsNavigation = false;
         try {
           const current = new URL(appClient.url);
           const target = new URL(targetUrl, self.location.origin);
-          const needsNavigation = isCall
+          needsNavigation = isCall
             ? !current.pathname.startsWith("/chat")
             : current.pathname + current.search !==
               target.pathname + target.search;
@@ -316,9 +308,31 @@ self.addEventListener("notificationclick", (event) => {
         } catch (err) {
           // ignore
         }
+
+        if (isCall && !needsNavigation) {
+          appClient.postMessage({
+            type: "INCOMING_CALL_ACTION",
+            callId,
+            action: isAnswer ? "answer" : "incoming",
+            callData,
+          });
+        }
       } else if (clients.openWindow) {
         await clients.openWindow(targetUrl);
       }
     })(),
   );
+});
+
+// Close ringing notification if call is answered/declined inside the app
+self.addEventListener("message", (event) => {
+  const msg = event.data;
+  if (msg?.type === "CLOSE_CALL_NOTIFICATION" && msg.callId) {
+    event.waitUntil(
+      self.registration
+        .getNotifications({ tag: `call-${msg.callId}` })
+        .then((notifs) => notifs.forEach((n) => n.close()))
+        .catch(() => {}),
+    );
+  }
 });
