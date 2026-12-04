@@ -140,6 +140,7 @@ export const Sidebar = () => {
     selectedExploreApp,
     setSelectedExploreApp
   } = useChat();
+  const { socket, onlineUsers, typingMap } = useSocket();
   const [sidebarApps, setSidebarApps] = useState([]);
   const [loadingSidebarApps, setLoadingSidebarApps] = useState(false);
   const [basketItems, setBasketItems] = useState(() => getBasket(user?._id));
@@ -258,7 +259,6 @@ export const Sidebar = () => {
     } catch {}
   }, [sidebarWidth]);
   const { startCall } = useCall();
-  const { socket, onlineUsers, typingMap } = useSocket();
   const { theme, setTheme } = useTheme();
   const { isInstallable, isInstalled, promptInstall } = usePWAInstall();
   const { isFeatureEnabled } = useFeatureFlags();
@@ -742,8 +742,8 @@ export const Sidebar = () => {
         {/* ============================================================ */}
         <div className="pt-3 px-4 pb-2 flex items-center justify-between border-b border-slate-100 dark:border-slate-900 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md z-20 flex-shrink-0">
           {/* Main Title based on active tab */}
-          <div className="flex items-center space-x-2">
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white capitalize">
+          <div className="flex items-center space-x-2 min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white capitalize truncate">
               {mainTab === 'chats'
                 ? 'Chats'
                 : mainTab === 'updates'

@@ -628,8 +628,8 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
       )}
 
       {/* Header */}
-      <div className="flex items-center justify-between px-5 py-4 border-b border-violet-900/30 bg-[#110D22]/80 backdrop-blur-md shrink-0">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-violet-900/30 bg-[#110D22]/80 backdrop-blur-md shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
           {onBack && (
             <button
               type="button"
@@ -639,20 +639,71 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
               <ArrowLeft size={16} />
             </button>
           )}
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center text-white shadow-md shadow-violet-600/20">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center text-white shadow-md shadow-violet-600/20 shrink-0">
             <Heart size={18} className="fill-white" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="font-bold text-white text-base flex items-center gap-1.5">
               Friend Match
               <Sparkles size={13} className="text-violet-400" />
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-400 truncate">
               {SCOPE_LABELS[scope] || 'Discover people near your saved location'}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+
+        {/* Inline View Switcher: Discover | Requests | Sent */}
+        <div className="flex items-center gap-1.5 bg-[#0B0817] p-1 rounded-2xl border border-violet-900/30 order-3 sm:order-2 w-full sm:w-auto justify-center sm:justify-start overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveView('discover')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${
+              activeView === 'discover'
+                ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md shadow-violet-600/20'
+                : 'text-slate-300 hover:text-white hover:bg-violet-900/30'
+            }`}
+          >
+            <Sparkles size={13} />
+            <span>Discover</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('requests')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${
+              activeView === 'requests'
+                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/20'
+                : 'text-slate-300 hover:text-white hover:bg-violet-900/30'
+            }`}
+          >
+            <Inbox size={13} />
+            <span>Requests</span>
+            {incomingTotal > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white leading-none">
+                {incomingTotal > 99 ? '99+' : incomingTotal}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('sent')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${
+              activeView === 'sent'
+                ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-600/20'
+                : 'text-slate-300 hover:text-white hover:bg-violet-900/30'
+            }`}
+          >
+            <Send size={13} />
+            <span>Sent</span>
+            {outgoingTotal > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-700 text-slate-200 leading-none">
+                {outgoingTotal > 99 ? '99+' : outgoingTotal}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 order-2 sm:order-3">
           <button
             type="button"
             onClick={() => fetchRecs()}
@@ -672,56 +723,6 @@ export const FriendMatchTab = ({ onNavigateSettings, onBack }) => {
             <span className="hidden sm:inline">My Locations</span>
           </button>
         </div>
-      </div>
-
-      {/* Sub-navigation Tabs: Discover | Requests | Sent */}
-      <div className="px-5 py-2.5 border-b border-violet-900/20 bg-[#0E0B1C] flex items-center gap-2 shrink-0 overflow-x-auto">
-        <button
-          type="button"
-          onClick={() => setActiveView('discover')}
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${
-            activeView === 'discover'
-              ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md shadow-violet-600/20'
-              : 'bg-[#1A1530] text-slate-300 hover:bg-violet-900/30 border border-violet-900/30'
-          }`}
-        >
-          <Sparkles size={13} />
-          <span>Discover</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveView('requests')}
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${
-            activeView === 'requests'
-              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/20'
-              : 'bg-[#1A1530] text-slate-300 hover:bg-violet-900/30 border border-violet-900/30'
-          }`}
-        >
-          <Inbox size={13} />
-          <span>Requests</span>
-          {incomingTotal > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white leading-none">
-              {incomingTotal > 99 ? '99+' : incomingTotal}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveView('sent')}
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${
-            activeView === 'sent'
-              ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-600/20'
-              : 'bg-[#1A1530] text-slate-300 hover:bg-violet-900/30 border border-violet-900/30'
-          }`}
-        >
-          <Send size={13} />
-          <span>Sent</span>
-          {outgoingTotal > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-700 text-slate-200 leading-none">
-              {outgoingTotal > 99 ? '99+' : outgoingTotal}
-            </span>
-          )}
-        </button>
       </div>
 
       {/* Toast */}
