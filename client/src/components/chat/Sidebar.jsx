@@ -160,6 +160,13 @@ export const Sidebar = () => {
   const [draggedFriendId, setDraggedFriendId] = useState(null);
   const [dragOverFriendId, setDragOverFriendId] = useState(null);
   const [pendingFriendReqCount, setPendingFriendReqCount] = useState(0);
+  const [hideFriendMatchSidebarLoc, setHideFriendMatchSidebarLoc] = useState(() => {
+    try {
+      return localStorage.getItem('pulse_hide_fm_sidebar_loc') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     const syncPrefs = () => setFriendPrefs(getFriendPrefs(user?._id));
@@ -2032,14 +2039,31 @@ export const Sidebar = () => {
                     ? `You have ${pendingFriendReqCount} incoming friend ${pendingFriendReqCount === 1 ? 'request' : 'requests'} waiting in the Requests tab.`
                     : 'Discover nearby people or manage your incoming and sent friend requests on the right.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => openSettingsTo('locations')}
-                  className="w-full py-2 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center space-x-1.5 cursor-pointer transition"
-                >
-                  <MapPin className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Manage My Locations</span>
-                </button>
+                {!hideFriendMatchSidebarLoc && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openSettingsTo('locations')}
+                      className="flex-1 py-2 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center space-x-1.5 cursor-pointer transition"
+                    >
+                      <MapPin className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>Manage My Locations</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHideFriendMatchSidebarLoc(true);
+                        try {
+                          localStorage.setItem('pulse_hide_fm_sidebar_loc', '1');
+                        } catch {}
+                      }}
+                      title="Remove from sidebar"
+                      className="p-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-rose-500/15 hover:text-rose-400 border border-slate-200 dark:border-slate-700 text-slate-400 cursor-pointer transition shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
