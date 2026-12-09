@@ -201,11 +201,13 @@ export const Sidebar = () => {
     };
     loadSidebarBusinesses();
     window.addEventListener('pulse:businesses-updated', loadSidebarBusinesses);
+    socket?.on('business:status_updated', loadSidebarBusinesses);
     return () => {
       active = false;
       window.removeEventListener('pulse:businesses-updated', loadSidebarBusinesses);
+      socket?.off('business:status_updated', loadSidebarBusinesses);
     };
-  }, [mainTab, user?._id, authHeaders, selectedBusinessId, setSelectedBusinessId]);
+  }, [mainTab, user?._id, authHeaders, selectedBusinessId, setSelectedBusinessId, socket]);
 
   useEffect(() => {
     if (mainTab !== 'updates' || !user?._id || !isFeatureEnabled('businessStoriesEnabled')) return;

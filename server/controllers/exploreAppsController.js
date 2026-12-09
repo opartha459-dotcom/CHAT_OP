@@ -580,6 +580,15 @@ const createDeveloperApp = async (req, res) => {
       createdBy: req.user._id
     });
 
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('explore_apps:updated', {
+        appId: app._id.toString(),
+        approvalStatus: app.approvalStatus,
+        createdBy: app.createdBy?.toString()
+      });
+    }
+
     return res.status(201).json({
       success: true,
       app,
@@ -640,6 +649,14 @@ const updateDeveloperApp = async (req, res) => {
     }
 
     await app.save();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('explore_apps:updated', {
+        appId: app._id.toString(),
+        approvalStatus: app.approvalStatus,
+        createdBy: app.createdBy?.toString()
+      });
+    }
     return res.json({ success: true, app });
   } catch (err) {
     console.error('[exploreApps] updateDeveloperApp:', err);
@@ -658,6 +675,10 @@ const deleteDeveloperApp = async (req, res) => {
     }
 
     await app.deleteOne();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('explore_apps:updated', { appId: req.params.id, deleted: true });
+    }
     return res.json({ success: true, message: 'Application deleted.' });
   } catch (err) {
     console.error('[exploreApps] deleteDeveloperApp:', err);
@@ -712,6 +733,13 @@ const reviewDeveloperRequest = async (req, res) => {
     target.developerAccess.reviewedBy = req.user._id;
     await target.save();
 
+    const io = req.app.get('io');
+    if (io) {
+      io.to(target._id.toString()).emit('developer:access_updated', {
+        developerAccess: target.developerAccess
+      });
+    }
+
     return res.json({
       success: true,
       message: `Developer request ${action}d.`,
@@ -747,6 +775,14 @@ const reviewApp = async (req, res) => {
     if (action === 'approve') app.isEnabled = true;
 
     await app.save();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('explore_apps:updated', {
+        appId: app._id.toString(),
+        approvalStatus: app.approvalStatus,
+        createdBy: app.createdBy?.toString()
+      });
+    }
     return res.json({
       success: true,
       app,

@@ -4,6 +4,7 @@ import {
   Building2, FileText, Users, Package, ShieldAlert, Eye, Sliders, UserCheck, X, Palette
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useSocket } from '../../context/SocketContext';
 
 const BUSINESS_FEATURE_TOGGLES = [
   { key: 'businessManagementEnabled', label: 'Business Management Module (Master)', desc: 'Enable or disable the entire Business Management module globally.' },
@@ -27,6 +28,7 @@ const COLOR_PRESETS = ['#f97316', '#ea580c', '#f59e0b', '#10b981', '#22c55e', '#
 
 export const BusinessAdminTab = ({ authHeaders, showMsg }) => {
   const { token } = useAuth();
+  const { socket } = useSocket();
   const [subTab, setSubTab] = useState(() => {
     try {
       return sessionStorage.getItem('pulse_admin_biz_subtab') || 'businesses';
@@ -87,6 +89,17 @@ export const BusinessAdminTab = ({ authHeaders, showMsg }) => {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onAdminBizUpdate = () => loadAll();
+    socket.on('admin:business_access_updated', onAdminBizUpdate);
+    socket.on('business:status_updated', onAdminBizUpdate);
+    return () => {
+      socket.off('admin:business_access_updated', onAdminBizUpdate);
+      socket.off('business:status_updated', onAdminBizUpdate);
+    };
+  }, [socket, loadAll]);
 
   const openInspector = async (bizId) => {
     setInspectorOpen(true);

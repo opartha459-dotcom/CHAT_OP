@@ -836,6 +836,11 @@ const requestBusinessAccess = async (req, res) => {
     user.markModified('businessAccess');
     await user.save();
 
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('admin:business_access_updated', { userId: user._id.toString() });
+    }
+
     return res.status(201).json({
       success: true,
       businessAccess: user.businessAccess,

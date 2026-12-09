@@ -8,6 +8,7 @@ import {
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
+import { useSocket } from '../../context/SocketContext';
 import { AppFormModal } from '../admin/ExploreAppsAdminTab';
 import {
   getBasket,
@@ -888,6 +889,7 @@ const AppDetailWorkspace = ({ app, onClose, onAppUpdated, inBasket, onToggleBask
 export const ExploreAppsTab = ({ onBack }) => {
   const { isFeatureEnabled } = useFeatureFlags();
   const { user, token } = useAuth();
+  const { socket } = useSocket();
   const { selectedExploreApp, setSelectedExploreApp } = useChat();
   const [apps, setApps] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -949,6 +951,13 @@ export const ExploreAppsTab = ({ onBack }) => {
     if (exploreOn) fetchApps();
     else setLoading(false);
   }, [exploreOn, fetchApps]);
+
+  useEffect(() => {
+    if (!socket || !exploreOn) return;
+    const onAppsUpdated = () => fetchApps();
+    socket.on('explore_apps:updated', onAppsUpdated);
+    return () => socket.off('explore_apps:updated', onAppsUpdated);
+  }, [socket, exploreOn, fetchApps]);
 
   const handleAppUpdated = (updated) => {
     setSelectedExploreApp(updated);

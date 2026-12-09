@@ -154,8 +154,25 @@ export const BusinessWorkspace = ({ onBack }) => {
     const handleCustomerUpdated = () => {
       loadData();
     };
+    const handleAccessUpdated = (payload) => {
+      if (payload?.businessAccess) {
+        setAccessInfo((prev) => ({ ...prev, businessAccess: payload.businessAccess }));
+      } else {
+        loadData();
+      }
+    };
+    const handleStatusUpdated = () => {
+      loadData();
+      window.dispatchEvent(new CustomEvent('pulse:businesses-updated'));
+    };
     socket.on('business:customer_updated', handleCustomerUpdated);
-    return () => socket.off('business:customer_updated', handleCustomerUpdated);
+    socket.on('business:access_updated', handleAccessUpdated);
+    socket.on('business:status_updated', handleStatusUpdated);
+    return () => {
+      socket.off('business:customer_updated', handleCustomerUpdated);
+      socket.off('business:access_updated', handleAccessUpdated);
+      socket.off('business:status_updated', handleStatusUpdated);
+    };
   }, [socket, loadData]);
 
   const handleRequestVerification = async (e) => {

@@ -76,6 +76,16 @@ const updateAdminBusinessStatus = async (req, res) => {
     business.statusReason = String(reason || '').trim();
     await business.save();
 
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('business:status_updated', {
+        businessId: business._id.toString(),
+        status: business.status,
+        statusReason: business.statusReason,
+        ownerId: business.owner?.toString()
+      });
+    }
+
     await AuditLog.create({
       admin: req.user._id,
       action: `business_${status}`,
@@ -135,6 +145,13 @@ const reviewBusinessAccessRequest = async (req, res) => {
     target.businessAccess.reviewedBy = req.user._id;
     target.markModified('businessAccess');
     await target.save();
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(target._id.toString()).emit('business:access_updated', {
+        businessAccess: target.businessAccess
+      });
+    }
 
     await AuditLog.create({
       admin: req.user._id,

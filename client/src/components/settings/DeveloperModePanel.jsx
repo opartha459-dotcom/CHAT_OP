@@ -5,10 +5,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
+import { useSocket } from '../../context/SocketContext';
 import { AppFormModal, AppBugReportsModal } from '../admin/ExploreAppsAdminTab';
 
 export const DeveloperModePanel = () => {
   const { user, token, updateUser } = useAuth();
+  const { socket } = useSocket();
   const { isFeatureEnabled } = useFeatureFlags();
   const devModeAllowed = isFeatureEnabled('developerModeEnabled');
 
@@ -74,6 +76,27 @@ export const DeveloperModePanel = () => {
       fetchMyApps();
     }
   }, [devAccess?.status, devAccess?.enabled, fetchMyApps]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onDevAccessUpdated = (payload) => {
+      if (payload?.developerAccess) {
+        setDevAccess(payload.developerAccess);
+        updateUser?.({ developerAccess: payload.developerAccess });
+      } else {
+        fetchStatus();
+      }
+    };
+    const onAppsUpdated = () => {
+      fetchMyApps();
+    };
+    socket.on('developer:access_updated', onDevAccessUpdated);
+    socket.on('explore_apps:updated', onAppsUpdated);
+    return () => {
+      socket.off('developer:access_updated', onDevAccessUpdated);
+      socket.off('explore_apps:updated', onAppsUpdated);
+    };
+  }, [socket, fetchStatus, fetchMyApps, updateUser]);
 
   const handleRequestSubmit = async (e) => {
     e.preventDefault();
