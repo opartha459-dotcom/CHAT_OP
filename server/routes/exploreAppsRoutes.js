@@ -52,6 +52,7 @@ router.post(
   protect,
   devModeGuard,
   requireVerifiedDeveloper,
+  enforceFeatureFlag('fileSharingEnabled', 'File & Media Uploads'),
   enforceFeatureFlag('imageUploadEnabled', 'Image Upload'),
   upload.single('file'),
   uploadFile

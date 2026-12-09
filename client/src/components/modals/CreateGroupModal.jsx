@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
 import { Avatar } from '../common/Avatar';
+import { GroupAvatarPicker } from '../common/GroupAvatarPicker';
 import { ModalShell } from '../common/ModalShell';
 
 export const CreateGroupModal = ({ isOpen, onClose, initialTab = 'create' }) => {
@@ -359,6 +360,9 @@ export const CreateGroupModal = ({ isOpen, onClose, initialTab = 'create' }) => 
               </div>
             </div>
           )}
+
+          {/* Group Avatar Picker */}
+          <GroupAvatarPicker value={avatar} onChange={setAvatar} />
 
           {/* Member Picker */}
           <div className="space-y-2">

@@ -43,6 +43,7 @@ const statusRoutes = require('./routes/statusRoutes');
 const friendMatchRoutes = require('./routes/friendMatchRoutes');
 const friendRequestRoutes = require('./routes/friendRequestRoutes');
 const exploreAppsRoutes = require('./routes/exploreAppsRoutes');
+const businessRoutes = require('./routes/businessRoutes');
 
 // ============================================
 // ENVIRONMENT
@@ -322,6 +323,7 @@ app.use('/api/status', enforceMaintenance('status'), statusRoutes);
 app.use('/api/friend-match', friendMatchRoutes);
 app.use('/api/friends', friendRequestRoutes);
 app.use('/api/explore-apps', exploreAppsRoutes);
+app.use('/api/business', businessRoutes);
 
 // ============================================
 // 404 HANDLER

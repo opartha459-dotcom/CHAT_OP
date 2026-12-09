@@ -14,6 +14,12 @@ export const DEFAULT_STORY_RING_CONFIG = {
     gradientColors: ['#6366f1', '#a855f7', '#ec4899'],
     gradientAngle: 45
   },
+  business: {
+    type: 'gradient',
+    solidColor: '#f97316',
+    gradientColors: ['#f97316', '#f59e0b', '#fb923c'],
+    gradientAngle: 45
+  },
   viewedColor: '#94a3b8'
 };
 
@@ -84,16 +90,20 @@ export const StoryRingProvider = ({ children }) => {
 
   // Generate CSS background string for a given state
   const getRingBackground = useCallback(
-    (isOfficial = false, hasUnviewed = true) => {
+    (isOfficial = false, hasUnviewed = true, isBusiness = false) => {
       if (!hasUnviewed) {
         return storyRingConfig.viewedColor || '#94a3b8';
       }
 
-      const conf = isOfficial ? storyRingConfig.official : storyRingConfig.user;
-      if (!conf) return '#6366f1';
+      const conf = isBusiness
+        ? storyRingConfig.business
+        : isOfficial
+          ? storyRingConfig.official
+          : storyRingConfig.user;
+      if (!conf) return isBusiness ? '#f97316' : '#6366f1';
 
       if (conf.type === 'solid' || !Array.isArray(conf.gradientColors) || conf.gradientColors.length < 2) {
-        return conf.solidColor || (isOfficial ? '#8b5cf6' : '#6366f1');
+        return conf.solidColor || (isBusiness ? '#f97316' : isOfficial ? '#8b5cf6' : '#6366f1');
       }
 
       const angle = typeof conf.gradientAngle === 'number' ? conf.gradientAngle : 45;

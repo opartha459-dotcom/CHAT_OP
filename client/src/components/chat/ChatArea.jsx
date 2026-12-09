@@ -6,7 +6,8 @@ import {
   Search,
   X,
   ChevronDown,
-  Sparkles,
+  ChevronUp,
+  Users,
   Zap,
   Forward,
   CheckSquare
@@ -27,6 +28,8 @@ export const ChatArea = ({ onBackToSidebar }) => {
 
   const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
   const [inChatSearchQuery, setInChatSearchQuery] = useState('');
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
+  const messageRefs = useRef({});
   const [infoDrawerOpen, setInfoDrawerOpen] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
@@ -82,12 +85,34 @@ export const ChatArea = ({ onBackToSidebar }) => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  // Group messages by date
-  const filteredMessages = inChatSearchQuery.trim()
-    ? messages.filter((m) =>
-        m.content?.toLowerCase().includes(inChatSearchQuery.toLowerCase())
-      )
-    : messages;
+  const trimmedSearch = inChatSearchQuery.trim().toLowerCase();
+  const searchMatches = trimmedSearch
+    ? messages.filter((m) => m.content?.toLowerCase().includes(trimmedSearch))
+    : [];
+  const searchMatchIdSet = new Set(searchMatches.map((m) => m._id));
+  const activeMatchId = searchMatches[activeMatchIdx]?._id || null;
+
+  useEffect(() => {
+    if (searchMatches.length > 0) {
+      setActiveMatchIdx(searchMatches.length - 1);
+    } else {
+      setActiveMatchIdx(0);
+    }
+  }, [trimmedSearch, searchMatches.length]);
+
+  useEffect(() => {
+    if (inChatSearchOpen && activeMatchId && messageRefs.current[activeMatchId]) {
+      messageRefs.current[activeMatchId].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [inChatSearchOpen, activeMatchId]);
+
+  const jumpMatch = (dir) => {
+    if (searchMatches.length === 0) return;
+    setActiveMatchIdx((prev) => (prev + dir + searchMatches.length) % searchMatches.length);
+  };
+
+  // Group messages by date (keep full stream visible so search jumps in context)
+  const filteredMessages = messages;
 
   const selectableMessages = filteredMessages.filter(
     (m) => !m.isDeletedForEveryone && m.messageType !== 'system' && m.messageType !== 'call'
@@ -125,7 +150,7 @@ export const ChatArea = ({ onBackToSidebar }) => {
             <span>Instant Socket.IO Real-Time</span>
           </span>
           <span className="flex items-center space-x-1 px-3 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-full">
-            <Sparkles className="w-3.5 h-3.5 text-accent" />
+            <Users className="w-3.5 h-3.5 text-accent" />
             <span>Group Collaboration & Media</span>
           </span>
         </div>
@@ -155,26 +180,59 @@ export const ChatArea = ({ onBackToSidebar }) => {
       {/* In-chat search dropdown */}
       {inChatSearchOpen && (
         <div className="px-4 py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center space-x-2 animate-in slide-in-from-top-2">
-          <Search className="w-4 h-4 text-slate-400" />
+          <Search className="w-4 h-4 text-slate-400 shrink-0" />
           <input
             type="text"
             placeholder="Search within this chat..."
             value={inChatSearchQuery}
             onChange={(e) => setInChatSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setInChatSearchOpen(false);
+                setInChatSearchQuery('');
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                jumpMatch(e.shiftKey ? 1 : -1);
+              }
+            }}
             className="flex-1 py-1 text-xs bg-transparent border-none text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none"
             autoFocus
           />
-          {inChatSearchQuery && (
-            <span className="text-[11px] text-slate-400">
-              {filteredMessages.length} results
+          {trimmedSearch && (
+            <span className="text-[11px] font-medium text-slate-400 shrink-0">
+              {searchMatches.length > 0
+                ? `${activeMatchIdx + 1} / ${searchMatches.length}`
+                : 'No matches'}
             </span>
           )}
+          <div className="flex items-center space-x-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => jumpMatch(-1)}
+              disabled={searchMatches.length === 0}
+              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white disabled:opacity-30 rounded cursor-pointer"
+              title="Previous match"
+            >
+              <ChevronUp className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => jumpMatch(1)}
+              disabled={searchMatches.length === 0}
+              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white disabled:opacity-30 rounded cursor-pointer"
+              title="Next match"
+            >
+              <ChevronDown className="w-4 h-4" />
+            </button>
+          </div>
           <button
+            type="button"
             onClick={() => {
               setInChatSearchOpen(false);
               setInChatSearchQuery('');
             }}
-            className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+            title="Close search"
           >
             <X className="w-4 h-4" />
           </button>
@@ -213,15 +271,29 @@ export const ChatArea = ({ onBackToSidebar }) => {
                     </span>
                   </div>
                 )}
-                <MessageBubble
-                  message={msg}
-                  isGroup={isGroup}
-                  selectionMode={selectionMode}
-                  isSelected={selectedMessageIds.includes(msg._id)}
-                  onToggleSelect={toggleSelectMessage}
-                  onStartSelect={startSelectMessage}
-                  onForwardSingle={(m) => setForwardModalMessages([m])}
-                />
+                <div
+                  ref={(el) => {
+                    if (el) messageRefs.current[msg._id] = el;
+                    else delete messageRefs.current[msg._id];
+                  }}
+                  className={
+                    activeMatchId === msg._id
+                      ? 'ring-2 ring-indigo-500/80 bg-indigo-500/10 rounded-xl transition'
+                      : searchMatchIdSet.has(msg._id)
+                        ? 'bg-indigo-500/5 rounded-xl transition'
+                        : ''
+                  }
+                >
+                  <MessageBubble
+                    message={msg}
+                    isGroup={isGroup}
+                    selectionMode={selectionMode}
+                    isSelected={selectedMessageIds.includes(msg._id)}
+                    onToggleSelect={toggleSelectMessage}
+                    onStartSelect={startSelectMessage}
+                    onForwardSingle={(m) => setForwardModalMessages([m])}
+                  />
+                </div>
               </React.Fragment>
             );
           })

@@ -70,6 +70,13 @@ const {
   assignCustomRoleToUser,
   assignDirectPermissionsToUser
 } = require('../controllers/roleController');
+const {
+  getAdminBusinesses,
+  getAdminBusinessFullDetails,
+  updateAdminBusinessStatus,
+  getBusinessAccessRequests,
+  reviewBusinessAccessRequest
+} = require('../controllers/businessAdminController');
 const { protect } = require('../middlewares/auth');
 const {
   requireAdmin,
@@ -85,6 +92,7 @@ const {
   getAdminApps,
   createApp,
   updateApp,
+  reviewApp,
   deleteApp,
   reorderApps,
   getDeveloperRequests,
@@ -149,11 +157,19 @@ router.get('/apps', requirePermission('system.manage_settings'), getAdminApps);
 router.post('/apps', requirePermission('system.manage_settings'), createApp);
 router.put('/apps/reorder', requirePermission('system.manage_settings'), reorderApps);
 router.put('/apps/:id', requirePermission('system.manage_settings'), updateApp);
+router.put('/apps/:id/review', requirePermission('system.manage_settings'), reviewApp);
 router.delete('/apps/:id', requirePermission('system.manage_settings'), deleteApp);
 router.delete('/apps/:id/bug-reports', requirePermission('system.manage_settings'), clearAppBugReports);
 router.get('/developers', requireAnyPermission(['system.manage_settings', 'users.view']), getDeveloperRequests);
 router.put('/developers/:userId/review', requireAnyPermission(['system.manage_settings', 'users.edit']), reviewDeveloperRequest);
 router.delete('/developers/:userId', requireAnyPermission(['system.manage_settings', 'users.edit']), deleteDeveloperRequest);
+
+// Super Admin Business Management Controls
+router.get('/businesses', requirePermission('system.manage_settings'), getAdminBusinesses);
+router.get('/businesses/:id/full-details', requirePermission('system.manage_settings'), getAdminBusinessFullDetails);
+router.put('/businesses/:id/status', requirePermission('system.manage_settings'), updateAdminBusinessStatus);
+router.get('/business-access/requests', requireAnyPermission(['system.manage_settings', 'users.view']), getBusinessAccessRequests);
+router.put('/business-access/:userId/review', requireAnyPermission(['system.manage_settings', 'users.edit']), reviewBusinessAccessRequest);
 
 // Scheduled Maintenance Management
 router.get('/maintenance', requirePermission('system.manage_maintenance'), getMaintenanceSchedules);

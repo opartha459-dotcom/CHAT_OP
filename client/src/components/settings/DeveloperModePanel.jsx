@@ -296,8 +296,26 @@ export const DeveloperModePanel = () => {
                               {app.category}
                             </span>
                           )}
+                          {app.approvalStatus === 'pending' && (
+                            <span className="text-[10px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                              Pending Admin Approval
+                            </span>
+                          )}
+                          {app.approvalStatus === 'rejected' && (
+                            <span className="text-[10px] bg-rose-500/15 text-rose-300 border border-rose-500/30 px-2 py-0.5 rounded-full">
+                              Rejected
+                            </span>
+                          )}
+                          {(!app.approvalStatus || app.approvalStatus === 'approved') && (
+                            <span className="text-[10px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                              Approved
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500 truncate">{app.applicationUrl}</div>
+                        {app.approvalStatus === 'rejected' && app.approvalNote && (
+                          <div className="text-[10px] text-rose-300 mt-0.5">Reason: {app.approvalNote}</div>
+                        )}
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <button

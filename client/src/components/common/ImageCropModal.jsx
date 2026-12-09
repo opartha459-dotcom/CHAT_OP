@@ -329,16 +329,18 @@ export const ImageCropModal = ({
         body: formData
       });
 
-      if (!res.ok && res.status !== 400 && primaryEndpoint !== '/api/users/upload') {
+      let data = await res.json().catch(() => ({}));
+
+      // Only fall back from default /api/admin/upload to /api/users/upload when caller didn't specify an explicit endpoint and it wasn't blocked by a feature flag
+      if (!uploadEndpoint && !res.ok && res.status !== 400 && !data.featureDisabled) {
         res = await fetch('/api/users/upload', {
           method: 'POST',
           headers,
           credentials: 'include',
           body: formData
         });
+        data = await res.json().catch(() => ({}));
       }
-
-      const data = await res.json();
       const rawUrl = data.url || data.fileUrl || data.file?.url;
 
       if (data.success && rawUrl) {

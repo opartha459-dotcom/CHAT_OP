@@ -136,6 +136,23 @@ const userSchema = new mongoose.Schema(
       rejectionReason: { type: String, default: '' }
     },
 
+    // Business Creator Verification Status
+    businessAccess: {
+      status: {
+        type: String,
+        enum: ['none', 'pending', 'approved', 'rejected', 'revoked'],
+        default: 'none',
+        index: true
+      },
+      requestedAt: { type: Date, default: null },
+      reviewedAt: { type: Date, default: null },
+      reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      reason: { type: String, default: '' },
+      businessName: { type: String, default: '' },
+      businessCategory: { type: String, default: '' },
+      rejectionReason: { type: String, default: '' }
+    },
+
     isOfficial: {
       type: Boolean,
       default: false,

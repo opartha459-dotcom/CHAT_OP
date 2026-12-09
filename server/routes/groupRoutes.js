@@ -11,7 +11,11 @@ const {
   transferOwnership,
   leaveGroup,
   generateInviteLink,
-  joinByInvite
+  joinByInvite,
+  createCustomRole,
+  updateCustomRole,
+  deleteCustomRole,
+  assignMemberRoleAndTag
 } = require('../controllers/groupController');
 const { protect } = require('../middlewares/auth');
 const { checkFeature } = require('../middlewares/checkFeature');
@@ -27,5 +31,11 @@ router.post('/:id/transfer', protect, transferOwnership);
 router.post('/:id/leave', protect, leaveGroup);
 router.post('/:id/invite', protect, generateInviteLink);
 router.post('/join/:code', protect, joinByInvite);
+
+// Custom Roles & Member Tags
+router.post('/:id/roles', protect, createCustomRole);
+router.put('/:id/roles/:roleId', protect, updateCustomRole);
+router.delete('/:id/roles/:roleId', protect, deleteCustomRole);
+router.put('/:id/members/:memberId/role', protect, assignMemberRoleAndTag);
 
 module.exports = router;

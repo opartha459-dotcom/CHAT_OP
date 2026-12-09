@@ -52,6 +52,15 @@ const appListingSchema = new mongoose.Schema(
     isEnabled: { type: Boolean, default: true, index: true },
     isFeatured: { type: Boolean, default: false },
     displayOrder: { type: Number, default: 0, index: true },
+    approvalStatus: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'approved',
+      index: true
+    },
+    approvalNote: { type: String, default: '', trim: true },
+    reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    reviewedAt: { type: Date, default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     likes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     reactions: [appReactionSchema],

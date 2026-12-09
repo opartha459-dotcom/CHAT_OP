@@ -3,9 +3,14 @@ const AppListing = require('../models/AppListing');
 const User = require('../models/User');
 
 // ───────────── GET /api/explore-apps (public) ─────────────
+const APPROVED_APP_FILTER = {
+  isEnabled: true,
+  $or: [{ approvalStatus: 'approved' }, { approvalStatus: { $exists: false } }]
+};
+
 const getPublicApps = async (req, res) => {
   try {
-    const apps = await AppListing.find({ isEnabled: true })
+    const apps = await AppListing.find(APPROVED_APP_FILTER)
       .populate('createdBy', 'username nickname')
       .sort({ isFeatured: -1, displayOrder: 1, createdAt: -1 })
       .lean();
@@ -165,7 +170,7 @@ const reorderApps = async (req, res) => {
 // ───────────── POST /api/explore-apps/:id/like ─────────────
 const toggleAppLike = async (req, res) => {
   try {
-    const app = await AppListing.findOne({ _id: req.params.id, isEnabled: true });
+    const app = await AppListing.findOne({ _id: req.params.id, ...APPROVED_APP_FILTER });
     if (!app) return res.status(404).json({ success: false, message: 'App not found.' });
 
     const uid = req.user._id.toString();
@@ -220,7 +225,7 @@ const addAppComment = async (req, res) => {
     if (!text || !text.trim()) {
       return res.status(400).json({ success: false, message: 'Comment text is required.' });
     }
-    const app = await AppListing.findOne({ _id: req.params.id, isEnabled: true });
+    const app = await AppListing.findOne({ _id: req.params.id, ...APPROVED_APP_FILTER });
     if (!app) return res.status(404).json({ success: false, message: 'App not found.' });
 
     app.comments.push({
@@ -570,10 +575,18 @@ const createDeveloperApp = async (req, res) => {
       isEnabled: isEnabled !== false,
       isFeatured: false,
       displayOrder: 0,
+      approvalStatus: req.user.role === 'admin' ? 'approved' : 'pending',
+      approvalNote: '',
       createdBy: req.user._id
     });
 
-    return res.status(201).json({ success: true, app });
+    return res.status(201).json({
+      success: true,
+      app,
+      message: req.user.role === 'admin'
+        ? 'App published.'
+        : 'App submitted for admin approval. It will be visible to all users once approved.'
+    });
   } catch (err) {
     console.error('[exploreApps] createDeveloperApp:', err);
     return res.status(500).json({ success: false, message: 'Server error.' });
@@ -621,6 +634,10 @@ const updateDeveloperApp = async (req, res) => {
     if (videoUrl !== undefined) app.videoUrl = videoUrl;
     if (category !== undefined) app.category = category.trim();
     if (isEnabled !== undefined) app.isEnabled = !!isEnabled;
+    if (app.approvalStatus === 'rejected' && req.user.role !== 'admin') {
+      app.approvalStatus = 'pending';
+      app.approvalNote = '';
+    }
 
     await app.save();
     return res.json({ success: true, app });
@@ -713,11 +730,40 @@ const reviewDeveloperRequest = async (req, res) => {
   }
 };
 
+// PUT /api/admin/apps/:id/review
+const reviewApp = async (req, res) => {
+  try {
+    const { action, note = '' } = req.body;
+    if (!['approve', 'reject'].includes(action)) {
+      return res.status(400).json({ success: false, message: 'Invalid review action.' });
+    }
+    const app = await AppListing.findById(req.params.id);
+    if (!app) return res.status(404).json({ success: false, message: 'App not found.' });
+
+    app.approvalStatus = action === 'approve' ? 'approved' : 'rejected';
+    app.approvalNote = String(note || '').trim();
+    app.reviewedBy = req.user._id;
+    app.reviewedAt = new Date();
+    if (action === 'approve') app.isEnabled = true;
+
+    await app.save();
+    return res.json({
+      success: true,
+      app,
+      message: `App ${action === 'approve' ? 'approved and published' : 'rejected'}.`
+    });
+  } catch (err) {
+    console.error('[exploreApps] reviewApp:', err);
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
 module.exports = {
   getPublicApps,
   getAdminApps,
   createApp,
   updateApp,
+  reviewApp,
   deleteApp,
   reorderApps,
   toggleAppLike,

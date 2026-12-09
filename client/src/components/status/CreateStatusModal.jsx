@@ -51,7 +51,13 @@ const FONTS = [
   { id: 'mono', label: 'Code Mono', class: 'font-mono' }
 ];
 
-export const CreateStatusModal = ({ isOpen, onClose, onStatusCreated }) => {
+export const CreateStatusModal = ({
+  isOpen,
+  onClose,
+  onStatusCreated,
+  businessId = null,
+  businessName = ''
+}) => {
   const { user: currentUser, token } = useAuth();
   const { conversations } = useChat();
 
@@ -88,6 +94,7 @@ export const CreateStatusModal = ({ isOpen, onClose, onStatusCreated }) => {
   const [pollOptions, setPollOptions] = useState(['', '']);
 
   const [audience, setAudience] = useState(currentUser?.privacySettings?.statusAudience || 'everyone');
+  const [bizVisibility, setBizVisibility] = useState('only_customers');
   const [allowedUsers, setAllowedUsers] = useState([]);
   const [excludedUsers, setExcludedUsers] = useState([]);
   const [privacySheetOpen, setPrivacySheetOpen] = useState(false);
@@ -390,14 +397,32 @@ export const CreateStatusModal = ({ isOpen, onClose, onStatusCreated }) => {
           : {})
       };
 
-      const res = await fetch('/api/status', {
+      const endpoint = businessId ? `/api/business/${businessId}/stories` : '/api/status';
+      const requestBody = businessId
+        ? {
+            mediaType: 'text',
+            text: getPlainTextFromHtml(cleanText) || cleanText,
+            richText: cleanText,
+            backgroundColor: bgStyle,
+            style: payload.style,
+            visibility: bizVisibility,
+            hours:
+              lifeMode === 'forever'
+                ? 168
+                : lifeMode === 'custom' && customExpiresAt
+                  ? Math.max(1, Math.min(168, Math.round((new Date(customExpiresAt).getTime() - Date.now()) / 3600000)))
+                  : 24
+          }
+        : payload;
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
         credentials: 'include',
-        body: JSON.stringify(payload)
+        body: JSON.stringify(requestBody)
       });
 
       const data = await res.json().catch(() => ({}));
@@ -407,23 +432,25 @@ export const CreateStatusModal = ({ isOpen, onClose, onStatusCreated }) => {
         return;
       }
 
-      // Persist chosen privacy settings to user profile defaults (like WhatsApp)
-      fetch('/api/auth/privacy', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        credentials: 'include',
-        body: JSON.stringify({
-          statusAudience: targetAudience,
-          statusAllowedUsers: targetAllowedUsers,
-          statusExcludedUsers: targetExcludedUsers
-        })
-      }).catch(() => {});
+      if (!businessId) {
+        // Persist chosen privacy settings to user profile defaults (like WhatsApp)
+        fetch('/api/auth/privacy', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+          },
+          credentials: 'include',
+          body: JSON.stringify({
+            statusAudience: targetAudience,
+            statusAllowedUsers: targetAllowedUsers,
+            statusExcludedUsers: targetExcludedUsers
+          })
+        }).catch(() => {});
+      }
 
       if (onStatusCreated) {
-        await onStatusCreated(data.status);
+        await onStatusCreated(data.status || data.story);
       }
 
       setText('');
@@ -1017,20 +1044,36 @@ export const CreateStatusModal = ({ isOpen, onClose, onStatusCreated }) => {
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/15 relative z-20 select-none">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setPrivacySheetOpen(true)}
-              className="flex items-center space-x-1.5 px-3 py-1.5 bg-black/35 hover:bg-black/50 rounded-xl text-white text-xs font-medium border border-white/20 transition cursor-pointer active:scale-95 shadow-sm"
-            >
-              {audience === 'everyone' ? (
-                <Globe className="w-3.5 h-3.5 text-indigo-300" />
-              ) : audience === 'custom' ? (
-                <Lock className="w-3.5 h-3.5 text-amber-300" />
-              ) : (
-                <Users className="w-3.5 h-3.5 text-emerald-300" />
-              )}
-              <span className="truncate max-w-[140px]">{privacyLabel}</span>
-            </button>
+            {businessId ? (
+              <div className="flex items-center space-x-1.5 px-2.5 py-1 bg-black/40 rounded-xl text-white text-xs font-medium border border-white/20">
+                <Users className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <select
+                  value={bizVisibility}
+                  onChange={(e) => setBizVisibility(e.target.value)}
+                  className="bg-transparent text-white text-xs font-medium focus:outline-none cursor-pointer"
+                >
+                  <option value="only_customers" className="bg-slate-900 text-white">Only Customers</option>
+                  <option value="customers_and_staff" className="bg-slate-900 text-white">Customers &amp; Staff</option>
+                  <option value="staff" className="bg-slate-900 text-white">Staff Only</option>
+                  <option value="public" className="bg-slate-900 text-white">Public (All)</option>
+                </select>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setPrivacySheetOpen(true)}
+                className="flex items-center space-x-1.5 px-3 py-1.5 bg-black/35 hover:bg-black/50 rounded-xl text-white text-xs font-medium border border-white/20 transition cursor-pointer active:scale-95 shadow-sm"
+              >
+                {audience === 'everyone' ? (
+                  <Globe className="w-3.5 h-3.5 text-indigo-300" />
+                ) : audience === 'custom' ? (
+                  <Lock className="w-3.5 h-3.5 text-amber-300" />
+                ) : (
+                  <Users className="w-3.5 h-3.5 text-emerald-300" />
+                )}
+                <span className="truncate max-w-[140px]">{privacyLabel}</span>
+              </button>
+            )}
 
             <button
               type="button"

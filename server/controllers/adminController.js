@@ -1258,7 +1258,11 @@ const updateSystemSettings = async (req, res) => {
     }
 
     if (featureFlags) {
-      config.featureFlags = { ...config.featureFlags, ...featureFlags };
+      const currentFlags = config.featureFlags?.toObject
+        ? config.featureFlags.toObject()
+        : config.featureFlags || {};
+      config.featureFlags = { ...currentFlags, ...featureFlags };
+      config.markModified('featureFlags');
     }
     if (req.body.defaultTheme) {
       config.defaultTheme = {
@@ -1306,6 +1310,12 @@ const updateSystemSettings = async (req, res) => {
           type: 'gradient',
           solidColor: '#6366f1',
           gradientColors: ['#6366f1', '#a855f7', '#ec4899'],
+          gradientAngle: 45
+        }),
+        business: sanitizeRingSection(incoming.business, currentRing.business || {
+          type: 'gradient',
+          solidColor: '#f97316',
+          gradientColors: ['#f97316', '#f59e0b', '#fb923c'],
           gradientAngle: 45
         }),
         viewedColor: isValidColor(incoming.viewedColor) ? incoming.viewedColor.trim() : (currentRing.viewedColor || '#94a3b8')
@@ -1375,15 +1385,27 @@ const getPublicFeatureFlags = async (req, res) => {
       locationMatchingEnabled: true,
       exploreAppsEnabled: true,
       developerModeEnabled: true,
+      businessManagementEnabled: true,
+      businessCreationEnabled: true,
+      businessApprovalRequired: false,
+      businessVerificationRequired: true,
+      maxBusinessesPerUser: 5,
+      businessAccentColor: '#f97316',
+      staffAccentColor: '#3b82f6',
+      customerAccentColor: '#10b981',
       defaultMatchingRadius: 50,
       maximumMatchingRadius: 500
     };
+
+    const persistedFlags = config?.featureFlags?.toObject
+      ? config.featureFlags.toObject()
+      : config?.featureFlags || {};
 
     return res.json({
       success: true,
       featureFlags: {
         ...DEFAULT_FLAGS,
-        ...(config?.featureFlags || {})
+        ...persistedFlags
       },
       storyRingConfig: config?.storyRingConfig || {
         official: {
@@ -1396,6 +1418,12 @@ const getPublicFeatureFlags = async (req, res) => {
           type: 'gradient',
           solidColor: '#6366f1',
           gradientColors: ['#6366f1', '#a855f7', '#ec4899'],
+          gradientAngle: 45
+        },
+        business: {
+          type: 'gradient',
+          solidColor: '#f97316',
+          gradientColors: ['#f97316', '#f59e0b', '#fb923c'],
           gradientAngle: 45
         },
         viewedColor: '#94a3b8'

@@ -26,6 +26,25 @@ const systemConfigSchema = new mongoose.Schema(
       locationMatchingEnabled: { type: Boolean, default: true },
       exploreAppsEnabled: { type: Boolean, default: true },
       developerModeEnabled: { type: Boolean, default: true },
+      businessManagementEnabled: { type: Boolean, default: true },
+      businessCreationEnabled: { type: Boolean, default: true },
+      businessApprovalRequired: { type: Boolean, default: false },
+      businessVerificationRequired: { type: Boolean, default: true },
+      maxBusinessesPerUser: { type: Number, default: 5 },
+      businessCustomersEnabled: { type: Boolean, default: true },
+      businessProductsEnabled: { type: Boolean, default: true },
+      businessInventoryEnabled: { type: Boolean, default: true },
+      businessBillingEnabled: { type: Boolean, default: true },
+      businessGstEnabled: { type: Boolean, default: true },
+      businessPdfEnabled: { type: Boolean, default: true },
+      businessExcelExportEnabled: { type: Boolean, default: true },
+      businessAnnouncementsEnabled: { type: Boolean, default: true },
+      businessStoriesEnabled: { type: Boolean, default: true },
+      businessStaffEnabled: { type: Boolean, default: true },
+      businessAnalyticsEnabled: { type: Boolean, default: true },
+      businessAccentColor: { type: String, default: '#f97316' },
+      staffAccentColor: { type: String, default: '#3b82f6' },
+      customerAccentColor: { type: String, default: '#10b981' },
       defaultMatchingRadius: { type: Number, default: 50 },
       maximumMatchingRadius: { type: Number, default: 500 }
     },
@@ -64,6 +83,15 @@ const systemConfigSchema = new mongoose.Schema(
         gradientColors: {
           type: [String],
           default: ['#6366f1', '#a855f7', '#ec4899']
+        },
+        gradientAngle: { type: Number, default: 45 }
+      },
+      business: {
+        type: { type: String, enum: ['solid', 'gradient'], default: 'gradient' },
+        solidColor: { type: String, default: '#f97316' },
+        gradientColors: {
+          type: [String],
+          default: ['#f97316', '#f59e0b', '#fb923c']
         },
         gradientAngle: { type: Number, default: 45 }
       },

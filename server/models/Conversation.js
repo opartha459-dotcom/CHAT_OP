@@ -55,6 +55,46 @@ const conversationSchema = new mongoose.Schema(
       onlyAdminsCanAddMembers: {
         type: Boolean,
         default: false
+      },
+      customRoles: [
+        {
+          name: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 30
+          },
+          tag: {
+            type: String,
+            trim: true,
+            maxlength: 24,
+            default: ''
+          },
+          color: {
+            type: String,
+            trim: true,
+            default: '#6366f1'
+          },
+          permissions: {
+            editGroup: { type: Boolean, default: false },
+            addMembers: { type: Boolean, default: false },
+            removeMembers: { type: Boolean, default: false },
+            manageInvite: { type: Boolean, default: false },
+            manageRoles: { type: Boolean, default: false },
+            deleteMessages: { type: Boolean, default: false },
+            pinMessages: { type: Boolean, default: false }
+          }
+        }
+      ],
+      memberRoles: {
+        type: Map,
+        of: String,
+        default: {}
+      },
+      memberTags: {
+        type: Map,
+        of: String,
+        default: {}
       }
     },
     lastMessage: {

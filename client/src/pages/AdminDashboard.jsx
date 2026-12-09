@@ -63,7 +63,8 @@ import {
   Bold,
   Italic,
   ToggleLeft,
-  Grid3x3
+  Grid3x3,
+  Briefcase
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useChat } from '../context/ChatContext';
@@ -92,6 +93,7 @@ import { StoryRingsCustomizationTab } from '../components/admin/StoryRingsCustom
 import { AppCustomizationTab } from '../components/admin/AppCustomizationTab';
 import { RoleManagementTab } from '../components/admin/RoleManagementTab';
 import { ExploreAppsAdminTab } from '../components/admin/ExploreAppsAdminTab';
+import { BusinessAdminTab } from '../components/admin/BusinessAdminTab';
 import { FeatureManagementTab } from '../components/admin/FeatureManagementTab';
 import { AdminThemeCustomizer, getSavedAdminTheme } from '../components/admin/AdminThemeCustomizer';
 import { RoleAssignmentModal } from '../components/admin/RoleAssignmentModal';
@@ -2615,6 +2617,7 @@ export const AdminDashboard = () => {
         { id: 'stories', label: 'Official Stories', icon: CircleDashed, permissions: ['statuses.view'] },
         { id: 'announcements', label: 'Announcements', icon: Bell, permissions: ['announcements.view'] },
         { id: 'explore-apps', label: 'Explore Apps', icon: Grid3x3, permissions: ['system.manage_settings'] },
+        { id: 'businesses', label: 'Businesses', icon: Briefcase, permissions: ['system.manage_settings'] },
       ]
     },
     {
@@ -6545,6 +6548,26 @@ export const AdminDashboard = () => {
                       desc: 'Allows users with deleted or archived accounts in retention to request their historical data (chats, media, contacts) directly from their profile settings even after skipping initial onboarding import. When disabled, this option is completely hidden from user profiles.'
                     }
                   ]
+                },
+                {
+                  category: 'Business Management Controls',
+                  items: [
+                    { key: 'businessManagementEnabled', label: 'Business Management Module', desc: 'Master switch for the entire Business Management workspace across PulseChat' },
+                    { key: 'businessCreationEnabled', label: 'Business Room Creation', desc: 'Allow users to create new Business Rooms' },
+                    { key: 'businessVerificationRequired', label: 'Require User Verification to Create Business', desc: 'Users must be approved by an Admin before they can create Business Rooms' },
+                    { key: 'businessApprovalRequired', label: 'Require Admin Approval Per New Business', desc: 'Each newly created Business Room starts as pending until approved by Admin' },
+                    { key: 'businessCustomersEnabled', label: 'Business Customer CRM', desc: 'Enable customer management and CRM records inside Business Rooms' },
+                    { key: 'businessProductsEnabled', label: 'Business Products Catalog', desc: 'Enable product catalog creation and management' },
+                    { key: 'businessInventoryEnabled', label: 'Business Inventory & Stock', desc: 'Enable stock adjustments, low-stock alerts, and inventory logs' },
+                    { key: 'businessBillingEnabled', label: 'Business Billing & Invoices', desc: 'Enable POS billing, invoice generation, and payment tracking' },
+                    { key: 'businessGstEnabled', label: 'Indian GST Tax Calculation', desc: 'Enable CGST/SGST/IGST calculations and GSTIN billing fields' },
+                    { key: 'businessPdfEnabled', label: 'Invoice Print & PDF', desc: 'Enable invoice PDF/print output and sharing' },
+                    { key: 'businessExcelExportEnabled', label: 'Business Excel & CSV Export', desc: 'Enable Excel/CSV export of customers, products, invoices, and GST reports' },
+                    { key: 'businessAnnouncementsEnabled', label: 'Business Announcements', desc: 'Enable business announcements feed for customers' },
+                    { key: 'businessStoriesEnabled', label: 'Business Stories', desc: 'Enable expiring business stories separate from personal stories' },
+                    { key: 'businessStaffEnabled', label: 'Business Staff & Permissions', desc: 'Enable inviting staff and assigning role-based permissions' },
+                    { key: 'businessAnalyticsEnabled', label: 'Business Analytics & Reports', desc: 'Enable business dashboard metrics and sales analytics' }
+                  ]
                 }
               ].map((grp) => (
                 <div key={grp.category} className="space-y-3">
@@ -6836,6 +6859,14 @@ export const AdminDashboard = () => {
           {activeTab === 'explore-apps' && (
             <ExploreAppsAdminTab
               token={token || localStorage.getItem('pulsechat_token')}
+              showMsg={(msg) => showMsg(msg)}
+            />
+          )}
+
+          {/* TAB: BUSINESS MANAGEMENT */}
+          {activeTab === 'businesses' && (
+            <BusinessAdminTab
+              authHeaders={authHeaders}
               showMsg={(msg) => showMsg(msg)}
             />
           )}

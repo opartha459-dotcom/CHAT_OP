@@ -5,6 +5,7 @@ import {
   FileImage, Film, Code2, ShieldCheck, XCircle, Clock, Bug, MessageCircle, Search, Crop
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { ImageCropModal } from '../common/ImageCropModal';
 
 const CATEGORY_PRESETS = [
@@ -37,8 +38,10 @@ const MediaUploadField = ({
   token,
   hint,
   uploadEndpoint = '/api/admin/upload',
-  initialAspectRatio = '16:9'
+  initialAspectRatio = '16:9',
+  allowAdminControls = true
 }) => {
+  const { isFeatureEnabled } = useFeatureFlags();
   const inputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState('');
@@ -47,6 +50,9 @@ const MediaUploadField = ({
   const blobUrlRef = useRef(null);
 
   const isImageField = Boolean(accept?.includes('image'));
+  const uploadDisabledByAdmin =
+    !allowAdminControls &&
+    (!isFeatureEnabled('fileSharingEnabled') || (isImageField && !isFeatureEnabled('imageUploadEnabled')));
 
   const closeCropModal = () => {
     setIsCropOpen(false);
@@ -106,7 +112,7 @@ const MediaUploadField = ({
           placeholder="https://... or upload →"
           className="flex-1 bg-[#120e24] border border-violet-900/40 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
         />
-        {isImageField && value && (
+        {isImageField && value && !uploadDisabledByAdmin && (
           <button
             type="button"
             onClick={() => {
@@ -123,9 +129,9 @@ const MediaUploadField = ({
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          disabled={uploading}
-          className="flex items-center gap-1 px-2.5 py-2 bg-violet-700 hover:bg-violet-600 text-white text-xs rounded-lg disabled:opacity-50 shrink-0 cursor-pointer"
-          title="Upload file"
+          disabled={uploading || uploadDisabledByAdmin}
+          className="flex items-center gap-1 px-2.5 py-2 bg-violet-700 hover:bg-violet-600 text-white text-xs rounded-lg disabled:opacity-40 disabled:cursor-not-allowed shrink-0 cursor-pointer"
+          title={uploadDisabledByAdmin ? 'Uploads disabled by administrator' : 'Upload file'}
         >
           {uploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
           {uploading ? 'Uploading...' : 'Upload'}
@@ -135,10 +141,15 @@ const MediaUploadField = ({
           type="file"
           accept={accept}
           onChange={handleFile}
+          disabled={uploadDisabledByAdmin}
           className="hidden"
         />
       </div>
-      {hint && <p className="text-xs text-slate-600 mt-0.5">{hint}</p>}
+      {uploadDisabledByAdmin ? (
+        <p className="text-[11px] text-amber-400 mt-0.5">File/image uploads are disabled by the administrator. You can still paste an external URL.</p>
+      ) : (
+        hint && <p className="text-xs text-slate-600 mt-0.5">{hint}</p>
+      )}
       {err && <p className="text-xs text-red-400 mt-0.5">{err}</p>}
       {/* Preview */}
       {value && isImageField && (
@@ -371,6 +382,7 @@ export const AppFormModal = ({
             token={token}
             uploadEndpoint={uploadEndpoint}
             initialAspectRatio="1:1"
+            allowAdminControls={allowAdminControls}
             hint="Recommended: 256×256 PNG or square image"
           />
 
@@ -383,6 +395,7 @@ export const AppFormModal = ({
             token={token}
             uploadEndpoint={uploadEndpoint}
             initialAspectRatio="16:9"
+            allowAdminControls={allowAdminControls}
             hint="Recommended: 1200×400 or 16:9 landscape image"
           />
 
@@ -394,6 +407,7 @@ export const AppFormModal = ({
             icon={Film}
             token={token}
             uploadEndpoint={uploadEndpoint}
+            allowAdminControls={allowAdminControls}
             hint="Short demo or preview clip (MP4 recommended)"
           />
         </div>
@@ -795,6 +809,29 @@ export const ExploreAppsAdminTab = ({ token, showMsg }) => {
     }
   };
 
+  const handleReviewApp = async (app, action) => {
+    let note = '';
+    if (action === 'reject') {
+      note = window.prompt('Reason for rejecting this app:') || '';
+    }
+    try {
+      const res = await fetch(`/api/admin/apps/${app._id}/review`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action, note })
+      });
+      const data = await res.json();
+      if (data.success && data.app) {
+        setApps((prev) => prev.map((x) => (x._id === app._id ? { ...x, ...data.app } : x)));
+        showMsg(data.message || `App ${action}d.`);
+      } else {
+        showMsg(data.message || 'Review failed.', 'error');
+      }
+    } catch {
+      showMsg('Network error.', 'error');
+    }
+  };
+
   const handleToggle = async (app, field) => {
     try {
       const res = await fetch(`/api/admin/apps/${app._id}`, {
@@ -825,6 +862,8 @@ export const ExploreAppsAdminTab = ({ token, showMsg }) => {
   const enabledAppsCount = apps.filter((a) => a.isEnabled).length;
   const featuredAppsCount = apps.filter((a) => a.isFeatured).length;
 
+  const pendingAppsCount = apps.filter((a) => a.approvalStatus === 'pending').length;
+
   const filteredApps = apps.filter((a) => {
     const q = appSearch.trim().toLowerCase();
     const matchQ =
@@ -833,6 +872,8 @@ export const ExploreAppsAdminTab = ({ token, showMsg }) => {
       a.category?.toLowerCase().includes(q) ||
       a.createdBy?.username?.toLowerCase().includes(q);
     if (!matchQ) return false;
+    if (appFilter === 'pending') return a.approvalStatus === 'pending';
+    if (appFilter === 'rejected') return a.approvalStatus === 'rejected';
     if (appFilter === 'enabled') return a.isEnabled;
     if (appFilter === 'disabled') return !a.isEnabled;
     if (appFilter === 'featured') return a.isFeatured;
@@ -1094,6 +1135,8 @@ export const ExploreAppsAdminTab = ({ token, showMsg }) => {
             <div className="flex items-center gap-1.5 flex-wrap">
               {[
                 { id: 'all', label: 'All' },
+                { id: 'pending', label: `Pending (${pendingAppsCount})` },
+                { id: 'rejected', label: 'Rejected' },
                 { id: 'enabled', label: 'Enabled' },
                 { id: 'disabled', label: 'Disabled' },
                 { id: 'featured', label: 'Featured' }
@@ -1154,6 +1197,16 @@ export const ExploreAppsAdminTab = ({ token, showMsg }) => {
                       {!app.isEnabled && (
                         <span className="text-xs bg-slate-800 text-slate-500 px-1.5 py-0.5 rounded-full">Disabled</span>
                       )}
+                      {app.approvalStatus === 'pending' && (
+                        <span className="text-[11px] bg-amber-900/40 text-amber-300 px-2 py-0.5 rounded-full border border-amber-700/40 flex items-center gap-1">
+                          <Clock size={10} /> Pending Approval
+                        </span>
+                      )}
+                      {app.approvalStatus === 'rejected' && (
+                        <span className="text-[11px] bg-rose-900/40 text-rose-300 px-2 py-0.5 rounded-full border border-rose-700/40 flex items-center gap-1">
+                          <XCircle size={10} /> Rejected
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs text-slate-500 truncate">
                       {app.applicationUrl}
@@ -1161,6 +1214,26 @@ export const ExploreAppsAdminTab = ({ token, showMsg }) => {
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                    {app.approvalStatus !== 'approved' && (
+                      <button
+                        type="button"
+                        onClick={() => handleReviewApp(app, 'approve')}
+                        className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                        title="Approve & publish app to all users"
+                      >
+                        <ShieldCheck size={12} /> Approve
+                      </button>
+                    )}
+                    {app.approvalStatus === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => handleReviewApp(app, 'reject')}
+                        className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-rose-600/20 border border-rose-500/40 text-rose-300 hover:bg-rose-600/30 font-semibold cursor-pointer"
+                        title="Reject app"
+                      >
+                        <XCircle size={12} /> Reject
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleToggle(app, 'isFeatured')}

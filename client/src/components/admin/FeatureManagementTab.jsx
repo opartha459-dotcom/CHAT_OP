@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   ToggleLeft, ToggleRight, Loader2, Save, Heart, MapPin, Grid3x3,
   Image as ImageIcon, Sliders, MessageSquare, Phone, CircleDashed,
-  Bell, Lock, Mic, BarChart2, Users, Code2, ShieldCheck, FileText
+  Bell, Lock, Mic, BarChart2, Users, Code2, ShieldCheck, FileText, Briefcase
 } from 'lucide-react';
 
 const FEATURE_GROUPS = [
@@ -35,6 +35,41 @@ const FEATURE_GROUPS = [
         label: 'Developer Mode',
         desc: 'Allow users to request developer verification & submit apps',
         icon: Code2,
+        color: 'violet'
+      },
+      {
+        key: 'businessManagementEnabled',
+        label: 'Business Management (Global)',
+        desc: 'Master toggle for the PulseChat Business Management module',
+        icon: Briefcase,
+        color: 'indigo'
+      },
+      {
+        key: 'businessCreationEnabled',
+        label: 'Business Room Creation',
+        desc: 'Allow users to create new Business Rooms',
+        icon: Briefcase,
+        color: 'indigo'
+      },
+      {
+        key: 'businessBillingEnabled',
+        label: 'Business Billing & Invoices',
+        desc: 'Enable invoice creation, GST billing, and PDF generation',
+        icon: FileText,
+        color: 'emerald'
+      },
+      {
+        key: 'businessExcelExportEnabled',
+        label: 'Business Excel & CSV Exports',
+        desc: 'Allow exporting business reports to Excel and CSV',
+        icon: BarChart2,
+        color: 'cyan'
+      },
+      {
+        key: 'businessStoriesEnabled',
+        label: 'Business Stories',
+        desc: 'Enable separate Business Stories for promotions & updates',
+        icon: CircleDashed,
         color: 'violet'
       },
       {

@@ -1,0 +1,70 @@
+const mongoose = require('mongoose');
+
+const businessStorySchema = new mongoose.Schema(
+  {
+    business: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Business',
+      required: true,
+      index: true
+    },
+    mediaType: {
+      type: String,
+      enum: ['text', 'image', 'video'],
+      default: 'text'
+    },
+    mediaUrl: {
+      type: String,
+      default: ''
+    },
+    text: {
+      type: String,
+      trim: true,
+      maxlength: 600,
+      default: ''
+    },
+    richText: {
+      type: String,
+      default: ''
+    },
+    style: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    },
+    backgroundColor: {
+      type: String,
+      default: '#1e1b4b'
+    },
+    offerBadge: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    visibility: {
+      type: String,
+      enum: ['only_customers', 'customers', 'customers_and_staff', 'staff', 'public'],
+      default: 'only_customers'
+    },
+    expiresAt: {
+      type: Date,
+      required: true,
+      index: true
+    },
+    views: [
+      {
+        user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        viewedAt: { type: Date, default: Date.now }
+      }
+    ],
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true
+    }
+  },
+  { timestamps: true }
+);
+
+businessStorySchema.index({ business: 1, expiresAt: 1, createdAt: -1 });
+
+module.exports = mongoose.model('BusinessStory', businessStorySchema);

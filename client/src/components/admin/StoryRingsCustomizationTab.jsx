@@ -682,6 +682,154 @@ export const StoryRingsCustomizationTab = ({ authHeaders, showMsg }) => {
         </div>
       </div>
 
+      {/* ══ BUSINESS STORY RING SETTINGS ══ */}
+      <div className="p-5 sm:p-6 rounded-3xl bg-[#1C1530] border border-orange-500/30 shadow-xl space-y-5">
+        <div className="flex items-center justify-between border-b border-violet-900/30 pb-3">
+          <div className="flex items-center space-x-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-orange-400 animate-pulse" />
+            <h4 className="font-bold text-white text-sm">Business Story Ring Settings</h4>
+          </div>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/30 font-bold uppercase">
+            Business Rooms
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2">
+              {['solid', 'gradient'].map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() =>
+                    setRingConfigForm((prev) => ({
+                      ...prev,
+                      business: { ...prev.business, type: t }
+                    }))
+                  }
+                  className={`py-2 px-3 rounded-xl text-xs font-bold capitalize border cursor-pointer transition ${
+                    ringConfigForm.business?.type === t
+                      ? 'bg-orange-600/30 border-orange-500 text-white'
+                      : 'bg-black/30 border-violet-900/40 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {t} Ring
+                </button>
+              ))}
+            </div>
+
+            {ringConfigForm.business?.type === 'solid' ? (
+              <div className="flex items-center space-x-2">
+                <input
+                  type="color"
+                  value={ringConfigForm.business?.solidColor || '#f97316'}
+                  onChange={(e) =>
+                    setRingConfigForm((prev) => ({
+                      ...prev,
+                      business: { ...prev.business, solidColor: e.target.value }
+                    }))
+                  }
+                  className="w-10 h-10 rounded-xl cursor-pointer border border-violet-800 bg-transparent shrink-0"
+                />
+                <input
+                  type="text"
+                  value={ringConfigForm.business?.solidColor || '#f97316'}
+                  onChange={(e) =>
+                    setRingConfigForm((prev) => ({
+                      ...prev,
+                      business: { ...prev.business, solidColor: e.target.value }
+                    }))
+                  }
+                  className="flex-1 px-3 py-2 bg-black/40 border border-violet-900/50 rounded-xl text-white font-mono text-xs"
+                />
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-violet-300">Gradient Direction</span>
+                    <span className="font-mono text-white font-bold">{ringConfigForm.business?.gradientAngle || 45}°</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="360"
+                    value={ringConfigForm.business?.gradientAngle || 45}
+                    onChange={(e) =>
+                      setRingConfigForm((prev) => ({
+                        ...prev,
+                        business: { ...prev.business, gradientAngle: parseInt(e.target.value, 10) }
+                      }))
+                    }
+                    className="w-full accent-orange-500 cursor-pointer"
+                  />
+                </div>
+                <div className="space-y-2">
+                  {(ringConfigForm.business?.gradientColors || ['#f97316', '#f59e0b', '#fb923c']).map((color, idx) => (
+                    <div key={idx} className="flex items-center space-x-2">
+                      <span className="text-[10px] text-orange-400 font-mono w-4">#{idx + 1}</span>
+                      <input
+                        type="color"
+                        value={color}
+                        onChange={(e) => {
+                          const next = [...(ringConfigForm.business?.gradientColors || ['#f97316', '#f59e0b'])];
+                          next[idx] = e.target.value;
+                          setRingConfigForm((prev) => ({
+                            ...prev,
+                            business: { ...prev.business, gradientColors: next }
+                          }));
+                        }}
+                        className="w-8 h-8 rounded-lg cursor-pointer border border-violet-800 bg-transparent shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={color}
+                        onChange={(e) => {
+                          const next = [...(ringConfigForm.business?.gradientColors || ['#f97316', '#f59e0b'])];
+                          next[idx] = e.target.value;
+                          setRingConfigForm((prev) => ({
+                            ...prev,
+                            business: { ...prev.business, gradientColors: next }
+                          }));
+                        }}
+                        className="flex-1 px-3 py-1.5 bg-black/40 border border-violet-900/50 rounded-xl text-white font-mono text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="p-4 rounded-2xl bg-black/60 border border-violet-900/40 flex items-center justify-around">
+            <div className="flex flex-col items-center space-y-1.5">
+              <StoryRing
+                size="md"
+                hasStatus={true}
+                hasUnviewed={true}
+                isBusiness={true}
+                customConfig={ringConfigForm.business}
+              >
+                <Avatar name="Pulse Store" size="md" noRing={true} />
+              </StoryRing>
+              <span className="text-[10px] text-orange-400 font-bold uppercase tracking-wider">Unseen Business</span>
+            </div>
+            <div className="flex flex-col items-center space-y-1.5">
+              <StoryRing
+                size="md"
+                hasStatus={true}
+                hasUnviewed={false}
+                isBusiness={true}
+                customConfig={ringConfigForm.business}
+              >
+                <Avatar name="Pulse Store" size="md" noRing={true} />
+              </StoryRing>
+              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Viewed</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* ══ SECTION 3: VIEWED STORY RING COLOR ══ */}
       <div className="p-5 sm:p-6 rounded-3xl bg-[#1C1530] border border-violet-900/40 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">

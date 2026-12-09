@@ -21,13 +21,18 @@ import {
   RefreshCw,
   ArrowLeft,
   Lock,
-  Sparkles
+  Tag,
+  Trash2,
+  Plus,
+  ShieldCheck,
+  ShieldOff
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { useCall } from '../../context/CallContext';
 import { useSocket } from '../../context/SocketContext';
 import { Avatar } from '../common/Avatar';
+import { GroupAvatarPicker } from '../common/GroupAvatarPicker';
 import { shareContent, copyToClipboard } from '../../utils/share';
 
 export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
@@ -45,6 +50,7 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [groupName, setGroupName] = useState(group?.groupDetails?.name || '');
   const [groupDesc, setGroupDesc] = useState(group?.groupDetails?.description || '');
+  const [groupAvatar, setGroupAvatar] = useState(group?.groupDetails?.avatar || '');
   const [onlyAdminsMessage, setOnlyAdminsMessage] = useState(!!group?.groupDetails?.onlyAdminsCanMessage);
   const [onlyAdminsAdd, setOnlyAdminsAdd] = useState(!!group?.groupDetails?.onlyAdminsCanAddMembers);
 
@@ -58,11 +64,33 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
   // Member search filter
   const [memberFilter, setMemberFilter] = useState('');
 
+  // Custom Roles & Member Tags state
+  const [showRolesPanel, setShowRolesPanel] = useState(false);
+  const [editingRoleId, setEditingRoleId] = useState(null);
+  const [roleForm, setRoleForm] = useState({
+    name: '',
+    tag: '',
+    color: '#6366f1',
+    permissions: {
+      editGroup: false,
+      addMembers: false,
+      removeMembers: false,
+      manageInvite: false,
+      manageRoles: false,
+      deleteMessages: false,
+      pinMessages: false
+    }
+  });
+  const [editingMemberRoleId, setEditingMemberRoleId] = useState(null);
+  const [memberRoleDraft, setMemberRoleDraft] = useState('');
+  const [memberTagDraft, setMemberTagDraft] = useState('');
+
   useEffect(() => {
     if (group?.groupDetails) {
       setInviteCode(group.groupDetails.inviteCode || '');
       setGroupName(group.groupDetails.name || '');
       setGroupDesc(group.groupDetails.description || '');
+      setGroupAvatar(group.groupDetails.avatar || '');
       setOnlyAdminsMessage(!!group.groupDetails.onlyAdminsCanMessage);
       setOnlyAdminsAdd(!!group.groupDetails.onlyAdminsCanAddMembers);
     }
@@ -96,7 +124,117 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
   const currentUserId = user?._id?.toString();
   const isOwner = (group.groupDetails?.owner?._id || group.groupDetails?.owner)?.toString() === currentUserId;
   const isAdmin = group.groupDetails?.admins?.some((a) => (a._id || a)?.toString() === currentUserId);
-  const canAddMembers = !group.groupDetails?.onlyAdminsCanAddMembers || isOwner || isAdmin;
+  const customRoles = group.groupDetails?.customRoles || [];
+  const memberRolesMap = group.groupDetails?.memberRoles || {};
+  const memberTagsMap = group.groupDetails?.memberTags || {};
+  const myRoleId = memberRolesMap[currentUserId];
+  const myCustomRole = customRoles.find((r) => r._id?.toString() === myRoleId?.toString());
+  const hasPerm = (key) => isOwner || isAdmin || Boolean(myCustomRole?.permissions?.[key]);
+
+  const canEditGroup = hasPerm('editGroup');
+  const canAddMembers = !group.groupDetails?.onlyAdminsCanAddMembers || hasPerm('addMembers');
+  const canRemoveMembers = hasPerm('removeMembers');
+  const canManageInvite = hasPerm('manageInvite');
+  const canManageRoles = hasPerm('manageRoles');
+
+  const resetRoleForm = () => {
+    setEditingRoleId(null);
+    setRoleForm({
+      name: '',
+      tag: '',
+      color: '#6366f1',
+      permissions: {
+        editGroup: false,
+        addMembers: false,
+        removeMembers: false,
+        manageInvite: false,
+        manageRoles: false,
+        deleteMessages: false,
+        pinMessages: false
+      }
+    });
+  };
+
+  const handleSaveRole = async (e) => {
+    e.preventDefault();
+    if (!roleForm.name.trim()) return;
+    setLoading(true);
+    try {
+      const url = editingRoleId
+        ? `/api/groups/${group._id}/roles/${editingRoleId}`
+        : `/api/groups/${group._id}/roles`;
+      const method = editingRoleId ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
+        headers: authHeaders(),
+        credentials: 'include',
+        body: JSON.stringify(roleForm)
+      });
+      const data = await res.json();
+      if (data.success) {
+        setFeedback(editingRoleId ? 'Role updated.' : 'Custom role created.');
+        resetRoleForm();
+        await fetchConversations();
+        if (data.group) selectConversation(data.group);
+      } else {
+        setFeedback(data.message || 'Failed to save role.');
+      }
+    } catch {
+      setFeedback('Network error saving role.');
+    } finally {
+      setLoading(false);
+      setTimeout(() => setFeedback(''), 3000);
+    }
+  };
+
+  const handleDeleteRole = async (roleId) => {
+    if (!window.confirm('Delete this custom role?')) return;
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/groups/${group._id}/roles/${roleId}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+        credentials: 'include'
+      });
+      const data = await res.json();
+      if (data.success) {
+        setFeedback('Custom role deleted.');
+        await fetchConversations();
+        if (data.group) selectConversation(data.group);
+      }
+    } catch {
+      setFeedback('Failed to delete role.');
+    } finally {
+      setLoading(false);
+      setTimeout(() => setFeedback(''), 3000);
+    }
+  };
+
+  const handleSaveMemberRoleAndTag = async (memberId) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/groups/${group._id}/members/${memberId}/role`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({ roleId: memberRoleDraft, tag: memberTagDraft })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setFeedback('Member role & tag updated.');
+        setEditingMemberRoleId(null);
+        await fetchConversations();
+        if (data.group) selectConversation(data.group);
+      } else {
+        setFeedback(data.message || 'Failed to update member.');
+      }
+    } catch {
+      setFeedback('Network error updating member.');
+    } finally {
+      setLoading(false);
+      setTimeout(() => setFeedback(''), 3000);
+    }
+  };
 
   const showMsg = (msg) => {
     setFeedback(msg);
@@ -178,6 +316,7 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
         body: JSON.stringify({
           name: groupName.trim(),
           description: groupDesc.trim(),
+          avatar: groupAvatar,
           onlyAdminsCanMessage: onlyAdminsMessage,
           onlyAdminsCanAddMembers: onlyAdminsAdd
         })
@@ -186,7 +325,8 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
       if (data.success) {
         showMsg('Group settings updated!');
         setIsEditing(false);
-        fetchConversations();
+        await fetchConversations();
+        if (data.group) selectConversation(data.group);
       } else {
         showMsg(data.message || 'Failed to update group');
       }
@@ -340,7 +480,7 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">Group Information</h2>
           </div>
 
-          {(isOwner || isAdmin) && !isEditing && (
+          {canEditGroup && !isEditing && (
             <button
               onClick={() => setIsEditing(true)}
               className="px-2.5 py-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 rounded-lg flex items-center space-x-1 transition cursor-pointer"
@@ -354,7 +494,7 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
         {/* Feedback Alert Toast */}
         {feedback && (
           <div className="mx-4 mt-2 p-2.5 bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs rounded-xl flex items-center space-x-2 animate-in fade-in flex-shrink-0">
-            <Sparkles className="w-4 h-4 flex-shrink-0 text-indigo-500" />
+            <Check className="w-4 h-4 flex-shrink-0 text-indigo-500" />
             <span className="font-medium">{feedback}</span>
           </div>
         )}
@@ -365,7 +505,7 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
           <div className="p-4 bg-gradient-to-b from-indigo-50/60 to-slate-50/30 dark:from-indigo-950/20 dark:to-slate-800/20 rounded-2xl border border-indigo-100/80 dark:border-indigo-950/50 flex flex-col items-center text-center">
             <div className="relative">
               <Avatar
-                src={group.groupDetails?.avatar}
+                src={isEditing ? groupAvatar : group.groupDetails?.avatar}
                 name={group.groupDetails?.name || 'Group'}
                 size="xl"
               />
@@ -376,6 +516,7 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
 
             {isEditing ? (
               <form onSubmit={handleSaveDetails} className="w-full mt-3 space-y-3 text-left">
+                <GroupAvatarPicker value={groupAvatar} onChange={setGroupAvatar} />
                 <div>
                   <label className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">
                     Group Name
@@ -621,7 +762,7 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
                 <Link2 className="w-3.5 h-3.5 text-indigo-500" />
                 <span>Invite Link & Code</span>
               </span>
-              {(isOwner || isAdmin) && (
+              {canManageInvite && (
                 <button
                   onClick={handleGenerateInvite}
                   disabled={loading}
@@ -665,6 +806,166 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
             )}
           </div>
 
+          {/* Custom Roles & Permissions Manager */}
+          {canManageRoles && (
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center space-x-1.5">
+                  <Shield className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Custom Roles ({customRoles.length})</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showRolesPanel) resetRoleForm();
+                    setShowRolesPanel((v) => !v);
+                  }}
+                  className="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 flex items-center space-x-1 cursor-pointer"
+                >
+                  {showRolesPanel ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                  <span>{showRolesPanel ? 'Close' : 'New Role'}</span>
+                </button>
+              </div>
+
+              {customRoles.length > 0 && (
+                <div className="space-y-1.5">
+                  {customRoles.map((r) => (
+                    <div key={r._id} className="flex items-center justify-between p-2 rounded-xl bg-slate-900/60 border border-slate-800 text-xs">
+                      <div className="flex items-center space-x-2 min-w-0">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: r.color || '#6366f1' }} />
+                        <span className="font-semibold text-white truncate">{r.name}</span>
+                        {r.tag && (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-800 text-slate-300">
+                            {r.tag}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center space-x-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowRolesPanel(true);
+                            setEditingRoleId(r._id);
+                            setRoleForm({
+                              name: r.name || '',
+                              tag: r.tag || '',
+                              color: r.color || '#6366f1',
+                              permissions: {
+                                editGroup: Boolean(r.permissions?.editGroup),
+                                addMembers: Boolean(r.permissions?.addMembers),
+                                removeMembers: Boolean(r.permissions?.removeMembers),
+                                manageInvite: Boolean(r.permissions?.manageInvite),
+                                manageRoles: Boolean(r.permissions?.manageRoles),
+                                deleteMessages: Boolean(r.permissions?.deleteMessages),
+                                pinMessages: Boolean(r.permissions?.pinMessages)
+                              }
+                            });
+                          }}
+                          className="p-1 text-slate-400 hover:text-indigo-400 cursor-pointer"
+                          title="Edit role"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRole(r._id)}
+                          className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+                          title="Delete role"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {showRolesPanel && (
+                <div className="space-y-3 pt-1">
+                  <form onSubmit={handleSaveRole} className="space-y-2 p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={roleForm.name}
+                        onChange={(e) => setRoleForm((f) => ({ ...f, name: e.target.value }))}
+                        placeholder="Role name (e.g. Moderator)"
+                        maxLength={30}
+                        required
+                        className="px-2.5 py-1.5 text-xs rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-indigo-500"
+                      />
+                      <input
+                        type="text"
+                        value={roleForm.tag}
+                        onChange={(e) => setRoleForm((f) => ({ ...f, tag: e.target.value }))}
+                        placeholder="Tag badge (optional)"
+                        maxLength={24}
+                        className="px-2.5 py-1.5 text-xs rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>Badge color:</span>
+                      <div className="flex items-center space-x-1.5">
+                        {['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#f43f5e'].map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setRoleForm((f) => ({ ...f, color: c }))}
+                            style={{ backgroundColor: c }}
+                            className={`w-4 h-4 rounded-full cursor-pointer ${roleForm.color === c ? 'ring-2 ring-white scale-110' : 'opacity-70'}`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px] text-slate-300">
+                      {[
+                        ['editGroup', 'Edit Group Info'],
+                        ['addMembers', 'Add Members'],
+                        ['removeMembers', 'Remove Users'],
+                        ['manageInvite', 'Manage Invite'],
+                        ['manageRoles', 'Manage Roles'],
+                        ['deleteMessages', 'Delete Messages'],
+                        ['pinMessages', 'Pin Messages']
+                      ].map(([key, label]) => (
+                        <label key={key} className="flex items-center space-x-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(roleForm.permissions[key])}
+                            onChange={(e) =>
+                              setRoleForm((f) => ({
+                                ...f,
+                                permissions: { ...f.permissions, [key]: e.target.checked }
+                              }))
+                            }
+                            className="rounded border-slate-700 accent-indigo-500"
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <div className="flex justify-end space-x-2 pt-1">
+                      {editingRoleId && (
+                        <button
+                          type="button"
+                          onClick={resetRoleForm}
+                          className="px-2.5 py-1 text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        {editingRoleId ? 'Update Role' : 'Create Role'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Members List Section */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -707,18 +1008,23 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
                   const isMemberOwner = (group.groupDetails?.owner?._id || group.groupDetails?.owner)?.toString() === memberId;
                   const isMemberAdmin = group.groupDetails?.admins?.some((a) => (a._id || a)?.toString() === memberId);
                   const isMe = memberId === currentUserId;
+                  const assignedRoleId = memberRolesMap[memberId] || '';
+                  const assignedRole = customRoles.find((r) => r._id?.toString() === assignedRoleId?.toString());
+                  const assignedTag = memberTagsMap[memberId] || '';
 
-                  // Admin / Owner rights to act on this member
-                  const canAct =
+                  // Admin / Owner / Custom Role rights to act on this member
+                  const canRemoveThisMember =
                     !isMe &&
                     ((isOwner && !isMemberOwner) ||
-                     (isAdmin && !isMemberOwner && !isMemberAdmin));
+                     ((isAdmin || canRemoveMembers) && !isMemberOwner && !isMemberAdmin));
+                  const canAssignThisMember = canManageRoles && !isMemberOwner;
 
                   return (
                     <div
                       key={member._id || memberId}
-                      className="p-3 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition text-xs"
+                      className="p-3 flex flex-col space-y-2 hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition text-xs"
                     >
+                      <div className="flex items-center justify-between w-full">
                       <div className="flex items-center space-x-2.5 min-w-0">
                         <Avatar
                           src={member.avatar}
@@ -728,7 +1034,7 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
                           isOnline={Boolean(member._id && onlineUsers.has(member._id.toString()))}
                         />
                         <div className="min-w-0">
-                          <div className="flex items-center space-x-1.5">
+                          <div className="flex items-center space-x-1.5 flex-wrap gap-y-0.5">
                             <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                               {member.nickname || member.username}
                             </span>
@@ -749,46 +1055,140 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
                                 <span>ADMIN</span>
                               </span>
                             )}
+                            {assignedRole && (
+                              <span
+                                style={{ borderColor: assignedRole.color || '#6366f1', color: assignedRole.color || '#818cf8' }}
+                                className="px-1.5 py-0.2 rounded border bg-slate-950/60 font-bold text-[9px]"
+                              >
+                                {assignedRole.tag || assignedRole.name}
+                              </span>
+                            )}
+                            {assignedTag && (
+                              <span className="px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 border border-slate-700 font-semibold text-[9px]">
+                                {assignedTag}
+                              </span>
+                            )}
                           </div>
                           <p className="text-[11px] text-slate-400 truncate">@{member.username}</p>
                         </div>
                       </div>
 
                       {/* Action buttons on this member */}
-                      {canAct && (
+                      {(canRemoveThisMember || canAssignThisMember) && (
                         <div className="flex items-center space-x-1 flex-shrink-0">
-                          {isOwner && (
-                            <>
-                              {isMemberAdmin ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDemoteAdmin(memberId)}
-                                  className="p-1.5 text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition"
-                                  title="Demote to Regular Member"
-                                >
-                                  <Shield className="w-3.5 h-3.5" />
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handlePromoteAdmin(memberId)}
-                                  className="p-1.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition"
-                                  title="Promote to Group Admin"
-                                >
-                                  <UserPlus className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </>
+                          {canAssignThisMember && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (editingMemberRoleId === memberId) {
+                                  setEditingMemberRoleId(null);
+                                } else {
+                                  setEditingMemberRoleId(memberId);
+                                  setMemberRoleDraft(assignedRoleId);
+                                  setMemberTagDraft(assignedTag);
+                                }
+                              }}
+                              className={`px-2 py-1 rounded-lg text-[10px] font-semibold flex items-center space-x-1 transition cursor-pointer ${
+                                editingMemberRoleId === memberId
+                                  ? 'bg-indigo-600 text-white'
+                                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
+                              }`}
+                              title="Assign Custom Role or Tag"
+                            >
+                              <Tag className="w-3 h-3" />
+                              <span>Role</span>
+                            </button>
+                          )}
+                          {isOwner && !isMemberOwner && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isMemberAdmin) {
+                                  handleDemoteAdmin(memberId);
+                                } else if (window.confirm(`Promote ${member.nickname || member.username} to full Group Admin?`)) {
+                                  handlePromoteAdmin(memberId);
+                                }
+                              }}
+                              className={`px-2 py-1 rounded-lg text-[10px] font-semibold flex items-center space-x-1 transition cursor-pointer ${
+                                isMemberAdmin
+                                  ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30'
+                                  : 'bg-slate-800 hover:bg-indigo-600/25 text-slate-300 hover:text-indigo-300 border border-slate-700'
+                              }`}
+                              title={isMemberAdmin ? 'Demote to Regular Member' : 'Promote to Full Group Admin'}
+                            >
+                              {isMemberAdmin ? <ShieldOff className="w-3 h-3" /> : <ShieldCheck className="w-3 h-3" />}
+                              <span>{isMemberAdmin ? 'Demote' : 'Make Admin'}</span>
+                            </button>
                           )}
 
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveMember(member)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
-                            title="Remove Member"
-                          >
-                            <UserMinus className="w-3.5 h-3.5" />
-                          </button>
+                          {canRemoveThisMember && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveMember(member)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
+                              title="Remove Member"
+                            >
+                              <UserMinus className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      </div>
+
+                      {editingMemberRoleId === memberId && (
+                        <div className="w-full pt-2 border-t border-slate-800/80 flex flex-col space-y-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              value={memberRoleDraft}
+                              onChange={(e) => setMemberRoleDraft(e.target.value)}
+                              className="px-2 py-1 text-[11px] rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-indigo-500"
+                            >
+                              <option value="">No Custom Role</option>
+                              {customRoles.map((r) => (
+                                <option key={r._id} value={r._id}>
+                                  {r.name}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              value={memberTagDraft}
+                              onChange={(e) => setMemberTagDraft(e.target.value)}
+                              placeholder="Custom tag (e.g. VIP)"
+                              maxLength={24}
+                              className="px-2 py-1 text-[11px] rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-indigo-500"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between">
+                            {customRoles.length === 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => setShowRolesPanel(true)}
+                                className="text-[11px] text-indigo-400 hover:underline cursor-pointer"
+                              >
+                                + Create a custom role first
+                              </button>
+                            ) : (
+                              <span />
+                            )}
+                            <div className="flex space-x-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingMemberRoleId(null)}
+                                className="px-2.5 py-1 text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveMemberRoleAndTag(memberId)}
+                                disabled={loading}
+                                className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Save
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       )}
                     </div>

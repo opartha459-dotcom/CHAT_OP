@@ -17,6 +17,7 @@ export const StoryRing = ({
   hasUnviewed = true,
   isPartiallyViewed = false,
   isOfficial = false,
+  isBusiness = false,
   isOwn = false,
   showAddBadge = false,
   onAddClick,
@@ -66,12 +67,16 @@ export const StoryRing = ({
         bg = `linear-gradient(${angle}deg, ${customConfig.gradientColors.join(', ')})`;
       }
     } else {
-      bg = getRingBackground(isOfficial, true);
+      bg = getRingBackground(isOfficial, true, isBusiness);
     }
 
     return {
       background: bg,
-      boxShadow: isOfficial ? '0 0 12px rgba(139, 92, 246, 0.35)' : '0 0 8px rgba(99, 102, 241, 0.25)'
+      boxShadow: isBusiness
+        ? '0 0 10px rgba(249, 115, 22, 0.35)'
+        : isOfficial
+          ? '0 0 12px rgba(139, 92, 246, 0.35)'
+          : '0 0 8px rgba(99, 102, 241, 0.25)'
     };
   };
 

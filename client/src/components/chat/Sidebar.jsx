@@ -50,6 +50,7 @@ import {
   Globe,
   Heart,
   Grid3x3,
+  Briefcase,
   MapPin,
   Code2,
   Keyboard,
@@ -138,8 +139,19 @@ export const Sidebar = () => {
     settingsSubTab,
     setSettingsSubTab,
     selectedExploreApp,
-    setSelectedExploreApp
+    setSelectedExploreApp,
+    selectedBusinessId,
+    setSelectedBusinessId,
+    businessSubTab,
+    setBusinessSubTab
   } = useChat();
+  const { isFeatureEnabled, featureFlags } = useFeatureFlags();
+  const bizColor = featureFlags?.businessAccentColor || '#f97316';
+  const staffColor = featureFlags?.staffAccentColor || '#3b82f6';
+  const custColor = featureFlags?.customerAccentColor || '#10b981';
+  const [sidebarBusinesses, setSidebarBusinesses] = useState([]);
+  const [businessStoriesFeed, setBusinessStoriesFeed] = useState([]);
+  const [activeBizStoryState, setActiveBizStoryState] = useState(null);
   const { socket, onlineUsers, typingMap } = useSocket();
   const [sidebarApps, setSidebarApps] = useState([]);
   const [loadingSidebarApps, setLoadingSidebarApps] = useState(false);
@@ -167,6 +179,52 @@ export const Sidebar = () => {
       return false;
     }
   });
+
+  useEffect(() => {
+    if (mainTab !== 'business' || !user?._id) return;
+    let active = true;
+    const loadSidebarBusinesses = async () => {
+      try {
+        const res = await fetch('/api/business/my', {
+          headers: authHeaders(),
+          credentials: 'include'
+        });
+        const d = await res.json();
+        if (active && d.success) {
+          const list = d.businesses || [];
+          setSidebarBusinesses(list);
+          if (!selectedBusinessId && list[0]?._id) {
+            setSelectedBusinessId(list[0]._id);
+          }
+        }
+      } catch {}
+    };
+    loadSidebarBusinesses();
+    window.addEventListener('pulse:businesses-updated', loadSidebarBusinesses);
+    return () => {
+      active = false;
+      window.removeEventListener('pulse:businesses-updated', loadSidebarBusinesses);
+    };
+  }, [mainTab, user?._id, authHeaders, selectedBusinessId, setSelectedBusinessId]);
+
+  useEffect(() => {
+    if (mainTab !== 'updates' || !user?._id || !isFeatureEnabled('businessStoriesEnabled')) return;
+    let active = true;
+    fetch('/api/business/stories/feed', {
+      headers: authHeaders(),
+      credentials: 'include'
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (active && d.success) {
+          setBusinessStoriesFeed(d.businessStories || []);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mainTab, user?._id, isFeatureEnabled, authHeaders]);
 
   useEffect(() => {
     const syncPrefs = () => setFriendPrefs(getFriendPrefs(user?._id));
@@ -268,9 +326,9 @@ export const Sidebar = () => {
   const { startCall } = useCall();
   const { theme, setTheme } = useTheme();
   const { isInstallable, isInstalled, promptInstall } = usePWAInstall();
-  const { isFeatureEnabled } = useFeatureFlags();
   const showFriendMatch = isFeatureEnabled('friendMatchEnabled');
   const showExploreApps = isFeatureEnabled('exploreAppsEnabled');
+  const showBusiness = isFeatureEnabled('businessManagementEnabled');
 
   // Status Context for Statuses & Status Rings
   const {
@@ -369,6 +427,7 @@ export const Sidebar = () => {
     setIsSettingsOpen(true);
   };
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
   const [isPushBannerDismissed, setIsPushBannerDismissed] = useState(false);
   const [viewedStatusesExpanded, setViewedStatusesExpanded] = useState(false);
   const menuRef = useRef(null);
@@ -387,19 +446,21 @@ export const Sidebar = () => {
     }
   };
 
-  // Close more menu when clicking outside or pressing Escape
+  // Close more/mode menu when clicking outside or pressing Escape
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
         setIsMenuOpen(false);
+        setIsModeMenuOpen(false);
       }
     };
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
         setIsMenuOpen(false);
+        setIsModeMenuOpen(false);
       }
     };
-    if (isMenuOpen) {
+    if (isMenuOpen || isModeMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
       document.addEventListener('keydown', handleKeyDown);
     }
@@ -407,7 +468,7 @@ export const Sidebar = () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isMenuOpen]);
+  }, [isMenuOpen, isModeMenuOpen]);
 
   // Call History State
   const [callHistory, setCallHistory] = useState([]);
@@ -763,63 +824,197 @@ export const Sidebar = () => {
                         ? 'Friend Match'
                         : mainTab === 'explore-apps'
                           ? 'Explore Apps'
-                          : 'Settings'}
+                          : mainTab === 'business'
+                            ? 'Business'
+                            : 'Settings'}
             </h1>
           </div>
 
           {/* Action icons at top right */}
-          <div className="flex items-center space-x-1" ref={menuRef}>
-            {showFriendMatch && (
-              <button
-                type="button"
-                onClick={() => {
-                  selectConversation(null);
-                  setMainTab(mainTab === 'friend-match' ? 'chats' : 'friend-match');
-                }}
-                title={pendingFriendReqCount > 0 ? `Friend Match (${pendingFriendReqCount} pending)` : 'Friend Match'}
-                className={`relative p-2 rounded-full transition active:scale-95 cursor-pointer ${
-                  mainTab === 'friend-match'
-                    ? 'bg-indigo-500/15 text-indigo-400'
-                    : 'text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Heart className="w-5 h-5 stroke-[1.75]" />
-                {pendingFriendReqCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold leading-none flex items-center justify-center shadow">
-                    {pendingFriendReqCount > 99 ? '99+' : pendingFriendReqCount}
-                  </span>
-                )}
-              </button>
-            )}
+          <div className="flex items-center gap-1.5 shrink-0" ref={menuRef}>
+            {(showFriendMatch || showExploreApps || showBusiness) && (
+              <>
+                {/* Compact single round button for small screens / narrow sidebars */}
+                <div className={`relative ${sidebarWidth >= 370 ? 'sm:hidden' : ''}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      setIsModeMenuOpen((v) => !v);
+                    }}
+                    title="Switch Workspace Mode"
+                    style={
+                      mainTab === 'business'
+                        ? { backgroundColor: `${bizColor}33`, color: bizColor, borderColor: `${bizColor}66` }
+                        : undefined
+                    }
+                    className={`relative w-8 h-8 rounded-full border flex items-center justify-center transition active:scale-95 cursor-pointer ${
+                      mainTab === 'business'
+                        ? ''
+                        : mainTab === 'friend-match' || mainTab === 'explore-apps'
+                          ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-400'
+                          : 'bg-slate-100/80 dark:bg-slate-900/90 border-slate-200/70 dark:border-slate-800/80 text-slate-600 dark:text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {mainTab === 'friend-match' ? (
+                      <Heart className="w-4 h-4 stroke-[2]" />
+                    ) : mainTab === 'explore-apps' ? (
+                      <Grid3x3 className="w-4 h-4 stroke-[2]" />
+                    ) : mainTab === 'business' ? (
+                      <Briefcase className="w-4 h-4 stroke-[2]" />
+                    ) : (
+                      <Grid3x3 className="w-4 h-4 stroke-[1.85]" />
+                    )}
+                    {pendingFriendReqCount > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-slate-950" />
+                    )}
+                  </button>
 
-            {showExploreApps && (
-              <button
-                type="button"
-                onClick={() => {
-                  selectConversation(null);
-                  setMainTab(mainTab === 'explore-apps' ? 'chats' : 'explore-apps');
-                }}
-                title="Explore Apps"
-                className={`p-2 rounded-full transition active:scale-95 cursor-pointer ${
-                  mainTab === 'explore-apps'
-                    ? 'bg-indigo-500/20 text-indigo-400'
-                    : 'text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Grid3x3 className="w-5 h-5 stroke-[2]" />
-              </button>
-            )}
+                  {isModeMenuOpen && (
+                    <div className="absolute right-0 top-full mt-1.5 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl py-1.5 z-50 text-xs text-slate-800 dark:text-slate-200">
+                      {showFriendMatch && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectConversation(null);
+                            setMainTab(mainTab === 'friend-match' ? 'chats' : 'friend-match');
+                            setIsModeMenuOpen(false);
+                          }}
+                          className={`w-full px-3.5 py-2 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer ${
+                            mainTab === 'friend-match' ? 'text-indigo-400 font-semibold' : ''
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Heart className="w-4 h-4 text-rose-400" />
+                            <span>Friend Match</span>
+                          </span>
+                          {pendingFriendReqCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                              {pendingFriendReqCount}
+                            </span>
+                          )}
+                        </button>
+                      )}
+                      {showExploreApps && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectConversation(null);
+                            setMainTab(mainTab === 'explore-apps' ? 'chats' : 'explore-apps');
+                            setIsModeMenuOpen(false);
+                          }}
+                          className={`w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer ${
+                            mainTab === 'explore-apps' ? 'text-indigo-400 font-semibold' : ''
+                          }`}
+                        >
+                          <Grid3x3 className="w-4 h-4 text-indigo-400" />
+                          <span>Explore Apps</span>
+                        </button>
+                      )}
+                      {showBusiness && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectConversation(null);
+                            setMainTab(mainTab === 'business' ? 'chats' : 'business');
+                            setIsModeMenuOpen(false);
+                          }}
+                          style={mainTab === 'business' ? { color: bizColor } : undefined}
+                          className={`w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer ${
+                            mainTab === 'business' ? 'font-semibold' : ''
+                          }`}
+                        >
+                          <Briefcase className="w-4 h-4" style={{ color: bizColor }} />
+                          <span>Business</span>
+                        </button>
+                      )}
+                      {['friend-match', 'explore-apps', 'business'].includes(mainTab) && (
+                        <>
+                          <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMainTab('chats');
+                              setIsModeMenuOpen(false);
+                            }}
+                            className="w-full px-3.5 py-2 flex items-center gap-2.5 text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer font-medium"
+                          >
+                            <MessageSquare className="w-4 h-4" />
+                            <span>Back to Chats</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
 
-            {/* Camera Button (Opens Status/Photo) */}
-            {canAccessAppPage(user, 'updates') && (
-              <button
-                type="button"
-                onClick={() => setCreateModalOpen(true)}
-                title="Camera / Add Status"
-                className="p-2 text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition active:scale-95 cursor-pointer"
-              >
-                <Camera className="w-5 h-5 stroke-[2]" />
-              </button>
+                {/* Expanded 3-icon pill for wider sidebars */}
+                <div className={`${sidebarWidth >= 370 ? 'hidden sm:flex' : 'hidden'} items-center gap-0.5 p-0.5 rounded-full bg-slate-100/80 dark:bg-slate-900/90 border border-slate-200/70 dark:border-slate-800/80`}>
+                  {showFriendMatch && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectConversation(null);
+                        setMainTab(mainTab === 'friend-match' ? 'chats' : 'friend-match');
+                      }}
+                      title={pendingFriendReqCount > 0 ? `Friend Match (${pendingFriendReqCount} pending)` : 'Friend Match'}
+                      className={`relative p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
+                        mainTab === 'friend-match'
+                          ? 'bg-indigo-500/20 text-indigo-400'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Heart className="w-[18px] h-[18px] stroke-[1.85]" />
+                      {pendingFriendReqCount > 0 && (
+                        <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold leading-none flex items-center justify-center shadow">
+                          {pendingFriendReqCount > 99 ? '99+' : pendingFriendReqCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  {showExploreApps && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectConversation(null);
+                        setMainTab(mainTab === 'explore-apps' ? 'chats' : 'explore-apps');
+                      }}
+                      title="Explore Apps"
+                      className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
+                        mainTab === 'explore-apps'
+                          ? 'bg-indigo-500/20 text-indigo-400'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Grid3x3 className="w-[18px] h-[18px] stroke-[1.85]" />
+                    </button>
+                  )}
+
+                  {showBusiness && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectConversation(null);
+                        setMainTab(mainTab === 'business' ? 'chats' : 'business');
+                      }}
+                      title="Business Management"
+                      style={
+                        mainTab === 'business'
+                          ? { backgroundColor: `${bizColor}33`, color: bizColor }
+                          : undefined
+                      }
+                      className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
+                        mainTab === 'business'
+                          ? ''
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Briefcase className="w-[18px] h-[18px] stroke-[1.85]" />
+                    </button>
+                  )}
+                </div>
+              </>
             )}
 
             {/* Main Action (+) Button */}
@@ -1000,6 +1195,20 @@ export const Sidebar = () => {
                     </button>
                   )}
 
+                  {showBusiness && (
+                    <button
+                      onClick={() => {
+                        setIsMenuOpen(false);
+                        selectConversation(null);
+                        setMainTab('business');
+                      }}
+                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
+                    >
+                      <Briefcase className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                      <span className="font-medium">Business Management</span>
+                    </button>
+                  )}
+
                   <button
                     onClick={() => {
                       setIsMenuOpen(false);
@@ -1102,10 +1311,10 @@ export const Sidebar = () => {
         )}
 
         {/* ============================================================ */}
-        {/* 3. FILTER PILLS (Matching Image 2: All | Unread | Favourites | Groups | +) */}
+        {/* 3. FILTER PILLS (All | Unread | Favourites | Groups | Edit)  */}
         {/* ============================================================ */}
         {mainTab === 'chats' && !searchQuery && (
-          <div className="flex items-center space-x-1.5 px-4 pb-2 border-b border-slate-100 dark:border-slate-900 text-xs overflow-x-auto no-scrollbar scroll-smooth flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2.5 border-b border-slate-100 dark:border-slate-900 text-xs flex-shrink-0">
             {[
               { id: 'all', label: 'All' },
               { id: 'unread', label: 'Unread' },
@@ -1117,7 +1326,7 @@ export const Sidebar = () => {
                 <button
                   key={item.id}
                   onClick={() => setChatFilter(item.id)}
-                  className={`px-3.5 py-1.5 rounded-full font-semibold transition flex-shrink-0 active:scale-95 text-xs cursor-pointer ${isActive
+                  className={`px-2.5 py-1 rounded-full font-semibold transition flex-shrink-0 active:scale-95 text-[11px] cursor-pointer ${isActive
                     ? 'bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-bold border border-emerald-500/30'
                     : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
                     }`}
@@ -1138,7 +1347,7 @@ export const Sidebar = () => {
               <button
                 key={tag}
                 onClick={() => setChatTagFilter(chatTagFilter === tag ? 'all' : tag)}
-                className={`px-3 py-1.5 rounded-full font-semibold transition flex-shrink-0 active:scale-95 text-xs cursor-pointer flex items-center gap-1 ${
+                className={`px-2.5 py-1 rounded-full font-semibold transition flex-shrink-0 active:scale-95 text-[11px] cursor-pointer flex items-center gap-1 ${
                   chatTagFilter === tag
                     ? 'bg-indigo-600/25 text-indigo-300 border border-indigo-500/40'
                     : 'bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-white'
@@ -1156,7 +1365,7 @@ export const Sidebar = () => {
                 setIsEditingFriends((v) => !v);
                 setEditingFriendId(null);
               }}
-              className={`px-2.5 py-1.5 rounded-full font-semibold transition flex-shrink-0 text-xs cursor-pointer flex items-center gap-1 ${
+              className={`px-2.5 py-1 rounded-full font-semibold transition flex-shrink-0 text-[11px] cursor-pointer flex items-center gap-1 ${
                 isEditingFriends
                   ? 'bg-violet-600 text-white'
                   : 'bg-slate-100 dark:bg-slate-900 text-slate-500 hover:text-slate-900 dark:hover:text-white'
@@ -1166,43 +1375,36 @@ export const Sidebar = () => {
               {isEditingFriends ? <Check className="w-3 h-3" /> : <Edit3 className="w-3 h-3" />}
               <span>{isEditingFriends ? 'Done' : 'Edit'}</span>
             </button>
-
-            {/* Quick '+' pill */}
-            <button
-              onClick={() => setIsNewChatOpen(true)}
-              className="p-1.5 rounded-full bg-slate-100 dark:bg-slate-900 text-slate-500 hover:text-slate-900 dark:hover:text-white transition flex-shrink-0 cursor-pointer"
-              title="New chat"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
           </div>
         )}
 
-        {/* Telegram/WhatsApp Style Incoming Call Ringing Banner */}
+        {/* Compact Incoming Call Ringing Banner */}
         {permissionState !== 'granted' && !isPushBannerDismissed && mainTab === 'chats' && (
-          <div className="mx-3 my-2 p-2.5 bg-gradient-to-br from-indigo-950/70 via-indigo-900/40 to-slate-900/90 border border-indigo-500/30 rounded-2xl flex items-start space-x-2.5 shadow-md flex-shrink-0">
-            <div className="w-7 h-7 rounded-xl bg-indigo-600 text-white flex items-center justify-center flex-shrink-0 mt-0.5 shadow-sm">
-              <BellRing className="w-3.5 h-3.5 animate-bounce" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold text-white">Enable Call Ringing</h4>
-                <button
-                  onClick={() => setIsPushBannerDismissed(true)}
-                  className="text-slate-400 hover:text-slate-200 p-0.5 cursor-pointer"
-                  title="Dismiss"
-                >
-                  <X className="w-3 h-3" />
-                </button>
+          <div className="mx-4 mt-2 mb-1 px-3 py-2 bg-indigo-950/50 border border-indigo-500/25 rounded-xl flex items-center justify-between gap-2.5 flex-shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-indigo-600/90 text-white flex items-center justify-center flex-shrink-0">
+                <BellRing className="w-3.5 h-3.5" />
               </div>
-              <p className="text-[10px] text-slate-300 leading-snug">
-                Ring your phone for calls even when screen is locked.
-              </p>
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-white truncate">Enable Call Ringing</div>
+                <div className="text-[10px] text-slate-400 truncate">Ring even when screen is locked</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
+                type="button"
                 onClick={requestCallNotifications}
-                className="mt-1.5 px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[10px] font-semibold transition cursor-pointer flex items-center space-x-1"
+                className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-semibold cursor-pointer"
               >
-                <span>Turn On</span>
+                Turn On
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPushBannerDismissed(true)}
+                className="text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+                title="Dismiss"
+              >
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
@@ -1702,6 +1904,71 @@ export const Sidebar = () => {
                   </div>
                 )}
 
+                {/* ── Business Stories (Separate from Personal & Official Stories) ── */}
+                {isFeatureEnabled('businessStoriesEnabled') && businessStoriesFeed.length > 0 && (
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[11px] font-bold uppercase tracking-widest" style={{ color: bizColor }}>
+                        Business Stories
+                      </span>
+                      <span className="text-[10px] text-slate-400">{businessStoriesFeed.length} active</span>
+                    </div>
+                    <div className="space-y-0.5">
+                      {businessStoriesFeed.map((bg) => {
+                        const biz = bg.business || {};
+                        return (
+                          <div
+                            key={biz._id}
+                            onClick={() => {
+                              setActiveBizStoryState({ group: bg, index: 0 });
+                              const firstStory = bg.stories?.[0];
+                              if (firstStory && !firstStory.hasViewed) {
+                                fetch(`/api/business/${biz._id}/stories/${firstStory._id}/view`, {
+                                  method: 'POST',
+                                  headers: authHeaders(),
+                                  credentials: 'include'
+                                }).catch(() => {});
+                              }
+                            }}
+                            className="flex items-center space-x-3 p-2.5 rounded-2xl hover:bg-slate-100 dark:hover:bg-slate-900/70 cursor-pointer transition-colors active:scale-[0.98]"
+                          >
+                            <div className="relative flex-shrink-0">
+                              <StoryRing
+                                size="md"
+                                hasStatus={true}
+                                hasUnviewed={Boolean(bg.hasUnviewed)}
+                                isBusiness={true}
+                                title={`View ${biz.name}'s stories`}
+                              >
+                                <Avatar
+                                  src={biz.logoUrl}
+                                  name={biz.name || 'Business'}
+                                  size="md"
+                                  noRing={true}
+                                />
+                              </StoryRing>
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="font-semibold text-sm text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                                <span className="truncate">{biz.name}</span>
+                                <span
+                                  style={{ backgroundColor: `${bizColor}26`, color: bizColor }}
+                                  className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase shrink-0"
+                                >
+                                  Business
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {bg.stories?.length || 0} {(bg.stories?.length || 0) === 1 ? 'story' : 'stories'} · {formatTime(bg.latestCreatedAt)}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* ── Viewed Updates ── */}
                 {otherStatusGroups.filter((g) => g.allViewed).length > 0 && (
                   <div>
@@ -2069,6 +2336,141 @@ export const Sidebar = () => {
           )}
 
           {/* TAB: MY APP BASKET (Saved useful apps from Explore Apps) */}
+          {/* TAB: BUSINESS MANAGEMENT SIDEBAR */}
+          {mainTab === 'business' && (() => {
+            const q = searchQuery.trim().toLowerCase();
+            const filteredBiz = q
+              ? sidebarBusinesses.filter(
+                  (b) =>
+                    b.name?.toLowerCase().includes(q) ||
+                    b.businessCode?.toLowerCase().includes(q) ||
+                    b.category?.toLowerCase().includes(q)
+                )
+              : sidebarBusinesses;
+            const currentBiz = sidebarBusinesses.find((b) => b._id === selectedBusinessId) || sidebarBusinesses[0] || null;
+            const isOwner = currentBiz?.myRole === 'owner';
+            const isStaff = currentBiz?.myRole === 'staff';
+            const isCust = currentBiz?.myRole === 'customer';
+            const perms = currentBiz?.myPermissions || {};
+            const canSec = (k) => {
+              if (!currentBiz) return false;
+              if (isOwner) return true;
+              if (isCust) return k === 'customer-portal' || k === 'comms';
+              return Boolean(perms[k]);
+            };
+            const navSecs = [
+              { id: 'customer-portal', label: 'My Dashboard & Invoices', show: isCust },
+              { id: 'dashboard', label: 'Dashboard', show: !isCust && canSec('dashboard') },
+              { id: 'billing', label: 'Billing & POS', show: canSec('billing') && isFeatureEnabled('businessBillingEnabled') },
+              { id: 'invoices', label: 'Invoices', show: canSec('invoices') && isFeatureEnabled('businessBillingEnabled') },
+              { id: 'customers', label: 'Customers (CRM)', show: canSec('customers') && isFeatureEnabled('businessCustomersEnabled') },
+              { id: 'products', label: 'Products & Stock', show: canSec('products') && isFeatureEnabled('businessProductsEnabled') },
+              { id: 'comms', label: 'Announcements & Stories', show: canSec('announcements') || canSec('stories') || isCust },
+              { id: 'staff', label: 'Staff & Permissions', show: canSec('staff') && isFeatureEnabled('businessStaffEnabled') },
+              { id: 'reports', label: 'Reports & Export', show: canSec('reports') },
+              { id: 'settings', label: 'Business Settings', show: canSec('settings') }
+            ].filter((s) => s.show);
+
+            return (
+              <div className="p-3 space-y-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      My Businesses ({filteredBiz.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new CustomEvent('pulse:open-create-business'))}
+                      style={{ backgroundColor: bizColor }}
+                      className="px-2 py-1 rounded-lg hover:opacity-90 text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>New</span>
+                    </button>
+                  </div>
+
+                  {filteredBiz.length === 0 ? (
+                    <div className="p-3 rounded-xl border border-slate-800 bg-slate-900/40 text-[11px] text-slate-400 text-center">
+                      No Business Rooms yet. Click + New to create one.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {filteredBiz.map((b) => {
+                        const active = currentBiz?._id === b._id;
+                        const isBizCustomer = b.myRole === 'customer';
+                        const isBizStaff = b.myRole === 'staff';
+                        const accent = isBizCustomer ? custColor : isBizStaff ? staffColor : bizColor;
+                        return (
+                          <button
+                            key={b._id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedBusinessId(b._id);
+                              setBusinessSubTab(isBizCustomer ? 'customer-portal' : 'dashboard');
+                            }}
+                            style={
+                              active
+                                ? { backgroundColor: `${accent}26`, borderColor: accent }
+                                : undefined
+                            }
+                            className={`w-full p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer transition ${
+                              active
+                                ? 'text-white'
+                                : 'bg-slate-900/50 border-slate-800/80 text-slate-300 hover:bg-slate-800/70'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold truncate">{b.name}</div>
+                              <div className="text-[10px] text-slate-400 truncate">{b.businessCode} · {b.category}</div>
+                            </div>
+                            <span
+                              style={{
+                                backgroundColor: `${accent}26`,
+                                color: accent,
+                                borderColor: `${accent}55`
+                              }}
+                              className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 border"
+                            >
+                              {b.myRole}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {currentBiz && navSecs.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
+                    <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Workspace Sections
+                    </div>
+                    {navSecs.map((sec) => {
+                      const activeAccent = isCust ? custColor : isStaff ? staffColor : bizColor;
+                      const isSecActive = businessSubTab === sec.id;
+                      return (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          onClick={() => setBusinessSubTab(sec.id)}
+                          style={isSecActive ? { backgroundColor: activeAccent } : undefined}
+                          className={`w-full px-3 py-2 rounded-xl text-xs font-medium text-left transition cursor-pointer flex items-center justify-between ${
+                            isSecActive
+                              ? 'text-white shadow-xs'
+                              : 'text-slate-300 hover:bg-slate-800/70'
+                          }`}
+                        >
+                          <span>{sec.label}</span>
+                          <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {mainTab === 'explore-apps' && (
             <div className="p-3 space-y-2.5">
               {!showExploreApps ? (
@@ -2658,6 +3060,94 @@ export const Sidebar = () => {
         onClose={() => setIsSettingsOpen(false)}
         initialTab={settingsInitialTab}
       />
+
+      {/* Business Story Viewer Modal */}
+      {activeBizStoryState && (() => {
+        const { group, index } = activeBizStoryState;
+        const storiesList = group?.stories || [];
+        const currentStory = storiesList[index];
+        const biz = group?.business || {};
+        if (!currentStory) return null;
+
+        const goToStory = (nextIdx) => {
+          if (nextIdx < 0 || nextIdx >= storiesList.length) {
+            setActiveBizStoryState(null);
+            return;
+          }
+          setActiveBizStoryState({ group, index: nextIdx });
+          const target = storiesList[nextIdx];
+          if (target && !target.hasViewed) {
+            fetch(`/api/business/${biz._id}/stories/${target._id}/view`, {
+              method: 'POST',
+              headers: authHeaders(),
+              credentials: 'include'
+            }).catch(() => {});
+          }
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="w-full max-w-md bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+              <div className="p-3.5 border-b border-slate-800 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Avatar src={biz.logoUrl} name={biz.name || 'Business'} size="sm" noRing={true} />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{biz.name}</div>
+                    <div className="text-[10px] text-slate-400">
+                      Story {index + 1} of {storiesList.length} · {formatTime(currentStory.createdAt)}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveBizStoryState(null)}
+                  className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div
+                style={{
+                  background: currentStory.style?.background || currentStory.backgroundColor || '#0f172a'
+                }}
+                className="p-6 flex flex-col items-center justify-center min-h-[280px] space-y-3"
+              >
+                {currentStory.mediaType === 'image' && currentStory.mediaUrl && (
+                  <img src={currentStory.mediaUrl} alt="" className="max-h-80 w-auto rounded-xl object-contain" />
+                )}
+                {currentStory.mediaType === 'video' && currentStory.mediaUrl && (
+                  <video src={currentStory.mediaUrl} controls autoPlay className="max-h-80 w-full rounded-xl" />
+                )}
+                {(currentStory.text || currentStory.caption) && (
+                  <p className="text-base font-semibold text-white text-center px-3 drop-shadow">
+                    {currentStory.text || currentStory.caption}
+                  </p>
+                )}
+              </div>
+
+              <div className="p-3 border-t border-slate-800 flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  disabled={index === 0}
+                  onClick={() => goToStory(index - 1)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  onClick={() => goToStory(index + 1)}
+                  style={{ backgroundColor: bizColor }}
+                  className="px-3.5 py-1.5 rounded-lg text-white font-semibold cursor-pointer"
+                >
+                  {index + 1 < storiesList.length ? 'Next' : 'Close'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 };

@@ -4,6 +4,51 @@ const Message = require('../models/Message');
 const User = require('../models/User');
 const Block = require('../models/Block');
 
+const ALL_GROUP_PERMS = [
+  'editGroup',
+  'addMembers',
+  'removeMembers',
+  'manageInvite',
+  'manageRoles',
+  'deleteMessages',
+  'pinMessages'
+];
+
+function isGroupOwnerOrAdmin(group, userId) {
+  const uid = userId.toString();
+  const isOwner = group.groupDetails?.owner?.toString() === uid;
+  const isAdmin = group.groupDetails?.admins?.some((a) => a.toString() === uid);
+  return { isOwner, isAdmin };
+}
+
+function hasGroupPermission(group, userId, permKey) {
+  const { isOwner, isAdmin } = isGroupOwnerOrAdmin(group, userId);
+  if (isOwner || isAdmin) return true;
+  const uid = userId.toString();
+  const roleId = group.groupDetails?.memberRoles?.get
+    ? group.groupDetails.memberRoles.get(uid)
+    : group.groupDetails?.memberRoles?.[uid];
+  if (!roleId) return false;
+  const role = (group.groupDetails?.customRoles || []).find(
+    (r) => r._id?.toString() === roleId.toString()
+  );
+  return Boolean(role?.permissions?.[permKey]);
+}
+
+function sanitizeRolePermissions(perms = {}) {
+  const out = {};
+  for (const key of ALL_GROUP_PERMS) {
+    out[key] = Boolean(perms[key]);
+  }
+  return out;
+}
+
+async function getPopulatedGroup(groupId) {
+  return Conversation.findById(groupId)
+    .populate('participants', 'username nickname avatar status lastSeen privacySettings e2eePublicKey')
+    .populate('lastMessage');
+}
+
 // Helper to create and broadcast group system notifications in real-time
 const broadcastGroupSystemMessage = async (req, conversationId, content) => {
   try {
@@ -133,19 +178,23 @@ const updateGroup = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Group not found.' });
     }
 
-    const isAdmin = group.groupDetails.admins.some((adminId) => adminId.toString() === currentUserId.toString());
-    const isOwner = group.groupDetails.owner.toString() === currentUserId.toString();
-
-    if (!isAdmin && !isOwner) {
-      return res.status(403).json({ success: false, message: 'Only group admins can update group settings.' });
+    const canEdit = hasGroupPermission(group, currentUserId, 'editGroup');
+    if (!canEdit) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to edit group settings.' });
     }
 
+    const { isAdmin, isOwner } = isGroupOwnerOrAdmin(group, currentUserId);
     if (name !== undefined) group.groupDetails.name = name.trim();
     if (description !== undefined) group.groupDetails.description = description.trim();
     if (avatar !== undefined) group.groupDetails.avatar = avatar;
-    if (onlyAdminsCanMessage !== undefined) group.groupDetails.onlyAdminsCanMessage = onlyAdminsCanMessage;
-    if (onlyAdminsCanAddMembers !== undefined) group.groupDetails.onlyAdminsCanAddMembers = onlyAdminsCanAddMembers;
+    if ((isAdmin || isOwner) && onlyAdminsCanMessage !== undefined) {
+      group.groupDetails.onlyAdminsCanMessage = onlyAdminsCanMessage;
+    }
+    if ((isAdmin || isOwner) && onlyAdminsCanAddMembers !== undefined) {
+      group.groupDetails.onlyAdminsCanAddMembers = onlyAdminsCanAddMembers;
+    }
 
+    group.markModified('groupDetails');
     await group.save();
 
     // Create and broadcast system notification message
@@ -155,7 +204,12 @@ const updateGroup = async (req, res) => {
       `${req.user.nickname || req.user.username} updated the group settings.`
     );
 
-    return res.json({ success: true, message: 'Group updated successfully.', group });
+    const populated = await getPopulatedGroup(group._id);
+    const io = req.app?.get('io');
+    if (io) {
+      io.to(group._id.toString()).emit('conversation:updated', { conversationId: group._id, conversation: populated });
+    }
+    return res.json({ success: true, message: 'Group updated successfully.', group: populated });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Error updating group.' });
   }
@@ -178,11 +232,10 @@ const addMembers = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Group not found.' });
     }
 
-    const isAdmin = group.groupDetails.admins.some((adminId) => adminId.toString() === currentUserId.toString());
-    const isOwner = group.groupDetails.owner.toString() === currentUserId.toString();
+    const canAdd = !group.groupDetails.onlyAdminsCanAddMembers || hasGroupPermission(group, currentUserId, 'addMembers');
 
-    if (group.groupDetails.onlyAdminsCanAddMembers && !isAdmin && !isOwner) {
-      return res.status(403).json({ success: false, message: 'Only admins can add members to this group.' });
+    if (!canAdd) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to add members to this group.' });
     }
 
     const newMembers = [];
@@ -236,8 +289,8 @@ const removeMember = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Group not found.' });
     }
 
-    const isOwner = group.groupDetails.owner.toString() === currentUserId.toString();
-    const isAdmin = group.groupDetails.admins.some((a) => a.toString() === currentUserId.toString());
+    const { isOwner, isAdmin } = isGroupOwnerOrAdmin(group, currentUserId);
+    const canRemove = isOwner || isAdmin || hasGroupPermission(group, currentUserId, 'removeMembers');
     const targetIsOwner = group.groupDetails.owner.toString() === memberId.toString();
     const targetIsAdmin = group.groupDetails.admins.some((a) => a.toString() === memberId.toString());
 
@@ -245,8 +298,8 @@ const removeMember = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Group owner cannot be removed.' });
     }
 
-    if (!isOwner && !isAdmin) {
-      return res.status(403).json({ success: false, message: 'Only admins can remove members.' });
+    if (!canRemove) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to remove members.' });
     }
 
     if (!isOwner && targetIsAdmin) {
@@ -255,6 +308,12 @@ const removeMember = async (req, res) => {
 
     group.participants = group.participants.filter((p) => p.toString() !== memberId.toString());
     group.groupDetails.admins = group.groupDetails.admins.filter((a) => a.toString() !== memberId.toString());
+    if (group.groupDetails.memberRoles) {
+      group.groupDetails.memberRoles.delete(memberId.toString());
+    }
+    if (group.groupDetails.memberTags) {
+      group.groupDetails.memberTags.delete(memberId.toString());
+    }
     if (group.unreadCounts) {
       group.unreadCounts.delete(memberId.toString());
     }
@@ -268,7 +327,13 @@ const removeMember = async (req, res) => {
       `${req.user.nickname || req.user.username} removed ${removedUser ? (removedUser.nickname || removedUser.username) : 'a user'} from the group.`
     );
 
-    return res.json({ success: true, message: 'Member removed successfully.' });
+    const populated = await getPopulatedGroup(group._id);
+    const io = req.app?.get('io');
+    if (io) {
+      io.to(group._id.toString()).emit('conversation:updated', { conversationId: group._id, conversation: populated });
+    }
+
+    return res.json({ success: true, message: 'Member removed successfully.', group: populated });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Error removing member.' });
   }
@@ -303,7 +368,13 @@ const promoteAdmin = async (req, res) => {
       );
     }
 
-    return res.json({ success: true, message: 'Member promoted to admin.' });
+    const populated = await getPopulatedGroup(group._id);
+    const io = req.app?.get('io');
+    if (io) {
+      io.to(group._id.toString()).emit('conversation:updated', { conversationId: group._id, conversation: populated });
+    }
+
+    return res.json({ success: true, message: 'Member promoted to admin.', group: populated });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Error promoting member.' });
   }
@@ -336,7 +407,13 @@ const demoteAdmin = async (req, res) => {
       `${demotedUser ? (demotedUser.nickname || demotedUser.username) : 'An admin'} was demoted to regular member.`
     );
 
-    return res.json({ success: true, message: 'Admin demoted to member.' });
+    const populated = await getPopulatedGroup(group._id);
+    const io = req.app?.get('io');
+    if (io) {
+      io.to(group._id.toString()).emit('conversation:updated', { conversationId: group._id, conversation: populated });
+    }
+
+    return res.json({ success: true, message: 'Admin demoted to member.', group: populated });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Error demoting admin.' });
   }
@@ -434,11 +511,8 @@ const generateInviteLink = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Group not found.' });
     }
 
-    const isAdmin = group.groupDetails.admins.some((a) => a.toString() === currentUserId.toString());
-    const isOwner = group.groupDetails.owner.toString() === currentUserId.toString();
-
-    if (!isAdmin && !isOwner) {
-      return res.status(403).json({ success: false, message: 'Only admins can generate invite links.' });
+    if (!hasGroupPermission(group, currentUserId, 'manageInvite')) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to generate invite links.' });
     }
 
     group.groupDetails.inviteCode = crypto.randomBytes(8).toString('hex');
@@ -495,6 +569,223 @@ const joinByInvite = async (req, res) => {
   }
 };
 
+// @desc Create custom role in group
+// @route POST /api/groups/:id/roles
+const createCustomRole = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, tag, color, permissions } = req.body;
+    const currentUserId = req.user._id;
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ success: false, message: 'Role name is required.' });
+    }
+
+    const group = await Conversation.findOne({ _id: id, type: 'group', participants: currentUserId });
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'Group not found.' });
+    }
+
+    if (!hasGroupPermission(group, currentUserId, 'manageRoles')) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to manage roles.' });
+    }
+
+    if (!Array.isArray(group.groupDetails.customRoles)) {
+      group.groupDetails.customRoles = [];
+    }
+
+    group.groupDetails.customRoles.push({
+      name: name.trim().slice(0, 30),
+      tag: (tag || '').trim().slice(0, 24),
+      color: (color || '#6366f1').trim(),
+      permissions: sanitizeRolePermissions(permissions)
+    });
+
+    await group.save();
+
+    const populated = await getPopulatedGroup(group._id);
+    const io = req.app?.get('io');
+    if (io) {
+      io.to(group._id.toString()).emit('conversation:updated', { conversationId: group._id, conversation: populated });
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: 'Custom role created.',
+      customRoles: populated?.groupDetails?.customRoles || group.groupDetails.customRoles,
+      group: populated
+    });
+  } catch (error) {
+    console.error('[Create Custom Role Error]', error);
+    return res.status(500).json({ success: false, message: 'Error creating custom role.' });
+  }
+};
+
+// @desc Update custom role in group
+// @route PUT /api/groups/:id/roles/:roleId
+const updateCustomRole = async (req, res) => {
+  try {
+    const { id, roleId } = req.params;
+    const { name, tag, color, permissions } = req.body;
+    const currentUserId = req.user._id;
+
+    const group = await Conversation.findOne({ _id: id, type: 'group', participants: currentUserId });
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'Group not found.' });
+    }
+
+    if (!hasGroupPermission(group, currentUserId, 'manageRoles')) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to manage roles.' });
+    }
+
+    const role = (group.groupDetails.customRoles || []).find((r) => r._id?.toString() === roleId.toString());
+    if (!role) {
+      return res.status(404).json({ success: false, message: 'Custom role not found.' });
+    }
+
+    if (name !== undefined && name.trim()) role.name = name.trim().slice(0, 30);
+    if (tag !== undefined) role.tag = tag.trim().slice(0, 24);
+    if (color !== undefined && color.trim()) role.color = color.trim();
+    if (permissions !== undefined) role.permissions = sanitizeRolePermissions(permissions);
+
+    await group.save();
+
+    const populated = await getPopulatedGroup(group._id);
+    const io = req.app?.get('io');
+    if (io) {
+      io.to(group._id.toString()).emit('conversation:updated', { conversationId: group._id, conversation: populated });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Custom role updated.',
+      customRoles: populated?.groupDetails?.customRoles || group.groupDetails.customRoles,
+      group: populated
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Error updating custom role.' });
+  }
+};
+
+// @desc Delete custom role in group
+// @route DELETE /api/groups/:id/roles/:roleId
+const deleteCustomRole = async (req, res) => {
+  try {
+    const { id, roleId } = req.params;
+    const currentUserId = req.user._id;
+
+    const group = await Conversation.findOne({ _id: id, type: 'group', participants: currentUserId });
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'Group not found.' });
+    }
+
+    if (!hasGroupPermission(group, currentUserId, 'manageRoles')) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to manage roles.' });
+    }
+
+    group.groupDetails.customRoles = (group.groupDetails.customRoles || []).filter(
+      (r) => r._id?.toString() !== roleId.toString()
+    );
+
+    if (group.groupDetails.memberRoles) {
+      for (const [uid, assignedRoleId] of group.groupDetails.memberRoles.entries()) {
+        if (assignedRoleId === roleId.toString()) {
+          group.groupDetails.memberRoles.delete(uid);
+        }
+      }
+      group.markModified('groupDetails.memberRoles');
+    }
+
+    await group.save();
+
+    const populated = await getPopulatedGroup(group._id);
+    const io = req.app?.get('io');
+    if (io) {
+      io.to(group._id.toString()).emit('conversation:updated', { conversationId: group._id, conversation: populated });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Custom role deleted.',
+      customRoles: populated?.groupDetails?.customRoles || group.groupDetails.customRoles,
+      group: populated
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Error deleting custom role.' });
+  }
+};
+
+// @desc Assign/clear custom role and/or tag for a group member
+// @route PUT /api/groups/:id/members/:memberId/role
+const assignMemberRoleAndTag = async (req, res) => {
+  try {
+    const { id, memberId } = req.params;
+    const { roleId, tag } = req.body;
+    const currentUserId = req.user._id;
+
+    const group = await Conversation.findOne({ _id: id, type: 'group', participants: currentUserId });
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'Group not found.' });
+    }
+
+    if (!hasGroupPermission(group, currentUserId, 'manageRoles')) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to assign roles or tags.' });
+    }
+
+    if (!group.participants.some((p) => p.toString() === memberId.toString())) {
+      return res.status(404).json({ success: false, message: 'Member not found in this group.' });
+    }
+
+    if (!group.groupDetails.memberRoles) {
+      group.groupDetails.memberRoles = new Map();
+    }
+    if (!group.groupDetails.memberTags) {
+      group.groupDetails.memberTags = new Map();
+    }
+
+    if (roleId !== undefined) {
+      if (!roleId) {
+        group.groupDetails.memberRoles.delete(memberId.toString());
+      } else {
+        const exists = (group.groupDetails.customRoles || []).some(
+          (r) => r._id?.toString() === roleId.toString()
+        );
+        if (!exists) {
+          return res.status(404).json({ success: false, message: 'Role not found.' });
+        }
+        group.groupDetails.memberRoles.set(memberId.toString(), roleId.toString());
+      }
+    }
+
+    if (tag !== undefined) {
+      const cleanTag = String(tag || '').trim().slice(0, 24);
+      if (!cleanTag) {
+        group.groupDetails.memberTags.delete(memberId.toString());
+      } else {
+        group.groupDetails.memberTags.set(memberId.toString(), cleanTag);
+      }
+    }
+
+    group.markModified('groupDetails.memberRoles');
+    group.markModified('groupDetails.memberTags');
+    await group.save();
+
+    const populated = await getPopulatedGroup(group._id);
+    const io = req.app?.get('io');
+    if (io) {
+      io.to(group._id.toString()).emit('conversation:updated', { conversationId: group._id, conversation: populated });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Member role & tag updated.',
+      group: populated
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Error updating member role & tag.' });
+  }
+};
+
 module.exports = {
   createGroup,
   getGroupDetails,
@@ -506,5 +797,9 @@ module.exports = {
   transferOwnership,
   leaveGroup,
   generateInviteLink,
-  joinByInvite
+  joinByInvite,
+  createCustomRole,
+  updateCustomRole,
+  deleteCustomRole,
+  assignMemberRoleAndTag
 };

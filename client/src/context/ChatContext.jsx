@@ -32,8 +32,12 @@ export const ChatProvider = ({ children }) => {
   }); // 'all', 'pinned', 'archived', 'groups'
   const [mainTab, setMainTab] = useState(() => {
     try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('invoiceId') || params.get('businessId')) {
+        return 'business';
+      }
       const saved = sessionStorage.getItem('pulse_main_tab');
-      const allowed = ['chats', 'updates', 'calls', 'communities', 'friend-match', 'explore-apps', 'settings'];
+      const allowed = ['chats', 'updates', 'calls', 'communities', 'friend-match', 'explore-apps', 'business', 'settings'];
       return allowed.includes(saved) ? saved : 'chats';
     } catch {
       return 'chats';
@@ -54,7 +58,34 @@ export const ChatProvider = ({ children }) => {
       return null;
     }
   });
+  const [selectedBusinessId, setSelectedBusinessId] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('businessId') || sessionStorage.getItem('pulse_selected_business_id') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [businessSubTab, setBusinessSubTab] = useState(() => {
+    try {
+      return sessionStorage.getItem('pulse_business_sub_tab') || 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
   const [isLiveAppOpen, setIsLiveAppOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (selectedBusinessId) sessionStorage.setItem('pulse_selected_business_id', selectedBusinessId);
+      else sessionStorage.removeItem('pulse_selected_business_id');
+    } catch {}
+  }, [selectedBusinessId]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('pulse_business_sub_tab', businessSubTab);
+    } catch {}
+  }, [businessSubTab]);
 
   useEffect(() => {
     try {
@@ -176,6 +207,14 @@ export const ChatProvider = ({ children }) => {
           })
         );
         setConversations(normalized);
+
+        if (activeId) {
+          const updatedActive = normalized.find((c) => c._id?.toString() === activeId.toString());
+          if (updatedActive) {
+            setActiveConversation(updatedActive);
+            activeConversationRef.current = updatedActive;
+          }
+        }
 
         // Restore previously open conversation on page refresh when on Chats tab
         if (isInitial && !activeConversationRef.current) {
@@ -1257,6 +1296,10 @@ export const ChatProvider = ({ children }) => {
         setSettingsSubTab,
         selectedExploreApp,
         setSelectedExploreApp,
+        selectedBusinessId,
+        setSelectedBusinessId,
+        businessSubTab,
+        setBusinessSubTab,
         isLiveAppOpen,
         setIsLiveAppOpen
       }}

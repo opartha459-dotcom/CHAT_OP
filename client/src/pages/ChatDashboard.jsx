@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useChat } from '../context/ChatContext';
 import { useAuth } from '../context/AuthContext';
 import { useStatus } from '../context/StatusContext';
@@ -9,11 +9,14 @@ import { ChatArea } from '../components/chat/ChatArea';
 import { AnnouncementBanner } from '../components/chat/AnnouncementBanner';
 import { FriendMatchTab } from '../components/chat/FriendMatchTab';
 import { ExploreAppsTab } from '../components/chat/ExploreAppsTab';
+import { BusinessWorkspace } from '../components/business/BusinessWorkspace';
+import { BusinessInvoicePreviewModal } from '../components/business/BusinessInvoicePreviewModal';
 
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 
 export const ChatDashboard = () => {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
+  const [sharedInvoiceData, setSharedInvoiceData] = useState(null);
   const {
     activeConversation,
     selectConversation,
@@ -70,6 +73,29 @@ export const ChatDashboard = () => {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [activeConversation, mainTab, activeUserId, createModalOpen, selectConversation, setMainTab]);
 
+  // Open shared invoice preview right inside the current tab without reload
+  useEffect(() => {
+    const handleOpenInvoice = async (e) => {
+      const invoiceId = e?.detail?.invoiceId;
+      if (!invoiceId || !token) return;
+      try {
+        const res = await fetch(`/api/business/invoices/${encodeURIComponent(invoiceId)}/view`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const d = await res.json();
+        if (d.success && d.invoice) {
+          setSharedInvoiceData({ invoice: d.invoice, business: d.business });
+        } else {
+          alert(d.message || 'Unable to open invoice.');
+        }
+      } catch {
+        alert('Network error loading invoice.');
+      }
+    };
+    window.addEventListener('pulse:open-invoice', handleOpenInvoice);
+    return () => window.removeEventListener('pulse:open-invoice', handleOpenInvoice);
+  }, [token]);
+
   return (
     <div className="h-screen h-[100dvh] w-full flex flex-col overflow-hidden bg-white dark:bg-slate-950 font-sans">
       {/* Announcement Banner */}
@@ -81,7 +107,7 @@ export const ChatDashboard = () => {
           className={`h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0 ${
             mainTab === 'settings'
               ? 'flex w-full md:w-auto md:opacity-100'
-              : mainTab === 'friend-match' || mainTab === 'explore-apps' || activeConversation
+              : mainTab === 'friend-match' || mainTab === 'explore-apps' || mainTab === 'business' || activeConversation
               ? `hidden md:flex ${
                   mainTab === 'explore-apps' && selectedExploreApp && isLiveAppOpen
                     ? 'md:w-0 md:opacity-0 md:pointer-events-none'
@@ -98,7 +124,7 @@ export const ChatDashboard = () => {
           className={`h-full flex-1 min-w-0 ${
             mainTab === 'settings'
               ? 'hidden md:flex'
-              : mainTab === 'friend-match' || mainTab === 'explore-apps' || activeConversation
+              : mainTab === 'friend-match' || mainTab === 'explore-apps' || mainTab === 'business' || activeConversation
               ? 'flex'
               : 'hidden md:flex'
           }`}
@@ -140,6 +166,10 @@ export const ChatDashboard = () => {
                 }}
               />
             </div>
+          ) : mainTab === 'business' ? (
+            <div className="w-full h-full bg-[#0B0F19] text-slate-100 flex flex-col min-w-0 overflow-hidden">
+              <BusinessWorkspace onBack={() => setMainTab('chats')} />
+            </div>
           ) : !canAccessAppPage(user, 'chats') ? (
             <PageAccessDenied
               pageName="Chats"
@@ -151,6 +181,14 @@ export const ChatDashboard = () => {
           )}
         </div>
       </div>
+
+      {sharedInvoiceData && (
+        <BusinessInvoicePreviewModal
+          invoice={sharedInvoiceData.invoice}
+          business={sharedInvoiceData.business}
+          onClose={() => setSharedInvoiceData(null)}
+        />
+      )}
     </div>
   );
 };

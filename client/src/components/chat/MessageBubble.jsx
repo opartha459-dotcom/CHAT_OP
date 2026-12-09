@@ -72,14 +72,23 @@ const RenderMessageContent = ({ content, isMe, onOpenJoinModal }) => {
             else if (part.startsWith('/join/')) href = `${window.location.origin}${part}`;
 
             const isJoinLink = part.toLowerCase().includes('/join/');
+            const invoiceMatch = href.match(/[?&]invoiceId=([a-fA-F0-9]{24})/i);
+            const sharedInvoiceId = invoiceMatch ? invoiceMatch[1] : null;
 
             return (
               <a
                 key={i}
                 href={href}
-                target="_blank"
-                rel="noopener noreferrer"
+                target={sharedInvoiceId || isJoinLink ? undefined : '_blank'}
+                rel={sharedInvoiceId || isJoinLink ? undefined : 'noopener noreferrer'}
                 onClick={(e) => {
+                  if (sharedInvoiceId) {
+                    e.preventDefault();
+                    window.dispatchEvent(
+                      new CustomEvent('pulse:open-invoice', { detail: { invoiceId: sharedInvoiceId } })
+                    );
+                    return;
+                  }
                   if (isJoinLink && groupInviteCode) {
                     e.preventDefault();
                     onOpenJoinModal(groupInviteCode);
