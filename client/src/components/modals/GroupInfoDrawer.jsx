@@ -33,6 +33,7 @@ import { useCall } from '../../context/CallContext';
 import { useSocket } from '../../context/SocketContext';
 import { Avatar } from '../common/Avatar';
 import { GroupAvatarPicker } from '../common/GroupAvatarPicker';
+import { OldDataRequestBox } from '../common/OldDataRequestBox';
 import { shareContent, copyToClipboard } from '../../utils/share';
 
 export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
@@ -1197,6 +1198,54 @@ export const GroupInfoDrawer = ({ isOpen, onClose, group }) => {
               )}
             </div>
           </div>
+
+          {/* Owner / Admin: Old Data Request, Clean History & Move to Trash DB */}
+          {(isOwner || isAdmin) && (
+            <div className="space-y-3 pt-2">
+              <OldDataRequestBox
+                title="Request Old Group Data"
+                subtitle="Request historical messages or member data from PulseChat Admin for a specific duration."
+                baseEndpoint={`/api/groups/${group._id}/old-data-requests`}
+                categories={[
+                  { id: 'messages', label: 'Messages' },
+                  { id: 'members', label: 'Members' },
+                  { id: 'pinned_messages', label: 'Pinned Messages' }
+                ]}
+              />
+
+              <div className="p-3 rounded-2xl bg-rose-950/20 border border-rose-900/40 flex items-center justify-between gap-3">
+                <div className="text-[11px] text-rose-200/80">
+                  Moves this group to Trash DB. Only PulseChat Super Admin can restore or permanently delete it.
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm('Clean & move this group to Trash DB? Only PulseChat Super Admin can permanently delete or restore it.')) return;
+                    try {
+                      const res = await fetch(`/api/groups/${group._id}`, {
+                        method: 'DELETE',
+                        headers: authHeaders(),
+                        credentials: 'include'
+                      });
+                      const d = await res.json();
+                      if (d.success) {
+                        selectConversation(null);
+                        await fetchConversations();
+                        onClose();
+                      } else {
+                        setFeedback(d.message || 'Failed to delete group.');
+                      }
+                    } catch {
+                      setFeedback('Failed to delete group.');
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer shrink-0"
+                >
+                  Clean &amp; Delete Group
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Leave Group Button */}
           <div className="pt-2">

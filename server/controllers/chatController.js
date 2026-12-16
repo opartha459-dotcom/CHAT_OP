@@ -12,7 +12,8 @@ const getConversations = async (req, res) => {
     // Find all conversations where user is a participant and not deleted
     const conversations = await Conversation.find({
       participants: currentUserId,
-      deletedFor: { $ne: currentUserId }
+      deletedFor: { $ne: currentUserId },
+      isDeleted: { $ne: true }
     })
       .populate('participants', 'username nickname avatar status lastSeen privacySettings e2eePublicKey')
       .populate({

@@ -266,6 +266,9 @@ const updateBusinessProfile = async (req, res) => {
         b[f] = typeof req.body[f] === 'string' ? req.body[f].trim() : req.body[f];
       }
     }
+    if (req.body.logo !== undefined && req.body.logoUrl === undefined) {
+      b.logoUrl = typeof req.body.logo === 'string' ? req.body.logo.trim() : '';
+    }
     if (req.body.gstin !== undefined || req.body.state !== undefined) {
       b.stateCode = resolveStateCode(b.state, b.gstin);
     }
@@ -880,6 +883,193 @@ const requestBusinessAccess = async (req, res) => {
   }
 };
 
+// POST /api/business/:businessId/clean (Owner only)
+const cleanBusinessHistory = async (req, res) => {
+  try {
+    const businessId = req.business._id;
+    const targets = Array.isArray(req.body?.targets) && req.body.targets.length > 0
+      ? req.body.targets
+      : ['all'];
+    const cleanAll = targets.includes('all');
+
+    const BusinessAnnouncement = require('../models/BusinessAnnouncement');
+    const BusinessStory = require('../models/BusinessStory');
+    const BusinessRecurringRule = require('../models/BusinessRecurringRule');
+
+    const summary = {};
+    if (cleanAll || targets.includes('invoices')) {
+      const r = await BusinessInvoice.deleteMany({ business: businessId });
+      summary.invoices = r.deletedCount || 0;
+    }
+    if (cleanAll || targets.includes('payments')) {
+      const r = await BusinessPayment.deleteMany({ business: businessId });
+      summary.payments = r.deletedCount || 0;
+    }
+    if (cleanAll || targets.includes('inventory')) {
+      const r = await BusinessInventoryTransaction.deleteMany({ business: businessId });
+      summary.inventory = r.deletedCount || 0;
+    }
+    if (cleanAll || targets.includes('announcements')) {
+      const r = await BusinessAnnouncement.deleteMany({ business: businessId });
+      summary.announcements = r.deletedCount || 0;
+    }
+    if (cleanAll || targets.includes('stories')) {
+      const r = await BusinessStory.deleteMany({ business: businessId });
+      summary.stories = r.deletedCount || 0;
+    }
+    if (cleanAll || targets.includes('audit_logs')) {
+      const r = await BusinessAuditLog.deleteMany({ business: businessId });
+      summary.auditLogs = r.deletedCount || 0;
+    }
+    if (cleanAll || targets.includes('automation')) {
+      const r = await BusinessRecurringRule.deleteMany({ business: businessId });
+      summary.automationRules = r.deletedCount || 0;
+    }
+
+    await logBusinessAction(
+      businessId,
+      req.user._id,
+      'clean_business_history',
+      'business',
+      businessId,
+      `Cleaned business history (${targets.join(', ')})`
+    );
+
+    return res.json({ success: true, message: 'Selected business history cleaned.', summary });
+  } catch (err) {
+    console.error('[business] cleanBusinessHistory:', err);
+    return res.status(500).json({ success: false, message: 'Failed to clean business history.' });
+  }
+};
+
+// DELETE /api/business/:businessId (Owner moves Business to Trash DB; Super Admin permanently deletes)
+const softDeleteBusiness = async (req, res) => {
+  try {
+    const b = req.business;
+    b.status = 'deleted';
+    b.statusReason = String(req.body?.reason || 'Deleted by business owner').trim();
+    b.deletedAt = new Date();
+    b.deletedBy = req.user._id;
+    await b.save();
+
+    await logBusinessAction(
+      b._id,
+      req.user._id,
+      'move_to_trash',
+      'business',
+      b._id,
+      'Business moved to Trash DB by owner'
+    );
+
+    return res.json({
+      success: true,
+      message: 'Business moved to Trash DB. Only PulseChat Super Admin can permanently delete or restore it.'
+    });
+  } catch (err) {
+    console.error('[business] softDeleteBusiness:', err);
+    return res.status(500).json({ success: false, message: 'Failed to move business to Trash.' });
+  }
+};
+
+// POST /api/business/:businessId/old-data-requests (Owner requests old business data)
+const requestBusinessOldData = async (req, res) => {
+  try {
+    const EntityDataRequest = require('../models/EntityDataRequest');
+    const { resolveDurationRange } = require('../utils/durationHelper');
+    const { durationPreset = '1_year', dateFrom, dateTo, categories = ['invoices', 'customers', 'products', 'payments'], reason = '' } = req.body;
+
+    const range = resolveDurationRange({ durationPreset, dateFrom, dateTo });
+    const doc = await EntityDataRequest.create({
+      entityType: 'business',
+      business: req.business._id,
+      entityName: req.business.name,
+      requestedBy: req.user._id,
+      durationPreset: range.durationPreset,
+      dateFrom: range.dateFrom,
+      dateTo: range.dateTo,
+      requestedCategories: Array.isArray(categories) && categories.length > 0 ? categories : ['invoices', 'customers', 'products', 'payments'],
+      reason: String(reason || '').trim().slice(0, 500)
+    });
+
+    await logBusinessAction(req.business._id, req.user._id, 'request_old_data', 'business', doc._id, `Requested old business data (${range.durationPreset})`);
+    return res.status(201).json({ success: true, request: doc });
+  } catch (err) {
+    console.error('[business] requestBusinessOldData:', err);
+    return res.status(500).json({ success: false, message: 'Failed to submit old data request.' });
+  }
+};
+
+// GET /api/business/:businessId/old-data-requests
+const getBusinessOldDataRequests = async (req, res) => {
+  try {
+    const EntityDataRequest = require('../models/EntityDataRequest');
+    const requests = await EntityDataRequest.find({
+      entityType: 'business',
+      business: req.business._id
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+    return res.json({ success: true, requests });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to load old data requests.' });
+  }
+};
+
+// GET /api/business/:businessId/old-data-requests/:reqId/download
+const downloadBusinessOldData = async (req, res) => {
+  try {
+    const EntityDataRequest = require('../models/EntityDataRequest');
+    const { buildDateFilter } = require('../utils/durationHelper');
+    const requestDoc = await EntityDataRequest.findOne({
+      _id: req.params.reqId,
+      entityType: 'business',
+      business: req.business._id
+    }).lean();
+
+    if (!requestDoc) return res.status(404).json({ success: false, message: 'Request not found.' });
+    if (requestDoc.status !== 'approved') {
+      return res.status(403).json({ success: false, message: 'Request has not been approved by PulseChat Admin yet.' });
+    }
+
+    const cats = requestDoc.requestedCategories || [];
+    const createdFilter = buildDateFilter('createdAt', requestDoc.dateFrom, requestDoc.dateTo);
+    const invoiceDateFilter = buildDateFilter('invoiceDate', requestDoc.dateFrom, requestDoc.dateTo);
+
+    const payload = {
+      business: { id: req.business._id, name: req.business.name, businessCode: req.business.businessCode },
+      durationPreset: requestDoc.durationPreset,
+      dateFrom: requestDoc.dateFrom,
+      dateTo: requestDoc.dateTo,
+      exportedAt: new Date().toISOString(),
+      data: {}
+    };
+
+    if (cats.includes('invoices')) {
+      payload.data.invoices = await BusinessInvoice.find({ business: req.business._id, ...invoiceDateFilter }).sort({ invoiceDate: -1 }).lean();
+    }
+    if (cats.includes('customers')) {
+      payload.data.customers = await BusinessCustomer.find({ business: req.business._id, ...createdFilter }).sort({ createdAt: -1 }).lean();
+    }
+    if (cats.includes('products')) {
+      payload.data.products = await BusinessProduct.find({ business: req.business._id, ...createdFilter }).sort({ createdAt: -1 }).lean();
+    }
+    if (cats.includes('payments')) {
+      payload.data.payments = await BusinessPayment.find({ business: req.business._id, ...createdFilter }).sort({ createdAt: -1 }).lean();
+    }
+    if (cats.includes('inventory')) {
+      payload.data.inventoryTransactions = await BusinessInventoryTransaction.find({ business: req.business._id, ...createdFilter }).sort({ createdAt: -1 }).lean();
+    }
+    if (cats.includes('audit_logs')) {
+      payload.data.auditLogs = await BusinessAuditLog.find({ business: req.business._id, ...createdFilter }).sort({ createdAt: -1 }).lean();
+    }
+
+    return res.json({ success: true, exportPackage: payload });
+  } catch (err) {
+    console.error('[business] downloadBusinessOldData:', err);
+    return res.status(500).json({ success: false, message: 'Failed to export approved old business data.' });
+  }
+};
+
 module.exports = {
   logBusinessAction,
   getBusinessPresets,
@@ -904,5 +1094,10 @@ module.exports = {
   getBusinessStaff,
   addBusinessStaff,
   updateBusinessStaff,
-  removeBusinessStaff
+  removeBusinessStaff,
+  cleanBusinessHistory,
+  softDeleteBusiness,
+  requestBusinessOldData,
+  getBusinessOldDataRequests,
+  downloadBusinessOldData
 };

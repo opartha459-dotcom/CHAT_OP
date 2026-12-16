@@ -18,13 +18,71 @@ const DICEBEAR_STYLES = [
 ];
 const DEFAULT_SEEDS = ['Alice', 'Orbit', 'Pulse', 'Nova', 'Atlas', 'Echo', 'Zephyr', 'Pixel'];
 
-function buildPresetList(batchIndex = 0) {
+export function buildPresetList(batchIndex = 0, preferredStyle = null) {
   return DEFAULT_SEEDS.map((seed, idx) => {
-    const style = DICEBEAR_STYLES[(idx + batchIndex * 3) % DICEBEAR_STYLES.length];
+    const style = preferredStyle || DICEBEAR_STYLES[(idx + batchIndex * 3) % DICEBEAR_STYLES.length];
     const finalSeed = batchIndex > 0 ? `${seed}-${batchIndex}` : seed;
     return `https://api.dicebear.com/9.x/${style}/svg?seed=${encodeURIComponent(finalSeed)}`;
   });
 }
+
+export const FreeAvatarPresetGrid = ({
+  value,
+  onSelect,
+  title = 'Choose a Free Avatar',
+  preferredStyle = null,
+  columnsClass = 'grid-cols-4 sm:grid-cols-8',
+  maxHeightClass = 'max-h-40'
+}) => {
+  const [presets, setPresets] = useState(() => buildPresetList(0, preferredStyle));
+  const [batchCount, setBatchCount] = useState(1);
+
+  const handleLoadMore = () => {
+    const nextBatch = batchCount;
+    setPresets((prev) => [...prev, ...buildPresetList(nextBatch, preferredStyle)]);
+    setBatchCount((c) => c + 1);
+  };
+
+  return (
+    <div className="space-y-2">
+      {title && (
+        <span className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+          {title}
+        </span>
+      )}
+      <div className={`${maxHeightClass} overflow-y-auto pr-0.5`}>
+        <div className={`grid ${columnsClass} gap-1.5`}>
+          {presets.map((url) => {
+            const selected = value === url;
+            return (
+              <button
+                key={url}
+                type="button"
+                onClick={() => onSelect?.(url)}
+                className={`aspect-square rounded-xl overflow-hidden border transition cursor-pointer bg-slate-950 ${
+                  selected
+                    ? 'border-violet-500 ring-2 ring-violet-500/50 scale-105'
+                    : 'border-slate-800 hover:border-slate-600'
+                }`}
+                title="Select free avatar"
+              >
+                <img src={url} alt="" className="w-full h-full object-cover" />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={handleLoadMore}
+        className="w-full py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 text-slate-300 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition border border-slate-700/60"
+      >
+        <RefreshCw className="w-3 h-3" />
+        <span>Load More Avatars</span>
+      </button>
+    </div>
+  );
+};
 
 export const GroupAvatarPicker = ({ value, onChange }) => {
   const { user, token } = useAuth();

@@ -3579,6 +3579,199 @@ const getAdminPlatformMedia = async (req, res) => {
   }
 };
 
+// GET /api/admin/trash/entities (Businesses & Groups in Trash DB)
+const getTrashEntities = async (req, res) => {
+  try {
+    const Business = require('../models/Business');
+    const Conversation = require('../models/Conversation');
+    const [trashedBusinesses, trashedGroups] = await Promise.all([
+      Business.find({ status: 'deleted' })
+        .populate('owner', 'username nickname email')
+        .populate('deletedBy', 'username nickname')
+        .sort({ deletedAt: -1, updatedAt: -1 })
+        .lean(),
+      Conversation.find({ type: 'group', isDeleted: true })
+        .populate('groupDetails.owner', 'username nickname email')
+        .populate('deletedBy', 'username nickname')
+        .sort({ deletedAt: -1, updatedAt: -1 })
+        .lean()
+    ]);
+    return res.json({ success: true, businesses: trashedBusinesses, groups: trashedGroups });
+  } catch (err) {
+    console.error('[admin] getTrashEntities:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load trashed businesses and groups.' });
+  }
+};
+
+// POST /api/admin/trash/entities/:entityType/:id/restore
+const restoreTrashEntity = async (req, res) => {
+  try {
+    const { entityType, id } = req.params;
+    if (entityType === 'business') {
+      const Business = require('../models/Business');
+      const b = await Business.findByIdAndUpdate(
+        id,
+        { $set: { status: 'active', statusReason: 'Restored by Admin', deletedAt: null, deletedBy: null } },
+        { new: true }
+      );
+      if (!b) return res.status(404).json({ success: false, message: 'Business not found.' });
+      await AuditLog.create({ admin: req.user._id, action: 'restore_trash_business', details: `Restored business "${b.name}"`, ipAddress: req.ip }).catch(() => {});
+      return res.json({ success: true, message: `Business "${b.name}" restored.`, business: b });
+    }
+    if (entityType === 'group') {
+      const Conversation = require('../models/Conversation');
+      const g = await Conversation.findByIdAndUpdate(
+        id,
+        { $set: { isDeleted: false, deletedAt: null, deletedBy: null } },
+        { new: true }
+      );
+      if (!g) return res.status(404).json({ success: false, message: 'Group not found.' });
+      await AuditLog.create({ admin: req.user._id, action: 'restore_trash_group', details: `Restored group "${g.groupDetails?.name || g._id}"`, ipAddress: req.ip }).catch(() => {});
+      return res.json({ success: true, message: `Group "${g.groupDetails?.name || 'Group'}" restored.`, group: g });
+    }
+    return res.status(400).json({ success: false, message: 'Invalid entity type.' });
+  } catch (err) {
+    console.error('[admin] restoreTrashEntity:', err);
+    return res.status(500).json({ success: false, message: 'Failed to restore entity.' });
+  }
+};
+
+// DELETE /api/admin/trash/entities/:entityType/:id/purge (Super Admin Permanent Delete)
+const purgeTrashEntity = async (req, res) => {
+  try {
+    const { entityType, id } = req.params;
+    if (entityType === 'business') {
+      const Business = require('../models/Business');
+      const BusinessMember = require('../models/BusinessMember');
+      const BusinessCustomer = require('../models/BusinessCustomer');
+      const BusinessProduct = require('../models/BusinessProduct');
+      const BusinessInventoryTransaction = require('../models/BusinessInventoryTransaction');
+      const BusinessInvoice = require('../models/BusinessInvoice');
+      const BusinessPayment = require('../models/BusinessPayment');
+      const BusinessAnnouncement = require('../models/BusinessAnnouncement');
+      const BusinessStory = require('../models/BusinessStory');
+      const BusinessAuditLog = require('../models/BusinessAuditLog');
+      const BusinessRecurringRule = require('../models/BusinessRecurringRule');
+      const EntityDataRequest = require('../models/EntityDataRequest');
+
+      const b = await Business.findById(id).lean();
+      if (!b) return res.status(404).json({ success: false, message: 'Business not found.' });
+
+      await Promise.all([
+        BusinessMember.deleteMany({ business: id }),
+        BusinessCustomer.deleteMany({ business: id }),
+        BusinessProduct.deleteMany({ business: id }),
+        BusinessInventoryTransaction.deleteMany({ business: id }),
+        BusinessInvoice.deleteMany({ business: id }),
+        BusinessPayment.deleteMany({ business: id }),
+        BusinessAnnouncement.deleteMany({ business: id }),
+        BusinessStory.deleteMany({ business: id }),
+        BusinessAuditLog.deleteMany({ business: id }),
+        BusinessRecurringRule.deleteMany({ business: id }),
+        EntityDataRequest.deleteMany({ business: id }),
+        Business.findByIdAndDelete(id)
+      ]);
+
+      await AuditLog.create({ admin: req.user._id, action: 'purge_trash_business', details: `Permanently deleted business "${b.name}"`, ipAddress: req.ip }).catch(() => {});
+      return res.json({ success: true, message: `Business "${b.name}" permanently deleted.` });
+    }
+    if (entityType === 'group') {
+      const Conversation = require('../models/Conversation');
+      const Message = require('../models/Message');
+      const EntityDataRequest = require('../models/EntityDataRequest');
+      const g = await Conversation.findById(id).lean();
+      if (!g) return res.status(404).json({ success: false, message: 'Group not found.' });
+
+      await Promise.all([
+        Message.deleteMany({ conversation: id }),
+        EntityDataRequest.deleteMany({ group: id }),
+        Conversation.findByIdAndDelete(id)
+      ]);
+      await AuditLog.create({ admin: req.user._id, action: 'purge_trash_group', details: `Permanently deleted group "${g.groupDetails?.name || id}"`, ipAddress: req.ip }).catch(() => {});
+      return res.json({ success: true, message: `Group "${g.groupDetails?.name || 'Group'}" permanently deleted.` });
+    }
+    return res.status(400).json({ success: false, message: 'Invalid entity type.' });
+  } catch (err) {
+    console.error('[admin] purgeTrashEntity:', err);
+    return res.status(500).json({ success: false, message: 'Failed to permanently delete entity.' });
+  }
+};
+
+// GET /api/admin/entity-data-requests (Business & Group Old Data Requests)
+const getEntityDataRequests = async (req, res) => {
+  try {
+    const EntityDataRequest = require('../models/EntityDataRequest');
+    const requests = await EntityDataRequest.find({})
+      .populate('requestedBy', 'username nickname email')
+      .populate('business', 'name businessCode status')
+      .populate('group', 'groupDetails.name isDeleted')
+      .populate('decidedBy', 'username')
+      .sort({ createdAt: -1 })
+      .lean();
+    return res.json({ success: true, requests });
+  } catch (err) {
+    console.error('[admin] getEntityDataRequests:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load entity data requests.' });
+  }
+};
+
+// POST /api/admin/entity-data-requests/:id/resolve (Admin approves with selected duration or rejects)
+const resolveEntityDataRequest = async (req, res) => {
+  try {
+    const EntityDataRequest = require('../models/EntityDataRequest');
+    const { resolveDurationRange } = require('../utils/durationHelper');
+    const { action, adminNote = '', durationPreset, dateFrom, dateTo } = req.body;
+    if (!['approve', 'reject'].includes(action)) {
+      return res.status(400).json({ success: false, message: 'Action must be approve or reject.' });
+    }
+
+    const requestDoc = await EntityDataRequest.findById(req.params.id);
+    if (!requestDoc) return res.status(404).json({ success: false, message: 'Data request not found.' });
+
+    if (action === 'approve') {
+      const range = resolveDurationRange({
+        durationPreset: durationPreset || requestDoc.durationPreset || '1_year',
+        dateFrom: dateFrom !== undefined ? dateFrom : requestDoc.dateFrom,
+        dateTo: dateTo !== undefined ? dateTo : requestDoc.dateTo
+      });
+      requestDoc.durationPreset = range.durationPreset;
+      requestDoc.dateFrom = range.dateFrom;
+      requestDoc.dateTo = range.dateTo;
+      requestDoc.status = 'approved';
+      requestDoc.deliveredAt = new Date();
+    } else {
+      requestDoc.status = 'rejected';
+    }
+
+    requestDoc.adminNote = String(adminNote || '').trim();
+    requestDoc.decidedBy = req.user._id;
+    requestDoc.decidedAt = new Date();
+    await requestDoc.save();
+
+    await Notification.create({
+      recipient: requestDoc.requestedBy,
+      sender: req.user._id,
+      type: 'system',
+      title: `${requestDoc.entityType === 'business' ? 'Business' : 'Group'} Old Data Request ${action === 'approve' ? 'Approved' : 'Rejected'}`,
+      body: action === 'approve'
+        ? `Your old data request for "${requestDoc.entityName}" (${requestDoc.durationPreset.replace('_', ' ')}) is ready to download.`
+        : `Your old data request for "${requestDoc.entityName}" was rejected.${requestDoc.adminNote ? ` Reason: ${requestDoc.adminNote}` : ''}`
+    }).catch(() => {});
+
+    await AuditLog.create({
+      admin: req.user._id,
+      action: `entity_data_request_${action}`,
+      details: `${action} old data request for ${requestDoc.entityType} "${requestDoc.entityName}" (${requestDoc.durationPreset})`,
+      ipAddress: req.ip
+    }).catch(() => {});
+
+    return res.json({ success: true, request: requestDoc });
+  } catch (err) {
+    console.error('[admin] resolveEntityDataRequest:', err);
+    return res.status(500).json({ success: false, message: 'Failed to resolve data request.' });
+  }
+};
+
 module.exports = {
   getAdminStories,
   getAdminStoryReplies,
@@ -3645,5 +3838,10 @@ module.exports = {
   cancelMaintenanceSchedule,
   deleteMaintenanceHistory,
   deleteSingleMaintenance,
-  getAdminPlatformMedia
+  getAdminPlatformMedia,
+  getTrashEntities,
+  restoreTrashEntity,
+  purgeTrashEntity,
+  getEntityDataRequests,
+  resolveEntityDataRequest
 };

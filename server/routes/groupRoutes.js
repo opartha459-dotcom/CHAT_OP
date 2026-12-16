@@ -15,7 +15,12 @@ const {
   createCustomRole,
   updateCustomRole,
   deleteCustomRole,
-  assignMemberRoleAndTag
+  assignMemberRoleAndTag,
+  cleanGroupHistory,
+  softDeleteGroup,
+  requestGroupOldData,
+  getGroupOldDataRequests,
+  downloadGroupOldData
 } = require('../controllers/groupController');
 const { protect } = require('../middlewares/auth');
 const { checkFeature } = require('../middlewares/checkFeature');
@@ -37,5 +42,10 @@ router.post('/:id/roles', protect, createCustomRole);
 router.put('/:id/roles/:roleId', protect, updateCustomRole);
 router.delete('/:id/roles/:roleId', protect, deleteCustomRole);
 router.put('/:id/members/:memberId/role', protect, assignMemberRoleAndTag);
+router.post('/:id/clean', protect, cleanGroupHistory);
+router.delete('/:id', protect, softDeleteGroup);
+router.post('/:id/old-data-requests', protect, requestGroupOldData);
+router.get('/:id/old-data-requests', protect, getGroupOldDataRequests);
+router.get('/:id/old-data-requests/:reqId/download', protect, downloadGroupOldData);
 
 module.exports = router;

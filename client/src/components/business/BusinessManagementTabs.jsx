@@ -9,6 +9,8 @@ import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { BusinessInvoicePreviewModal } from './BusinessInvoicePreviewModal';
 import { CreateStatusModal } from '../status/CreateStatusModal';
 import { ImageCropModal } from '../common/ImageCropModal';
+import { FreeAvatarPresetGrid } from '../common/GroupAvatarPicker';
+import { OldDataRequestBox } from '../common/OldDataRequestBox';
 
 const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -696,6 +698,7 @@ export const BusinessSettingsTab = ({ business, onUpdated, presets }) => {
   const [form, setForm] = useState({
     name: business.name || '',
     legalName: business.legalName || '',
+    logo: business.logo || '',
     phone: business.phone || '',
     email: business.email || '',
     address: business.address || '',
@@ -729,6 +732,54 @@ export const BusinessSettingsTab = ({ business, onUpdated, presets }) => {
   const [upiError, setUpiError] = useState('');
   const [cropModalOpen, setCropModalOpen] = useState(false);
   const [cropSrc, setCropSrc] = useState('');
+  const [logoCropOpen, setLogoCropOpen] = useState(false);
+  const [logoCropSrc, setLogoCropSrc] = useState('');
+  const [cleanTargets, setCleanTargets] = useState(['invoices', 'payments', 'inventory', 'announcements', 'stories', 'audit_logs']);
+  const [cleaning, setCleaning] = useState(false);
+  const [cleanMsg, setCleanMsg] = useState('');
+  const [deletingBiz, setDeletingBiz] = useState(false);
+
+  const handleCleanBusiness = async () => {
+    if (cleanTargets.length === 0) return;
+    if (!window.confirm('Clean selected business history records?')) return;
+    setCleaning(true);
+    setCleanMsg('');
+    try {
+      const res = await fetch(`/api/business/${business._id}/clean`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ targets: cleanTargets })
+      });
+      const d = await res.json();
+      setCleanMsg(d.message || (d.success ? 'History cleaned.' : 'Failed to clean history.'));
+    } catch {
+      setCleanMsg('Failed to clean history.');
+    } finally {
+      setCleaning(false);
+    }
+  };
+
+  const handleMoveBusinessToTrash = async () => {
+    if (!window.confirm(`Move "${business.name}" to Trash DB? Only PulseChat Super Admin can permanently delete or restore it.`)) return;
+    setDeletingBiz(true);
+    try {
+      const res = await fetch(`/api/business/${business._id}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ reason: 'Moved to Trash by owner' })
+      });
+      const d = await res.json();
+      if (d.success) {
+        window.location.reload();
+      } else {
+        setSaveError(d.message || 'Failed to move business to Trash.');
+      }
+    } catch {
+      setSaveError('Failed to move business to Trash.');
+    } finally {
+      setDeletingBiz(false);
+    }
+  };
   const [cssAdjustOpen, setCssAdjustOpen] = useState(false);
   const [draftTransform, setDraftTransform] = useState({ scale: 1, rotation: 0, offsetX: 0, offsetY: 0 });
 
@@ -798,6 +849,69 @@ export const BusinessSettingsTab = ({ business, onUpdated, presets }) => {
         <input placeholder="Invoice Prefix (e.g. INV)" value={form.invoiceSettings.prefix} onChange={(e) => setForm((f) => ({ ...f, invoiceSettings: { ...f.invoiceSettings, prefix: e.target.value.toUpperCase() } }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
         <input placeholder="Payment Instructions (UPI / Bank)" value={form.invoiceSettings.paymentInstructions} onChange={(e) => setForm((f) => ({ ...f, invoiceSettings: { ...f.invoiceSettings, paymentInstructions: e.target.value } }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
         <input placeholder="Terms & Conditions" value={form.invoiceSettings.termsAndConditions} onChange={(e) => setForm((f) => ({ ...f, invoiceSettings: { ...f.invoiceSettings, termsAndConditions: e.target.value } }))} className="sm:col-span-2 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+      </div>
+
+      {/* Business Logo Picker (Free Avatars + Load More + Upload) */}
+      <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2.5">
+            {form.logo ? (
+              <img src={form.logo} alt="Business Logo" className="w-10 h-10 rounded-xl object-cover bg-slate-900 border border-slate-700" />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-orange-500/20 text-orange-300 flex items-center justify-center font-bold">
+                {form.name?.[0] || 'B'}
+              </div>
+            )}
+            <div>
+              <div className="font-semibold text-white">Business Logo</div>
+              <div className="text-[11px] text-slate-400">Pick a free logo below or upload your own</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="biz-settings-logo-file"
+              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" /> Upload Logo
+            </label>
+            <input
+              id="biz-settings-logo-file"
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  if (typeof reader.result === 'string') {
+                    setLogoCropSrc(reader.result);
+                    setLogoCropOpen(true);
+                  }
+                };
+                reader.readAsDataURL(file);
+              }}
+            />
+            {form.logo && (
+              <button
+                type="button"
+                onClick={() => setForm((f) => ({ ...f, logo: '' }))}
+                className="text-rose-400 hover:text-rose-300 text-[11px] cursor-pointer"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
+        <FreeAvatarPresetGrid
+          value={form.logo}
+          onSelect={(url) => setForm((f) => ({ ...f, logo: url }))}
+          title="Free Business Logos (Click to select)"
+          preferredStyle="shapes"
+          columnsClass="grid-cols-4 sm:grid-cols-8"
+          maxHeightClass="max-h-36"
+        />
       </div>
 
       {upiQrEnabled ? (
@@ -947,6 +1061,55 @@ export const BusinessSettingsTab = ({ business, onUpdated, presets }) => {
       <div className="flex justify-end">
         <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer">Save Business Settings</button>
       </div>
+
+      {/* Old Business Data Request (with Duration) */}
+      <OldDataRequestBox
+        title="Request Old Business Data"
+        subtitle="Request historical invoices, customers, products, or payments from PulseChat Admin for a specific duration."
+        baseEndpoint={`/api/business/${business._id}/old-data-requests`}
+        categories={[
+          { id: 'invoices', label: 'Invoices' },
+          { id: 'customers', label: 'Customers' },
+          { id: 'products', label: 'Products' },
+          { id: 'payments', label: 'Payments' },
+          { id: 'inventory', label: 'Inventory Logs' },
+          { id: 'audit_logs', label: 'Audit Logs' }
+        ]}
+      />
+
+      {/* Clean & Delete Business (Automatically moves to Trash DB) */}
+      <div className="p-3.5 rounded-xl bg-rose-950/20 border border-rose-900/40 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="font-bold text-rose-300 flex items-center gap-1.5">
+            <Trash2 className="w-4 h-4" />
+            <span>Clean &amp; Delete Business</span>
+          </div>
+          <p className="text-[11px] text-rose-200/75 mt-0.5">
+            Automatically moves this business and its history to Trash DB. Only PulseChat Super Admin can restore or permanently delete it.
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={deletingBiz}
+          onClick={handleMoveBusinessToTrash}
+          className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+        >
+          {deletingBiz ? 'Moving to Trash...' : 'Clean & Delete Business'}
+        </button>
+      </div>
+      <ImageCropModal
+        isOpen={logoCropOpen}
+        onClose={() => {
+          setLogoCropOpen(false);
+          setLogoCropSrc('');
+        }}
+        imageSrc={logoCropSrc}
+        initialAspectRatio="1:1"
+        token={token}
+        uploadEndpoint="/api/users/upload"
+        title="Crop Business Logo"
+        onCropComplete={(finalUrl) => setForm((f) => ({ ...f, logo: finalUrl }))}
+      />
       <ImageCropModal
         isOpen={cropModalOpen}
         onClose={() => {

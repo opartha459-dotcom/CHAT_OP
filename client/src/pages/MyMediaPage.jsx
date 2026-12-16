@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useFeatureFlags } from '../context/FeatureFlagsContext';
 import { ImageCropModal, parseCssImageUrl } from '../components/common/ImageCropModal';
+import { FreeAvatarPresetGrid } from '../components/common/GroupAvatarPicker';
 
 export const MyMediaPage = () => {
   const navigate = useNavigate();
@@ -426,7 +427,7 @@ export const MyMediaPage = () => {
                 </div>
 
                 {filteredAvatars.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-4 text-center">No profile images uploaded yet.</p>
+                  <p className="text-xs text-slate-500 py-2 text-center">No profile images uploaded yet.</p>
                 ) : viewMode === 'grid' ? (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
                     {filteredAvatars.map((url) => {
@@ -554,6 +555,15 @@ export const MyMediaPage = () => {
                     })}
                   </div>
                 )}
+                <div className="pt-3 border-t border-slate-800/80">
+                  <FreeAvatarPresetGrid
+                    value={data.profile.currentAvatar}
+                    onSelect={(url) => setAsProfileAvatar(url)}
+                    title="Choose a Free Profile Avatar (Load More)"
+                    columnsClass="grid-cols-4 sm:grid-cols-8"
+                    maxHeightClass="max-h-36"
+                  />
+                </div>
               </section>
             )}
 
@@ -717,6 +727,16 @@ export const MyMediaPage = () => {
                             })}
                           </div>
                         )}
+                        <div className="pt-2 border-t border-slate-800/70">
+                          <FreeAvatarPresetGrid
+                            value={biz.logo}
+                            onSelect={(url) => updateBusinessLogo(biz._id, url)}
+                            title="Choose a Free Business Logo (Load More)"
+                            preferredStyle="shapes"
+                            columnsClass="grid-cols-4 sm:grid-cols-8"
+                            maxHeightClass="max-h-32"
+                          />
+                        </div>
                       </div>
                     );
                   })}
@@ -827,6 +847,15 @@ export const MyMediaPage = () => {
                     })}
                   </div>
                 )}
+                <div className="pt-3 border-t border-slate-800/80">
+                  <FreeAvatarPresetGrid
+                    value={data.profile.currentAvatar}
+                    onSelect={(url) => setAsProfileAvatar(url)}
+                    title="Choose a Free Profile Avatar (Load More)"
+                    columnsClass="grid-cols-4 sm:grid-cols-8"
+                    maxHeightClass="max-h-36"
+                  />
+                </div>
               </section>
             )}
 
@@ -888,6 +917,15 @@ export const MyMediaPage = () => {
                     ))}
                   </div>
                 )}
+                <div className="pt-3 border-t border-slate-800/80">
+                  <FreeAvatarPresetGrid
+                    value={data.profile.currentAvatar}
+                    onSelect={(url) => setAsProfileAvatar(url)}
+                    title="Choose a Free Profile Avatar (Load More)"
+                    columnsClass="grid-cols-4 sm:grid-cols-8"
+                    maxHeightClass="max-h-36"
+                  />
+                </div>
               </section>
             )}
           </div>

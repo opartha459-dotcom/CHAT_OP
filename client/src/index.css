@@ -352,3 +352,87 @@ html:not(.dark) .pulse-adaptive-surface textarea,
 html:not(.dark) .pulse-adaptive-surface select {
   color: #0f172a !important;
 }
+
+/* ─── Global Smooth UI & Modal/Dropdown Animations ─── */
+@keyframes pulseFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulseEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0)
+      scale(var(--tw-enter-scale, 1));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-fadeIn {
+  animation: pulseFadeIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-in {
+  animation: pulseEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.fade-in {
+  --tw-enter-opacity: 0;
+}
+
+.zoom-in-95 {
+  --tw-enter-scale: 0.95;
+}
+
+.slide-in-from-bottom,
+.slide-in-from-bottom-5 {
+  --tw-enter-translate-y: 16px;
+}
+
+.slide-in-from-bottom-2 {
+  --tw-enter-translate-y: 8px;
+}
+
+.slide-in-from-top-1 {
+  --tw-enter-translate-y: -4px;
+}
+
+.slide-in-from-top-2 {
+  --tw-enter-translate-y: -8px;
+}
+
+.slide-in-from-top-4 {
+  --tw-enter-translate-y: -16px;
+}
+
+.slide-in-from-right {
+  --tw-enter-translate-x: 20px;
+}
+
+/* Smooth focus rings & interactive feedback */
+button:not(:disabled):active,
+[role="button"]:not([aria-disabled="true"]):active {
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fadeIn,
+  .animate-in,
+  .animate-float-fade,
+  .animate-status-float,
+  .quantix-animated-grid,
+  .quantix-animated-dots,
+  .quantix-laser-scanline,
+  .quantix-glow-pulse {
+    animation: none !important;
+  }
+}

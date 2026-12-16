@@ -118,6 +118,16 @@ const businessSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    deletedAt: {
+      type: Date,
+      default: null,
+      index: true
+    },
+    deletedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    },
     customUnits: {
       type: [String],
       default: []

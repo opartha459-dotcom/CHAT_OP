@@ -786,6 +786,186 @@ const assignMemberRoleAndTag = async (req, res) => {
   }
 };
 
+// POST /api/groups/:id/clean (Owner or Admin clears group message history)
+const cleanGroupHistory = async (req, res) => {
+  try {
+    const group = await Conversation.findById(req.params.id);
+    if (!group || group.type !== 'group' || group.isDeleted) {
+      return res.status(404).json({ success: false, message: 'Group not found.' });
+    }
+    const { isOwner, isAdmin } = isGroupOwnerOrAdmin(group, req.user._id);
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ success: false, message: 'Only group owner or admins can clean group history.' });
+    }
+
+    const r = await Message.deleteMany({ conversation: group._id });
+    group.lastMessage = null;
+    group.pinnedMessages = [];
+    await group.save();
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(group._id.toString()).emit('group:updated', { conversationId: group._id.toString(), cleaned: true });
+    }
+
+    return res.json({ success: true, message: `Cleared ${r.deletedCount || 0} message(s) from group.`, deletedCount: r.deletedCount || 0 });
+  } catch (err) {
+    console.error('[group] cleanGroupHistory:', err);
+    return res.status(500).json({ success: false, message: 'Failed to clean group history.' });
+  }
+};
+
+// DELETE /api/groups/:id (Owner or Admin moves group to Trash DB; Super Admin permanently deletes)
+const softDeleteGroup = async (req, res) => {
+  try {
+    const group = await Conversation.findById(req.params.id);
+    if (!group || group.type !== 'group' || group.isDeleted) {
+      return res.status(404).json({ success: false, message: 'Group not found.' });
+    }
+    const { isOwner, isAdmin } = isGroupOwnerOrAdmin(group, req.user._id);
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ success: false, message: 'Only group owner or admins can delete this group.' });
+    }
+
+    group.isDeleted = true;
+    group.deletedAt = new Date();
+    group.deletedBy = req.user._id;
+    await group.save();
+
+    const io = req.app.get('io');
+    if (io) {
+      (group.participants || []).forEach((pid) => {
+        io.to(`user:${pid.toString()}`).emit('conversation:deleted', { conversationId: group._id.toString() });
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Group moved to Trash DB. Only PulseChat Super Admin can permanently delete or restore it.'
+    });
+  } catch (err) {
+    console.error('[group] softDeleteGroup:', err);
+    return res.status(500).json({ success: false, message: 'Failed to move group to Trash.' });
+  }
+};
+
+// POST /api/groups/:id/old-data-requests (Owner or Admin requests old group data)
+const requestGroupOldData = async (req, res) => {
+  try {
+    const group = await Conversation.findById(req.params.id);
+    if (!group || group.type !== 'group') {
+      return res.status(404).json({ success: false, message: 'Group not found.' });
+    }
+    const { isOwner, isAdmin } = isGroupOwnerOrAdmin(group, req.user._id);
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ success: false, message: 'Only group owner or admins can request old group data.' });
+    }
+
+    const EntityDataRequest = require('../models/EntityDataRequest');
+    const { resolveDurationRange } = require('../utils/durationHelper');
+    const { durationPreset = '1_year', dateFrom, dateTo, categories = ['messages', 'members', 'pinned_messages'], reason = '' } = req.body;
+    const range = resolveDurationRange({ durationPreset, dateFrom, dateTo });
+
+    const doc = await EntityDataRequest.create({
+      entityType: 'group',
+      group: group._id,
+      entityName: group.groupDetails?.name || 'Group',
+      requestedBy: req.user._id,
+      durationPreset: range.durationPreset,
+      dateFrom: range.dateFrom,
+      dateTo: range.dateTo,
+      requestedCategories: Array.isArray(categories) && categories.length > 0 ? categories : ['messages', 'members', 'pinned_messages'],
+      reason: String(reason || '').trim().slice(0, 500)
+    });
+
+    return res.status(201).json({ success: true, request: doc });
+  } catch (err) {
+    console.error('[group] requestGroupOldData:', err);
+    return res.status(500).json({ success: false, message: 'Failed to submit group old data request.' });
+  }
+};
+
+// GET /api/groups/:id/old-data-requests
+const getGroupOldDataRequests = async (req, res) => {
+  try {
+    const group = await Conversation.findById(req.params.id);
+    if (!group || group.type !== 'group') {
+      return res.status(404).json({ success: false, message: 'Group not found.' });
+    }
+    const { isOwner, isAdmin } = isGroupOwnerOrAdmin(group, req.user._id);
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ success: false, message: 'Access denied.' });
+    }
+
+    const EntityDataRequest = require('../models/EntityDataRequest');
+    const requests = await EntityDataRequest.find({
+      entityType: 'group',
+      group: group._id
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+    return res.json({ success: true, requests });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to load old data requests.' });
+  }
+};
+
+// GET /api/groups/:id/old-data-requests/:reqId/download
+const downloadGroupOldData = async (req, res) => {
+  try {
+    const group = await Conversation.findById(req.params.id).populate('participants', 'username nickname email').lean();
+    if (!group || group.type !== 'group') {
+      return res.status(404).json({ success: false, message: 'Group not found.' });
+    }
+    const { isOwner, isAdmin } = isGroupOwnerOrAdmin(group, req.user._id);
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ success: false, message: 'Access denied.' });
+    }
+
+    const EntityDataRequest = require('../models/EntityDataRequest');
+    const { buildDateFilter } = require('../utils/durationHelper');
+    const requestDoc = await EntityDataRequest.findOne({
+      _id: req.params.reqId,
+      entityType: 'group',
+      group: group._id
+    }).lean();
+
+    if (!requestDoc) return res.status(404).json({ success: false, message: 'Request not found.' });
+    if (requestDoc.status !== 'approved') {
+      return res.status(403).json({ success: false, message: 'Request has not been approved by PulseChat Admin yet.' });
+    }
+
+    const cats = requestDoc.requestedCategories || [];
+    const createdFilter = buildDateFilter('createdAt', requestDoc.dateFrom, requestDoc.dateTo);
+    const payload = {
+      group: { id: group._id, name: group.groupDetails?.name || 'Group' },
+      durationPreset: requestDoc.durationPreset,
+      dateFrom: requestDoc.dateFrom,
+      dateTo: requestDoc.dateTo,
+      exportedAt: new Date().toISOString(),
+      data: {}
+    };
+
+    if (cats.includes('messages')) {
+      payload.data.messages = await Message.find({ conversation: group._id, ...createdFilter })
+        .populate('sender', 'username nickname')
+        .sort({ createdAt: 1 })
+        .lean();
+    }
+    if (cats.includes('members')) {
+      payload.data.members = group.participants || [];
+    }
+    if (cats.includes('pinned_messages')) {
+      payload.data.pinnedMessages = group.pinnedMessages || [];
+    }
+
+    return res.json({ success: true, exportPackage: payload });
+  } catch (err) {
+    console.error('[group] downloadGroupOldData:', err);
+    return res.status(500).json({ success: false, message: 'Failed to export approved group data.' });
+  }
+};
+
 module.exports = {
   createGroup,
   getGroupDetails,
@@ -801,5 +981,10 @@ module.exports = {
   createCustomRole,
   updateCustomRole,
   deleteCustomRole,
-  assignMemberRoleAndTag
+  assignMemberRoleAndTag,
+  cleanGroupHistory,
+  softDeleteGroup,
+  requestGroupOldData,
+  getGroupOldDataRequests,
+  downloadGroupOldData
 };

@@ -1176,7 +1176,7 @@ const getMyMedia = async (req, res) => {
         .select('avatar uploadedAvatars developerAccessStatus developerModeEnabled')
         .lean(),
       Business.find({ owner: req.user._id, status: { $ne: 'deleted' } })
-        .select('name logo invoiceSettings.upiQrUrl invoiceSettings.upiQrHistory invoiceSettings.upiQrTransform invoiceSettings.upiId')
+        .select('name logoUrl logo invoiceSettings.upiQrUrl invoiceSettings.upiQrHistory invoiceSettings.upiQrTransform invoiceSettings.upiId')
         .sort({ createdAt: -1 })
         .lean(),
       AppListing.find({ createdBy: req.user._id })
@@ -1237,7 +1237,7 @@ const getMyMedia = async (req, res) => {
       businesses: (businesses || []).map((b) => ({
         _id: b._id,
         name: b.name,
-        logo: b.logo || '',
+        logo: b.logoUrl || b.logo || '',
         upiQrUrl: b.invoiceSettings?.upiQrUrl || '',
         upiQrHistory: Array.from(
           new Set([

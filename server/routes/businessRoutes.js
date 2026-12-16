@@ -27,7 +27,12 @@ const {
   getBusinessStaff,
   addBusinessStaff,
   updateBusinessStaff,
-  removeBusinessStaff
+  removeBusinessStaff,
+  cleanBusinessHistory,
+  softDeleteBusiness,
+  requestBusinessOldData,
+  getBusinessOldDataRequests,
+  downloadBusinessOldData
 } = require('../controllers/businessController');
 const {
   getBillingSuggestions,
@@ -320,5 +325,10 @@ router.post(
   requireBusinessAccess('invoices'),
   retryInvoiceChatDelivery
 );
+router.post('/:businessId/clean', requireBusinessAccess('owner_only'), cleanBusinessHistory);
+router.delete('/:businessId', requireBusinessAccess('owner_only'), softDeleteBusiness);
+router.post('/:businessId/old-data-requests', requireBusinessAccess('owner_only'), requestBusinessOldData);
+router.get('/:businessId/old-data-requests', requireBusinessAccess('owner_only'), getBusinessOldDataRequests);
+router.get('/:businessId/old-data-requests/:reqId/download', requireBusinessAccess('owner_only'), downloadBusinessOldData);
 
 module.exports = router;

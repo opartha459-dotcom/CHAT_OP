@@ -5,9 +5,21 @@ export const ADMIN_THEME_STORAGE_KEY = 'pulse_admin_panel_theme';
 
 export const ADMIN_THEME_PRESETS = [
   {
+    id: 'executive-slate',
+    name: 'Executive Slate',
+    desc: 'Clean, neutral SaaS admin palette',
+    mode: 'dark',
+    bg: '#0B1120',
+    surface: '#111827',
+    surfaceAlt: '#1E293B',
+    accent: '#6366F1',
+    text: '#F8FAFC',
+    warmth: 0
+  },
+  {
     id: 'midnight-plum',
     name: 'Midnight Plum',
-    desc: 'Default PulseChat admin theme',
+    desc: 'Deep violet-plum admin theme',
     mode: 'dark',
     bg: '#161226',
     surface: '#1E1833',

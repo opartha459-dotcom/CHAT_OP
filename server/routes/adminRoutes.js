@@ -54,6 +54,11 @@ const {
   updateStorageConfig,
   testStorageProvider,
   getAdminPlatformMedia,
+  getTrashEntities,
+  restoreTrashEntity,
+  purgeTrashEntity,
+  getEntityDataRequests,
+  resolveEntityDataRequest,
   getAdminStoryReplies,
   createAdminStory,
   updateAdminStory,
@@ -145,6 +150,11 @@ router.get('/trash/accounts', requirePermission('users.manage_deletion_requests'
 router.post('/trash/restore/:id', requirePermission('users.manage_deletion_requests'), restoreTrashAccount);
 router.delete('/trash/purge/:id', requirePermission('users.manage_deletion_requests'), purgeTrashAccount);
 router.post('/trash/purge-expired', requirePermission('users.manage_deletion_requests'), purgeExpiredTrashAccounts);
+router.get('/trash/entities', requirePermission('users.manage_deletion_requests'), getTrashEntities);
+router.post('/trash/entities/:entityType/:id/restore', requirePermission('users.manage_deletion_requests'), restoreTrashEntity);
+router.delete('/trash/entities/:entityType/:id/purge', requirePermission('users.manage_deletion_requests'), purgeTrashEntity);
+router.get('/entity-data-requests', requirePermission('recoveries.view'), getEntityDataRequests);
+router.post('/entity-data-requests/:id/resolve', requirePermission('recoveries.resolve'), resolveEntityDataRequest);
 router.get('/storage/metrics', requirePermission('database.view'), getStorageMetrics);
 router.post('/storage/cleanup', requirePermission('database.cleanup'), runStorageCleanup);
 router.get('/settings', requireAnyPermission(['system.manage_settings', 'system.manage_features']), getSystemSettings);

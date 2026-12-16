@@ -63,6 +63,7 @@ import {
   Bold,
   Italic,
   ToggleLeft,
+  History,
   Grid3x3,
   Briefcase
 } from 'lucide-react';
@@ -97,6 +98,7 @@ import { BusinessAdminTab } from '../components/admin/BusinessAdminTab';
 import { OnboardingAdminTab } from '../components/admin/OnboardingAdminTab';
 import { FeatureManagementTab } from '../components/admin/FeatureManagementTab';
 import { AdminThemeCustomizer, getSavedAdminTheme } from '../components/admin/AdminThemeCustomizer';
+import { AdminTrashEntitiesSection, AdminEntityDataRequestsSection } from '../components/admin/AdminEntityTrashAndDataPanel';
 import { RoleAssignmentModal } from '../components/admin/RoleAssignmentModal';
 import { AccessDenied } from '../components/admin/AdminSharedUI';
 import {
@@ -227,6 +229,11 @@ export const AdminDashboard = () => {
   }, [activeTab]);
   const [panelStyle, setPanelStyle] = useState(getSavedAdminTheme);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [navSearch, setNavSearch] = useState('');
+  const [collapsedNavSections, setCollapsedNavSections] = useState({});
+  const toggleNavSection = (label) => {
+    setCollapsedNavSections((prev) => ({ ...prev, [label]: !prev[label] }));
+  };
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -2598,51 +2605,52 @@ export const AdminDashboard = () => {
     {
       label: 'Overview & Insights',
       items: [
-        { id: 'overview', label: 'Dashboard', icon: TrendingUp, permissions: ['analytics.view'] },
-        { id: 'audit', label: 'Admin Activity Logs', icon: FileText, permissions: ['audit.view'] },
+        { id: 'overview', label: 'Dashboard', keywords: 'stats analytics metrics overview', icon: TrendingUp, permissions: ['analytics.view'] },
+        { id: 'audit', label: 'Admin Activity Logs', keywords: 'audit history logs actions', icon: FileText, permissions: ['audit.view'] },
       ]
     },
     {
       label: 'Users, Roles & Security',
       items: [
-        { id: 'users', label: 'Users', icon: Users, permissions: ['users.view'] },
-        { id: 'roles', label: 'Role & Permissions', icon: Shield, permissions: ['roles.manage'], superAdminOrRolesManage: true },
-        { id: 'codes', label: 'Code Dispatch', icon: KeyRound, permissions: ['codes.view'] },
-        { id: 'recoveries', label: 'Account Recoveries', icon: RotateCcw, permissions: ['recoveries.view'] },
+        { id: 'users', label: 'Users', keywords: 'ban suspend delete trash accounts members', icon: Users, permissions: ['users.view'] },
+        { id: 'roles', label: 'Role & Permissions', keywords: 'rbac access control admin staff', icon: Shield, permissions: ['roles.manage'], superAdminOrRolesManage: true },
+        { id: 'codes', label: 'Code Dispatch', keywords: 'verification otp invite codes', icon: KeyRound, permissions: ['codes.view'] },
+        { id: 'recoveries', label: 'Account Recoveries', keywords: 'appeal deleted restore', icon: RotateCcw, permissions: ['recoveries.view'] },
+        { id: 'entity-data-requests', label: 'Business & Group Data', keywords: 'old data request duration business group export', icon: History, permissions: ['recoveries.view'] },
       ]
     },
     {
       label: 'Communication & Apps',
       items: [
-        { id: 'groups', label: 'Chats & Groups', icon: MessageSquare, permissions: ['chats.view'] },
-        { id: 'stories', label: 'Official Stories', icon: CircleDashed, permissions: ['statuses.view'] },
-        { id: 'announcements', label: 'Announcements', icon: Bell, permissions: ['announcements.view'] },
-        { id: 'explore-apps', label: 'Explore Apps', icon: Grid3x3, permissions: ['system.manage_settings'] },
-        { id: 'businesses', label: 'Businesses', icon: Briefcase, permissions: ['system.manage_settings'] },
-        { id: 'onboarding', label: 'Onboarding & Fields', icon: UserCheck, permissions: ['system.manage_settings', 'users.edit'] },
+        { id: 'groups', label: 'Chats & Groups', keywords: 'messages conversations moderation', icon: MessageSquare, permissions: ['chats.view'] },
+        { id: 'stories', label: 'Official Stories', keywords: 'status story polls', icon: CircleDashed, permissions: ['statuses.view'] },
+        { id: 'announcements', label: 'Announcements', keywords: 'broadcast notice banner', icon: Bell, permissions: ['announcements.view'] },
+        { id: 'explore-apps', label: 'Explore Apps', keywords: 'developer apps marketplace', icon: Grid3x3, permissions: ['system.manage_settings'] },
+        { id: 'businesses', label: 'Businesses', keywords: 'business room upi gst billing invoices customers', icon: Briefcase, permissions: ['system.manage_settings'] },
+        { id: 'onboarding', label: 'Onboarding & Fields', keywords: 'mandatory profile registration fields', icon: UserCheck, permissions: ['system.manage_settings', 'users.edit'] },
       ]
     },
     {
       label: 'UI, Style & Branding',
       items: [
-        { id: 'admin-style', label: 'Admin Panel Style', icon: Palette, permissions: [] },
-        { id: 'customization', label: 'App Customization', icon: Sparkles, permissions: ['system.manage_theme'] },
-        { id: 'landing', label: 'Landing Page CMS', icon: Globe, permissions: ['system.manage_landing'] },
+        { id: 'admin-style', label: 'Admin Panel Style', keywords: 'theme colors dark light', icon: Palette, permissions: [] },
+        { id: 'customization', label: 'App Customization', keywords: 'branding logo story rings theme', icon: Sparkles, permissions: ['system.manage_theme'] },
+        { id: 'landing', label: 'Landing Page CMS', keywords: 'hero features images cms', icon: Globe, permissions: ['system.manage_landing'] },
       ]
     },
     {
       label: 'Features & Maintenance',
       items: [
-        { id: 'feature-management', label: 'Feature Management', icon: ToggleLeft, permissions: ['system.manage_settings', 'system.manage_features'] },
-        { id: 'settings', label: 'Application Settings', icon: Sliders, permissions: ['system.manage_settings', 'system.manage_features'] },
-        { id: 'maintenance', label: 'Maintenance Mode', icon: Wrench, permissions: ['system.manage_maintenance'] },
+        { id: 'feature-management', label: 'Feature Management', keywords: 'toggles flags upi qr gst switches', icon: ToggleLeft, permissions: ['system.manage_settings', 'system.manage_features'] },
+        { id: 'settings', label: 'Application Settings', keywords: 'global config system settings', icon: Sliders, permissions: ['system.manage_settings', 'system.manage_features'] },
+        { id: 'maintenance', label: 'Maintenance Mode', keywords: 'downtime schedule banner', icon: Wrench, permissions: ['system.manage_maintenance'] },
       ]
     },
     {
       label: 'Database & Storage',
       items: [
-        { id: 'databases', label: 'Database Management', icon: HardDrive, permissions: ['database.view', 'analytics.view'] },
-        { id: 'storage', label: 'Storage & Cleanup', icon: Database, permissions: ['database.view'] },
+        { id: 'databases', label: 'Database Management', keywords: 'mongodb collections health', icon: HardDrive, permissions: ['database.view', 'analytics.view'] },
+        { id: 'storage', label: 'Storage & Cleanup', keywords: 'cloudinary pinata ipfs upload media images videos', icon: Database, permissions: ['database.view'] },
       ]
     }
   ];
@@ -2661,6 +2669,22 @@ export const AdminDashboard = () => {
       ...sec,
       items: sec.items.filter(isTabAllowed)
     }))
+    .filter((sec) => sec.items.length > 0);
+
+  const navQuery = navSearch.trim().toLowerCase();
+  const filteredNavSections = navSections
+    .map((sec) => {
+      if (!navQuery) return sec;
+      const secMatches = sec.label.toLowerCase().includes(navQuery);
+      const matchingItems = secMatches
+        ? sec.items
+        : sec.items.filter(
+            (it) =>
+              it.label.toLowerCase().includes(navQuery) ||
+              (it.keywords && it.keywords.toLowerCase().includes(navQuery))
+          );
+      return { ...sec, items: matchingItems };
+    })
     .filter((sec) => sec.items.length > 0);
 
   const navItems = navSections.flatMap((s) => s.items);
@@ -2796,104 +2820,83 @@ export const AdminDashboard = () => {
           style={{ backgroundColor: `rgba(255, 166, 43, ${Math.min(0.35, Number(panelStyle.warmth) / 100)})` }}
         />
       )}
-      {/* Top Navigation Bar — Craveat Dark Theme */}
-      <header className="h-14 sm:h-16 bg-[#1E1833] border-b border-violet-900/30 px-3 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-md">
-        <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
-          {/* Back arrow — icon only on mobile */}
-          <button
-            onClick={() => navigate('/chat')}
-            className="p-1.5 sm:p-2 text-violet-300/80 hover:text-white hover:bg-violet-900/30 rounded-xl transition cursor-pointer shrink-0"
-            title="Back to Chat"
-          >
-            <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
-
-          {/* Shield icon — hidden on smallest screens */}
-          <div className="hidden xs:flex w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-gradient-to-tr from-violet-600 to-fuchsia-600 items-center justify-center text-white shadow-[0_0_12px_rgba(168,85,247,0.4)] shrink-0">
-            <ShieldAlert className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          </div>
-
+      {/* Top Navigation Bar — Unified Executive Slate Header */}
+      <header className="h-14 sm:h-16 bg-[#111827] border-b border-slate-800 px-3 sm:px-6 flex items-center justify-between sticky top-0 z-30">
+        <div className="flex items-center space-x-3 min-w-0">
           {/* Active tab label */}
-          <div className="min-w-0">
-            <div className="flex items-center space-x-1.5">
-              <span className="text-sm sm:text-base font-bold tracking-tight text-white capitalize truncate max-w-[180px] sm:max-w-md">
-                {navItems.find((n) => n.id === activeTab)?.label || 'Dashboard'}
-              </span>
-              <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[8px] sm:text-[9px] font-mono bg-fuchsia-500/15 text-fuchsia-300 font-semibold border border-fuchsia-500/30 leading-none">
-                ADMIN
-              </span>
-            </div>
+          <div className="min-w-0 flex items-center space-x-2">
+            <span className="text-sm sm:text-base font-bold tracking-tight text-white capitalize truncate max-w-[200px] sm:max-w-md">
+              {navItems.find((n) => n.id === activeTab)?.label || 'Dashboard'}
+            </span>
+            <span className="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-mono bg-indigo-500/15 text-indigo-300 font-semibold border border-indigo-500/30 leading-none">
+              ADMIN
+            </span>
           </div>
         </div>
 
-        {/* Top Header Actions */}
-        <div className="flex items-center space-x-2.5 shrink-0">
-          {/* Quick Eye-Comfort Style Button */}
+        {/* Top Header Actions — Consistent Unified Button Style */}
+        <div className="flex items-center space-x-2 shrink-0">
           <button
             onClick={() => setActiveTab('admin-style')}
-            className={`p-2 sm:px-3 sm:py-1.5 border rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition cursor-pointer shadow-xs ${
+            className={`h-9 px-3 border rounded-xl text-xs font-semibold hidden sm:inline-flex items-center gap-1.5 transition cursor-pointer ${
               activeTab === 'admin-style'
-                ? 'bg-violet-600 border-violet-500 text-white'
-                : 'bg-[#231C38] hover:bg-violet-900/40 border-violet-900/40 text-violet-200 hover:text-white'
+                ? 'bg-indigo-600 border-indigo-500 text-white'
+                : 'bg-[#1E293B] hover:bg-slate-700/80 border-slate-700/70 text-slate-200 hover:text-white'
             }`}
             title="Admin Panel Colors & Eye Style"
           >
-            <Palette className="w-3.5 h-3.5 text-violet-400" />
+            <Palette className="w-3.5 h-3.5 text-indigo-400" />
             <span className="hidden lg:inline">Style</span>
           </button>
 
-          {/* Live Refresh Button */}
           <button
             onClick={loadDashboard}
             disabled={refreshing}
-            className="p-2 sm:px-3 sm:py-1.5 bg-[#231C38] hover:bg-violet-900/40 border border-violet-900/40 text-violet-200 hover:text-white rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition cursor-pointer shadow-xs"
+            className="h-9 px-3 bg-[#1E293B] hover:bg-slate-700/80 border border-slate-700/70 text-slate-200 hover:text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
             title="Refresh Live Data"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-violet-400 ${refreshing ? 'animate-spin text-pink-400' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-indigo-400 ${refreshing ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">{refreshing ? 'Syncing...' : 'Refresh'}</span>
           </button>
 
           {feedback && (
-            <div className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 animate-fadeIn">
+            <div className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 animate-fadeIn">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{feedback}</span>
             </div>
           )}
 
-          {/* Quick Exit to Messenger */}
           <button
             onClick={() => navigate('/chat')}
-            className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-1.5 bg-violet-600/30 hover:bg-violet-600/50 border border-violet-500/30 text-violet-200 hover:text-white rounded-xl text-xs font-semibold transition cursor-pointer"
-            title="Open Messenger"
+            className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition cursor-pointer shadow-sm"
+            title="Back to PulseChat Messenger"
           >
-            <MessageSquare className="w-3.5 h-3.5 text-violet-400" />
-            <span>Open Chat</span>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Chat</span>
           </button>
 
-          {/* Mobile Hamburger Drawer Button */}
           <button
             onClick={() => setMobileMenuOpen(true)}
-            className="md:hidden p-2 text-violet-200 bg-[#231C38] border border-violet-900/40 rounded-xl hover:bg-violet-900/40 transition cursor-pointer relative"
+            className="md:hidden h-9 w-9 inline-flex items-center justify-center text-slate-200 bg-[#1E293B] border border-slate-700/70 rounded-xl hover:bg-slate-700/80 transition cursor-pointer relative"
             aria-label="Open Admin Menu"
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="w-4 h-4" />
             {((hasPermission(user, 'codes.view') && verificationCodes.some((c) => c.status === 'pending')) ||
               (hasPermission(user, 'recoveries.view') && recoveries.some((r) => r.status === 'pending'))) && (
-              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-pink-500 rounded-full ring-2 ring-[#1E1833] animate-pulse" />
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-rose-500 rounded-full ring-2 ring-[#111827] animate-pulse" />
             )}
           </button>
 
-          {/* Admin Avatar Pill */}
-          <div className="hidden md:flex items-center space-x-2.5 pl-2.5 border-l border-violet-900/30 shrink-0">
+          <div className="hidden md:flex items-center space-x-2.5 pl-2.5 border-l border-slate-800 shrink-0">
             <Avatar
               src={user?.avatar}
               name={user?.username}
               size="sm"
-              ringClass="ring-1 ring-violet-500/60"
+              ringClass="ring-1 ring-slate-700"
             />
             <div className="text-left text-xs shrink-0">
               <div className="font-semibold text-white truncate max-w-[110px] leading-tight">{user?.username}</div>
-              <div className="text-[10px] text-violet-400/80 uppercase font-mono font-medium leading-tight">
+              <div className="text-[10px] text-slate-400 uppercase font-mono font-medium leading-tight">
                 {getRoleDisplayLabel(user)}
               </div>
             </div>
@@ -2904,9 +2907,9 @@ export const AdminDashboard = () => {
       {/* Main Container */}
       <div className="flex-1 flex overflow-hidden min-h-0">
         {/* Sidebar Nav — Craveat Modern Plum Left Column */}
-        <aside className="w-64 bg-[#1E1833] border-r border-violet-900/30 hidden md:flex flex-col h-full shrink-0 select-none">
+        <aside className="w-72 bg-[#1E1833] border-r border-violet-900/30 hidden md:flex flex-col h-full shrink-0 select-none">
           {/* Craveat Brand Banner */}
-          <div className="px-5 py-4 flex items-center space-x-2.5 border-b border-violet-900/30 shrink-0">
+          <div className="px-4 py-3.5 flex items-center space-x-2.5 border-b border-violet-900/30 shrink-0">
             <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-violet-600 to-fuchsia-600 flex items-center justify-center text-white shadow-md shadow-violet-900/50 shrink-0">
               <Sparkles className="w-4 h-4" />
             </div>
@@ -2918,59 +2921,119 @@ export const AdminDashboard = () => {
             </div>
           </div>
 
+          {/* Sidebar Category & Section Search */}
+          <div className="px-3 pt-3 pb-2 border-b border-violet-900/20 shrink-0">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-violet-400/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <label htmlFor="admin-sidebar-search" className="sr-only">Search admin categories</label>
+              <input
+                id="admin-sidebar-search"
+                type="text"
+                value={navSearch}
+                onChange={(e) => setNavSearch(e.target.value)}
+                placeholder="Search category or feature..."
+                className="w-full pl-8 pr-7 py-2 rounded-xl bg-[#120e24] border border-violet-900/40 text-xs text-white placeholder-violet-300/40 focus:outline-none focus:border-violet-500 transition"
+              />
+              {navSearch && (
+                <button
+                  type="button"
+                  onClick={() => setNavSearch('')}
+                  aria-label="Clear sidebar search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-violet-300/60 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Categorized Nav Sections - Smooth Full-Height Scroll */}
-          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4 scrollbar-thin scrollbar-thumb-violet-900/50 hover:scrollbar-thumb-violet-700/60 min-h-0">
-            {navSections.map((section) => (
-              <div key={section.label}>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-violet-400/60 px-3 mb-1.5 font-mono">
-                  {section.label}
-                </p>
-                <div className="space-y-0.5">
-                  {section.items.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id || (item.id === 'groups' && activeTab === 'chats');
-                    const pendingBadge =
-                      item.id === 'codes'
-                        ? verificationCodes.filter((c) => c.status === 'pending').length
-                        : item.id === 'recoveries'
-                        ? recoveries.filter((r) => r.status === 'pending' || r.status === 'partial').length
-                        : item.id === 'groups' && allChats.length > 0
-                        ? allChats.length
-                        : 0;
-
-                    const isAlertBadge = item.id === 'codes' || item.id === 'recoveries';
-
-                    return (
-                      <button
-                        key={item.id}
-                        onClick={() => setActiveTab(item.id)}
-                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                          isActive
-                            ? 'bg-gradient-to-r from-violet-600/30 to-purple-600/20 text-white border-l-4 border-violet-500 shadow-sm ring-1 ring-violet-500/20'
-                            : 'text-violet-200/70 hover:text-white hover:bg-violet-900/25'
-                        }`}
-                      >
-                        <div className="flex items-center space-x-3 min-w-0">
-                          <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-violet-400 drop-shadow-[0_0_8px_rgba(168,85,247,0.6)]' : 'text-violet-400/70'}`} />
-                          <span className="truncate">{item.label}</span>
-                        </div>
-                        {pendingBadge > 0 && (
-                          <span
-                            className={`ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded-full font-mono shrink-0 ${
-                              isAlertBadge
-                                ? 'bg-pink-500/20 text-pink-300 border border-pink-500/30 shadow-[0_0_8px_rgba(236,72,153,0.3)]'
-                                : 'bg-violet-900/50 text-violet-200 border border-violet-700/30'
-                            }`}
-                          >
-                            {pendingBadge}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3 scrollbar-thin scrollbar-thumb-violet-900/50 hover:scrollbar-thumb-violet-700/60 min-h-0">
+            {filteredNavSections.length === 0 ? (
+              <div className="px-3 py-8 text-center text-xs text-violet-300/60 space-y-2">
+                <p>No matching category for "{navSearch}"</p>
+                <button
+                  type="button"
+                  onClick={() => setNavSearch('')}
+                  className="text-violet-400 hover:underline font-semibold cursor-pointer"
+                >
+                  Clear search
+                </button>
               </div>
-            ))}
+            ) : (
+              filteredNavSections.map((section) => {
+                const isCollapsed = !navQuery && Boolean(collapsedNavSections[section.label]);
+                return (
+                  <div key={section.label} className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleNavSection(section.label)}
+                      className="w-full flex items-center justify-between px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest text-violet-400/75 hover:text-violet-200 hover:bg-violet-900/20 font-mono transition cursor-pointer"
+                    >
+                      <span className="truncate">{section.label}</span>
+                      <span className="flex items-center gap-1 shrink-0">
+                        <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-violet-900/40 text-violet-300/70">
+                          {section.items.length}
+                        </span>
+                        <ChevronRight className={`w-3 h-3 transition-transform duration-150 ${isCollapsed ? '' : 'rotate-90'}`} />
+                      </span>
+                    </button>
+                    {!isCollapsed && (
+                      <div className="space-y-0.5 pl-0.5">
+                        {section.items.map((item) => {
+                          const Icon = item.icon;
+                          const isActive = activeTab === item.id || (item.id === 'groups' && activeTab === 'chats');
+                          const pendingBadge =
+                            item.id === 'codes'
+                              ? verificationCodes.filter((c) => c.status === 'pending').length
+                              : item.id === 'recoveries'
+                              ? recoveries.filter((r) => r.status === 'pending' || r.status === 'partial').length
+                              : item.id === 'groups' && allChats.length > 0
+                              ? allChats.length
+                              : 0;
+
+                          const isAlertBadge = item.id === 'codes' || item.id === 'recoveries';
+
+                          return (
+                            <button
+                              key={item.id}
+                              onClick={() => setActiveTab(item.id)}
+                              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border-l-2 transition-all duration-150 cursor-pointer ${
+                                isActive
+                                  ? 'bg-gradient-to-r from-violet-600/30 to-purple-600/20 text-white border-violet-500 shadow-sm ring-1 ring-violet-500/20'
+                                  : 'border-transparent text-violet-200/75 hover:text-white hover:bg-violet-900/25'
+                              }`}
+                            >
+                              <div className="flex items-center space-x-2.5 min-w-0">
+                                <span
+                                  className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition ${
+                                    isActive ? 'bg-violet-500/20 text-violet-300' : 'bg-violet-950/50 text-violet-400/75'
+                                  }`}
+                                >
+                                  <Icon className="w-3.5 h-3.5" />
+                                </span>
+                                <span className="truncate">{item.label}</span>
+                              </div>
+                              {pendingBadge > 0 && (
+                                <span
+                                  className={`ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded-full font-mono shrink-0 ${
+                                    isAlertBadge
+                                      ? 'bg-pink-500/20 text-pink-300 border border-pink-500/30 shadow-[0_0_8px_rgba(236,72,153,0.3)]'
+                                      : 'bg-violet-900/50 text-violet-200 border border-violet-700/30'
+                                  }`}
+                                >
+                                  {pendingBadge}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </div>
 
           {/* Bottom Info Card: Database Health & Back to Messenger */}
@@ -3199,57 +3262,6 @@ export const AdminDashboard = () => {
                 setActiveTab={setActiveTab}
                 authHeaders={authHeaders}
               />
-
-              {/* Quick Navigation Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
-                <div
-                  onClick={() => setActiveTab('users')}
-                  className="p-5 bg-[#231C38] border border-violet-900/30 rounded-2xl sm:rounded-3xl shadow-[0_4px_24px_rgba(0,0,0,0.3)] hover:border-violet-500/50 transition cursor-pointer group"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="w-10 h-10 rounded-xl bg-violet-500/20 text-violet-300 flex items-center justify-center">
-                      <Users className="w-5 h-5" />
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-violet-400 group-hover:translate-x-1 transition" />
-                  </div>
-                  <h3 className="font-bold text-sm text-white mt-4">User Management</h3>
-                  <p className="text-xs text-violet-300/70 mt-1">
-                    Inspect accounts, manage roles, and review account security.
-                  </p>
-                </div>
-
-                <div
-                  onClick={() => setActiveTab('groups')}
-                  className="p-5 bg-[#231C38] border border-violet-900/30 rounded-2xl sm:rounded-3xl shadow-[0_4px_24px_rgba(0,0,0,0.3)] hover:border-fuchsia-500/50 transition cursor-pointer group"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="w-10 h-10 rounded-xl bg-fuchsia-500/20 text-fuchsia-300 flex items-center justify-center">
-                      <MessageSquare className="w-5 h-5" />
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-fuchsia-400 group-hover:translate-x-1 transition" />
-                  </div>
-                  <h3 className="font-bold text-sm text-white mt-4">Chats & Messaging</h3>
-                  <p className="text-xs text-violet-300/70 mt-1">
-                    Inspect conversation threads, search channels, and moderate messages.
-                  </p>
-                </div>
-
-                <div
-                  onClick={() => setActiveTab('storage')}
-                  className="p-5 bg-[#231C38] border border-violet-900/30 rounded-2xl sm:rounded-3xl shadow-[0_4px_24px_rgba(0,0,0,0.3)] hover:border-cyan-500/50 transition cursor-pointer group"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="w-10 h-10 rounded-xl bg-cyan-500/20 text-cyan-300 flex items-center justify-center">
-                      <Database className="w-5 h-5" />
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-cyan-400 group-hover:translate-x-1 transition" />
-                  </div>
-                  <h3 className="font-bold text-sm text-white mt-4">Storage Management</h3>
-                  <p className="text-xs text-violet-300/70 mt-1">
-                    Monitor MongoDB collection storage, purge logs, and optimize database quota.
-                  </p>
-                </div>
-              </div>
             </div>
           )}
 
@@ -5106,6 +5118,23 @@ export const AdminDashboard = () => {
                   );
                 })()}
               </div>
+              <AdminTrashEntitiesSection authHeaders={authHeaders} showMsg={showMsg} />
+            </div>
+          )}
+
+          {/* TAB: BUSINESS & GROUP OLD DATA REQUESTS (SEPARATE) */}
+          {activeTab === 'entity-data-requests' && (
+            <div className="w-full space-y-6 animate-fadeIn">
+              <div>
+                <h2 className="text-xl font-bold text-white flex items-center space-x-2">
+                  <History className="w-5 h-5 text-indigo-400" />
+                  <span>Business &amp; Group Old Data Requests</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Review requests from Business Owners and Group Admins, choose the export duration (1 Year, All Data, or Custom Range), and send data.
+                </p>
+              </div>
+              <AdminEntityDataRequestsSection authHeaders={authHeaders} showMsg={showMsg} />
             </div>
           )}
 
@@ -9807,9 +9836,35 @@ export const AdminDashboard = () => {
               </button>
             </div>
 
+            {/* Drawer Search */}
+            <div className="px-3 pt-3 pb-2 border-b border-violet-900/25 shrink-0">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-violet-400/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <label htmlFor="admin-mobile-sidebar-search" className="sr-only">Search admin categories</label>
+                <input
+                  id="admin-mobile-sidebar-search"
+                  type="text"
+                  value={navSearch}
+                  onChange={(e) => setNavSearch(e.target.value)}
+                  placeholder="Search category or feature..."
+                  className="w-full pl-8 pr-7 py-2 rounded-xl bg-[#120e24] border border-violet-900/40 text-xs text-white placeholder-violet-300/40 focus:outline-none focus:border-violet-500"
+                />
+                {navSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setNavSearch('')}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-violet-300/60 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Categorized Navigation in Drawer - Full Height Scroll */}
-            <div className="flex-1 overflow-y-auto min-h-0 p-3 space-y-4 scrollbar-thin scrollbar-thumb-violet-900/50">
-              {navSections.map((section) => (
+            <div className="flex-1 overflow-y-auto min-h-0 p-3 space-y-3 scrollbar-thin scrollbar-thumb-violet-900/50">
+              {filteredNavSections.map((section) => (
                 <div key={section.label}>
                   <p className="text-[9px] font-bold uppercase tracking-widest text-violet-400/60 px-2.5 mb-1 font-mono">
                     {section.label}
@@ -9836,10 +9891,10 @@ export const AdminDashboard = () => {
                             setActiveTab(item.id);
                             setMobileMenuOpen(false);
                           }}
-                          className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border-l-2 transition cursor-pointer ${
                             isActive
-                              ? 'bg-gradient-to-r from-violet-600/30 to-purple-600/20 text-white border-l-4 border-violet-500 shadow-xs'
-                              : 'text-violet-300/70 hover:text-white hover:bg-violet-900/20'
+                              ? 'bg-gradient-to-r from-violet-600/30 to-purple-600/20 text-white border-violet-500 shadow-xs'
+                              : 'border-transparent text-violet-300/75 hover:text-white hover:bg-violet-900/20'
                           }`}
                         >
                           <div className="flex items-center space-x-2.5 min-w-0">

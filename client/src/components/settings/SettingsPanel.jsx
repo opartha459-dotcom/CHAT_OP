@@ -63,6 +63,7 @@ import { MyLocationsPanel } from './MyLocationsPanel';
 import { DeveloperModePanel } from './DeveloperModePanel';
 import { ShortcutsPanel } from './ShortcutsPanel';
 import { Avatar } from '../common/Avatar';
+import { FreeAvatarPresetGrid } from '../common/GroupAvatarPicker';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 
 const PRESET_AVATARS = [
@@ -1582,37 +1583,16 @@ export const SettingsPanel = ({
 
                   {/* Free Preset Avatars Gallery */}
                   <div className="pt-2">
-                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-                      Choose an Avatar Logo
-                    </label>
-                    <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-                      {PRESET_AVATARS.map((preset) => {
-                        const isSelected = avatar === preset.url;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => {
-                              setAvatar(preset.url);
-                              showFeedback(`Selected ${preset.name} avatar.`);
-                            }}
-                            className={`relative rounded-xl overflow-hidden aspect-square border-2 transition cursor-pointer group ${
-                              isSelected
-                                ? 'border-purple-500 ring-2 ring-purple-500/40 scale-105'
-                                : 'border-slate-800 hover:border-slate-600 opacity-80 hover:opacity-100 hover:scale-105'
-                            }`}
-                            title={preset.name}
-                          >
-                            <img src={preset.url} alt={preset.name} className="w-full h-full object-cover" />
-                            {isSelected && (
-                              <div className="absolute inset-0 bg-purple-600/40 flex items-center justify-center">
-                                <Check className="w-4 h-4 text-white stroke-[3]" />
-                              </div>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <FreeAvatarPresetGrid
+                      value={avatar}
+                      onSelect={(url) => {
+                        setAvatar(url);
+                        showFeedback('Selected free avatar.');
+                      }}
+                      title="Choose a Free Avatar Logo"
+                      columnsClass="grid-cols-4 sm:grid-cols-8"
+                      maxHeightClass="max-h-44"
+                    />
                   </div>
 
                   {/* Secondary Direct URL input (only if custom uploads enabled) */}

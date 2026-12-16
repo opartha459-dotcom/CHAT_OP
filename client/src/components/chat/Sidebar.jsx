@@ -1222,7 +1222,7 @@ export const Sidebar = () => {
                 ];
 
                 return (
-                  <div className="absolute right-0 top-full mt-2 w-64 max-h-[75vh] overflow-y-auto bg-white/95 dark:bg-[#111625]/95 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-2 z-50 text-xs text-slate-800 dark:text-slate-200 space-y-2">
+                  <div className="animate-in fade-in zoom-in-95 slide-in-from-top-2 absolute right-0 top-full mt-2 w-64 max-h-[75vh] overflow-y-auto bg-white/95 dark:bg-[#111625]/95 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-2 z-50 text-xs text-slate-800 dark:text-slate-200 space-y-2">
                     <div className="sticky top-0 z-10 -mx-2 -mt-2 px-3 py-2 bg-white/95 dark:bg-[#111625]/95 backdrop-blur-xl border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 rounded-t-2xl">
                       <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                         {isCustomizingMenu ? 'Select items to show' : 'Quick Menu'}

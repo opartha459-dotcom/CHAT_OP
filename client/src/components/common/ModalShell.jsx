@@ -45,7 +45,7 @@ export const ModalShell = ({
       <div
         role="dialog"
         aria-modal="true"
-        className={`pulse-adaptive-surface w-full ${maxWidth} max-h-[92dvh] bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800/90 rounded-[28px] shadow-2xl shadow-slate-900/15 dark:shadow-purple-950/30 overflow-hidden flex flex-col`}
+        className={`pulse-adaptive-surface animate-in fade-in zoom-in-95 w-full ${maxWidth} max-h-[92dvh] bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800/90 rounded-[28px] shadow-2xl shadow-slate-900/15 dark:shadow-purple-950/30 overflow-hidden flex flex-col`}
       >
         <div
           className={`flex items-center justify-between px-6 py-4 border-b border-slate-200/80 dark:border-slate-800/80 shrink-0 ${
