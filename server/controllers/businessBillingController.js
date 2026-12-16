@@ -8,6 +8,8 @@ const BusinessPayment = require('../models/BusinessPayment');
 const BusinessAnnouncement = require('../models/BusinessAnnouncement');
 const BusinessMember = require('../models/BusinessMember');
 const BusinessStory = require('../models/BusinessStory');
+const Conversation = require('../models/Conversation');
+const Message = require('../models/Message');
 const Notification = require('../models/Notification');
 const { calculateInvoiceTotals, round2 } = require('../utils/gstCalculator');
 const { buildCsv, buildExcelWorkbook } = require('../utils/businessExport');
@@ -951,8 +953,118 @@ const getMyBusinessStoriesFeed = async (req, res) => {
   }
 };
 
+// POST /api/business/:businessId/stories/:storyId/reply
+const replyToStory = async (req, res) => {
+  try {
+    const cleanMessage = String(req.body?.message || '').trim();
+    if (!cleanMessage) {
+      return res.status(400).json({ success: false, message: 'Reply message cannot be empty.' });
+    }
+
+    const story = await BusinessStory.findOne({ _id: req.params.storyId, business: req.business._id });
+    if (!story || (story.expiresAt && new Date(story.expiresAt) <= new Date())) {
+      return res.status(404).json({ success: false, message: 'Business story not found or expired.' });
+    }
+
+    const currentUserId = req.user._id;
+    let recipientId = req.business.owner;
+    if (recipientId.toString() === currentUserId.toString() && story.createdBy && story.createdBy.toString() !== currentUserId.toString()) {
+      recipientId = story.createdBy;
+    }
+    if (!recipientId || recipientId.toString() === currentUserId.toString()) {
+      return res.status(400).json({ success: false, message: 'Cannot reply to your own business story.' });
+    }
+
+    let conversation = await Conversation.findOne({
+      type: 'private',
+      participants: { $all: [currentUserId, recipientId], $size: 2 }
+    });
+
+    if (!conversation) {
+      conversation = await Conversation.create({
+        type: 'private',
+        participants: [currentUserId, recipientId],
+        isEncrypted: false,
+        unreadCounts: {
+          [currentUserId.toString()]: 0,
+          [recipientId.toString()]: 0
+        }
+      });
+    }
+
+    const newMsg = await Message.create({
+      conversation: conversation._id,
+      sender: currentUserId,
+      content: cleanMessage,
+      messageType: 'text',
+      isEncrypted: false,
+      storyReply: {
+        statusId: story._id,
+        storyText: story.text || '',
+        storyMediaUrl: story.mediaUrl || '',
+        storyType: story.mediaType || 'text',
+        authorName: req.business.name || 'Business',
+        isAdminStory: false
+      }
+    });
+
+    const populatedMsg = await Message.findById(newMsg._id)
+      .populate('sender', 'username nickname avatar email')
+      .lean();
+
+    conversation.lastMessage = newMsg._id;
+    conversation.unreadCounts = conversation.unreadCounts || {};
+    conversation.unreadCounts[recipientId.toString()] = (conversation.unreadCounts[recipientId.toString()] || 0) + 1;
+    if (conversation.deletedFor && conversation.deletedFor.length > 0) {
+      conversation.deletedFor = conversation.deletedFor.filter((uid) => uid.toString() !== currentUserId.toString() && uid.toString() !== recipientId.toString());
+    }
+    conversation.markModified('unreadCounts');
+    await conversation.save();
+
+    if (!story.views.some((v) => v.user?.toString() === currentUserId.toString())) {
+      story.views.push({ user: currentUserId, viewedAt: new Date() });
+      await story.save();
+    }
+
+    await Notification.create({
+      recipient: recipientId,
+      sender: currentUserId,
+      type: 'message',
+      title: `${req.user.nickname || req.user.username} replied to ${req.business.name} story`,
+      body: cleanMessage.slice(0, 120),
+      link: '/chat'
+    }).catch(() => {});
+
+    const io = req.app.get('io');
+    if (io) {
+      const convIdStr = conversation._id.toString();
+      const recStr = recipientId.toString();
+      const curStr = currentUserId.toString();
+      io.to(convIdStr).emit('message:received', populatedMsg);
+      io.to(convIdStr).emit('message:new', populatedMsg);
+      io.to(`user:${recStr}`).emit('message:received', populatedMsg);
+      io.to(`user:${recStr}`).emit('message:new', populatedMsg);
+      io.to(recStr).emit('message:received', populatedMsg);
+      io.to(recStr).emit('message:new', populatedMsg);
+      io.to(`user:${curStr}`).emit('message:received', populatedMsg);
+      io.to(`user:${curStr}`).emit('message:new', populatedMsg);
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: 'Reply sent to business owner.',
+      reply: populatedMsg,
+      conversationId: conversation._id
+    });
+  } catch (err) {
+    console.error('[business] replyToStory:', err);
+    return res.status(500).json({ success: false, message: 'Failed to send business story reply.' });
+  }
+};
+
 module.exports = {
   getMyBusinessStoriesFeed,
+  replyToStory,
   getBillingSuggestions,
   previewInvoiceCalculation,
   createInvoice,

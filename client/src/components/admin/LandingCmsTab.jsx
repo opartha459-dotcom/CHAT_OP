@@ -38,7 +38,7 @@ import {
   HelpCircle,
   Columns
 } from 'lucide-react';
-import { ImageCropModal } from '../common/ImageCropModal';
+import { ImageCropModal, parseCssImageUrl } from '../common/ImageCropModal';
 import { LiveLandingPreview } from './LiveLandingPreview';
 import {
   SocialBrandIcon,
@@ -1150,6 +1150,7 @@ const ImageUploader = ({
                     src={imgUrl}
                     alt={`History asset ${hIdx + 1}`}
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
+                    style={parseCssImageUrl(imgUrl).style}
                     onError={(e) => {
                       e.currentTarget.src = 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=300&q=80';
                     }}

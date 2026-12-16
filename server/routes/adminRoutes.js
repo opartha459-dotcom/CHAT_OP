@@ -50,6 +50,10 @@ const {
   deleteMaintenanceHistory,
   deleteSingleMaintenance,
   getAdminStories,
+  getStorageConfig,
+  updateStorageConfig,
+  testStorageProvider,
+  getAdminPlatformMedia,
   getAdminStoryReplies,
   createAdminStory,
   updateAdminStory,
@@ -172,6 +176,11 @@ router.get('/business-access/requests', requireAnyPermission(['system.manage_set
 router.put('/business-access/:userId/review', requireAnyPermission(['system.manage_settings', 'users.edit']), reviewBusinessAccessRequest);
 
 // Scheduled Maintenance Management
+router.get('/storage/config', requirePermission('system.manage_settings'), getStorageConfig);
+router.put('/storage/config', requirePermission('system.manage_settings'), updateStorageConfig);
+router.post('/storage/test', requirePermission('system.manage_settings'), testStorageProvider);
+router.get('/media', requirePermission('database.view'), getAdminPlatformMedia);
+
 router.get('/maintenance', requirePermission('system.manage_maintenance'), getMaintenanceSchedules);
 router.post('/maintenance', requirePermission('system.manage_maintenance'), createMaintenanceSchedule);
 router.put('/maintenance/:id', requirePermission('system.manage_maintenance'), updateMaintenanceSchedule);

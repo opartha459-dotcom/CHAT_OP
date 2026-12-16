@@ -57,6 +57,21 @@ const userSchema = new mongoose.Schema(
       default: ''
     },
 
+    phone: {
+      type: String,
+      trim: true,
+      maxlength: [30, 'Phone number cannot exceed 30 characters'],
+      default: '',
+      index: true
+    },
+
+    registrationBusinessName: {
+      type: String,
+      trim: true,
+      maxlength: [120, 'Business name cannot exceed 120 characters'],
+      default: ''
+    },
+
     email: {
       type: String,
       required: [true, 'Email is required'],

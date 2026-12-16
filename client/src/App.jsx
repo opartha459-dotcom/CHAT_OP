@@ -15,6 +15,7 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ChatDashboard } from './pages/ChatDashboard';
 import { AdminDashboard } from './pages/AdminDashboard';
+import { MyMediaPage } from './pages/MyMediaPage';
 import { AccountRecoveryPage } from './pages/AccountRecoveryPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { ConfirmDeletionPage } from './pages/ConfirmDeletionPage';
@@ -222,6 +223,14 @@ export default function App() {
                               <AdminRoute>
                                 <AdminDashboard />
                               </AdminRoute>
+                            }
+                          />
+                          <Route
+                            path="/media"
+                            element={
+                              <ProtectedRoute>
+                                <MyMediaPage />
+                              </ProtectedRoute>
                             }
                           />
                           <Route

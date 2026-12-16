@@ -270,9 +270,29 @@ const updateBusinessProfile = async (req, res) => {
       b.stateCode = resolveStateCode(b.state, b.gstin);
     }
     if (req.body.invoiceSettings && typeof req.body.invoiceSettings === 'object') {
+      const nextInvoiceSettings = { ...req.body.invoiceSettings };
+      const incomingUpiQr = typeof nextInvoiceSettings.upiQrUrl === 'string' ? nextInvoiceSettings.upiQrUrl.trim() : '';
+      const incomingUpiId = typeof nextInvoiceSettings.upiId === 'string' ? nextInvoiceSettings.upiId.trim() : '';
+      const prevUpiQr = b.invoiceSettings?.upiQrUrl || '';
+      const prevUpiId = b.invoiceSettings?.upiId || '';
+      if ((incomingUpiQr && incomingUpiQr !== prevUpiQr) || (incomingUpiId && incomingUpiId !== prevUpiId)) {
+        const config = await SystemConfig.findOne({ key: 'system_settings' }).lean();
+        if (config?.featureFlags?.businessUpiQrEnabled === false) {
+          return res.status(403).json({ success: false, message: 'Business UPI QR feature is disabled by PulseChat Admin' });
+        }
+      }
+      const prevHistory = Array.isArray(b.invoiceSettings?.upiQrHistory) ? b.invoiceSettings.upiQrHistory : [];
+      const submittedHistory = Array.isArray(nextInvoiceSettings.upiQrHistory)
+        ? nextInvoiceSettings.upiQrHistory.filter((u) => typeof u === 'string' && u.trim())
+        : prevHistory;
+      const mergedHistory = [
+        ...(incomingUpiQr ? [incomingUpiQr] : []),
+        ...submittedHistory
+      ].filter((u, idx, arr) => u && arr.indexOf(u) === idx).slice(0, 20);
+      nextInvoiceSettings.upiQrHistory = mergedHistory;
       b.invoiceSettings = {
         ...(b.invoiceSettings?.toObject ? b.invoiceSettings.toObject() : b.invoiceSettings),
-        ...req.body.invoiceSettings
+        ...nextInvoiceSettings
       };
       b.markModified('invoiceSettings');
     }
@@ -416,10 +436,11 @@ const createCustomer = async (req, res) => {
 
     let resolvedName = (name || '').trim();
     let resolvedEmail = (email || '').trim().toLowerCase();
+    let resolvedMobile = (mobile || '').trim();
     let linkedUser = null;
 
     if (linkedUserId && mongoose.Types.ObjectId.isValid(linkedUserId)) {
-      linkedUser = await User.findById(linkedUserId).select('_id username nickname email').lean();
+      linkedUser = await User.findById(linkedUserId).select('_id username nickname email phone').lean();
       if (linkedUser) {
         const dup = await BusinessCustomer.findOne({ business: businessId, linkedUser: linkedUser._id, membershipStatus: 'active' });
         if (dup) {
@@ -427,6 +448,7 @@ const createCustomer = async (req, res) => {
         }
         if (!resolvedName) resolvedName = linkedUser.nickname || linkedUser.username;
         if (!resolvedEmail) resolvedEmail = linkedUser.email || '';
+        if (!resolvedMobile) resolvedMobile = linkedUser.phone || '';
       }
     }
 
@@ -438,7 +460,7 @@ const createCustomer = async (req, res) => {
       business: businessId,
       linkedUser: linkedUser?._id || null,
       name: resolvedName,
-      mobile: (mobile || '').trim(),
+      mobile: resolvedMobile,
       email: resolvedEmail,
       billingAddress: (billingAddress || '').trim(),
       state: (state || '').trim(),
@@ -451,6 +473,12 @@ const createCustomer = async (req, res) => {
     });
 
     await logBusinessAction(businessId, req.user._id, 'create_customer', 'customer', customer._id, `Added customer ${customer.name}`);
+    const io = req.app.get('io');
+    if (io && linkedUser?._id) {
+      io.to(`user:${linkedUser._id.toString()}`).emit('business:customer_updated', {
+        businessId: businessId.toString()
+      });
+    }
     return res.status(201).json({ success: true, customer });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to add customer.' });

@@ -1053,6 +1053,18 @@ export const SettingsPanel = ({
           </div>
 
           <div className="mt-4 pt-3 border-t border-slate-800/70 space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (isModal) onClose();
+                navigate('/media');
+              }}
+              className="w-full flex items-center space-x-2.5 px-3.5 py-2.5 text-xs font-semibold text-violet-300 bg-violet-950/30 hover:bg-violet-900/40 border border-violet-700/40 rounded-2xl transition cursor-pointer shadow-xs"
+            >
+              <Camera className="w-4 h-4 flex-shrink-0 text-violet-400" />
+              <span>My Media &amp; Images</span>
+            </button>
+
             {user?.role === 'admin' && (
               <button
                 onClick={() => {

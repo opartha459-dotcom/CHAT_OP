@@ -12,6 +12,8 @@ export const BusinessBillingTab = ({ business, onInvoiceCreated, presets }) => {
   const [customers, setCustomers] = useState([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [customerSearch, setCustomerSearch] = useState('');
+  const [custDropdownOpen, setCustDropdownOpen] = useState(false);
+  const [custActiveIdx, setCustActiveIdx] = useState(0);
   const [customerOverride, setCustomerOverride] = useState({
     name: 'Walk-in Customer',
     mobile: '',
@@ -24,7 +26,9 @@ export const BusinessBillingTab = ({ business, onInvoiceCreated, presets }) => {
 
   // Quick Add Customer inline
   const [showQuickCust, setShowQuickCust] = useState(false);
-  const [quickCust, setQuickCust] = useState({ name: '', mobile: '', email: '', billingAddress: '', state: '', gstin: '' });
+  const [quickCust, setQuickCust] = useState({ name: '', mobile: '', email: '', billingAddress: '', state: '', gstin: '', linkedUserId: '' });
+  const [quickUserSearch, setQuickUserSearch] = useState('');
+  const [quickUserMatches, setQuickUserMatches] = useState([]);
 
   // Smart Item Suggestions
   const [itemQuery, setItemQuery] = useState('');
@@ -57,27 +61,41 @@ export const BusinessBillingTab = ({ business, onInvoiceCreated, presets }) => {
   const [msg, setMsg] = useState({ text: '', type: '' });
 
   const [customerLoading, setCustomerLoading] = useState(false);
+  const custAbortRef = React.useRef(null);
+  const prodAbortRef = React.useRef(null);
+
   const loadCustomers = useCallback(async (query = '') => {
+    if (custAbortRef.current) custAbortRef.current.abort();
+    const controller = new AbortController();
+    custAbortRef.current = controller;
     setCustomerLoading(true);
     try {
       const params = new URLSearchParams({ limit: '50' });
       if (query.trim()) params.set('search', query.trim());
       const res = await fetch(`/api/business/${business._id}/customers?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal
       });
       const data = await res.json();
       if (data.success) setCustomers(data.customers || []);
-    } catch {}
+    } catch (err) {
+      if (err?.name !== 'AbortError') setCustomerLoading(false);
+      return;
+    }
     setCustomerLoading(false);
   }, [business._id, token]);
 
   const loadSuggestions = useCallback(async () => {
+    if (prodAbortRef.current) prodAbortRef.current.abort();
+    const controller = new AbortController();
+    prodAbortRef.current = controller;
     try {
       const params = new URLSearchParams();
       if (itemQuery.trim()) params.set('q', itemQuery.trim());
       if (selectedCustomerId) params.set('customerId', selectedCustomerId);
       const res = await fetch(`/api/business/${business._id}/billing/suggestions?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal
       });
       const data = await res.json();
       if (data.success) setSuggestions(data);
@@ -87,12 +105,12 @@ export const BusinessBillingTab = ({ business, onInvoiceCreated, presets }) => {
   useEffect(() => {
     const t = setTimeout(() => {
       loadCustomers(customerSearch);
-    }, 200);
+    }, 300);
     return () => clearTimeout(t);
   }, [customerSearch, loadCustomers]);
 
   useEffect(() => {
-    const t = setTimeout(loadSuggestions, 150);
+    const t = setTimeout(loadSuggestions, 300);
     return () => clearTimeout(t);
   }, [loadSuggestions]);
 
@@ -199,7 +217,9 @@ export const BusinessBillingTab = ({ business, onInvoiceCreated, presets }) => {
         await loadCustomers();
         handleSelectCustomer(data.customer);
         setShowQuickCust(false);
-        setQuickCust({ name: '', mobile: '', email: '', billingAddress: '', state: '', gstin: '' });
+        setQuickCust({ name: '', mobile: '', email: '', billingAddress: '', state: '', gstin: '', linkedUserId: '' });
+        setQuickUserSearch('');
+        setQuickUserMatches([]);
       }
     } catch {}
   };
@@ -311,6 +331,51 @@ export const BusinessBillingTab = ({ business, onInvoiceCreated, presets }) => {
 
           {showQuickCust && (
             <form onSubmit={handleQuickCreateCustomer} className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+              <div className="space-y-1">
+                <label htmlFor="quick-link-pulse-user" className="block text-[11px] font-semibold text-slate-400">
+                  Link Existing PulseChat User <span className="text-slate-500 font-normal">(optional)</span>
+                </label>
+                <input
+                  id="quick-link-pulse-user"
+                  placeholder="Search PulseChat username, name, email..."
+                  value={quickUserSearch}
+                  onChange={async (e) => {
+                    const val = e.target.value;
+                    setQuickUserSearch(val);
+                    if (!val.trim()) { setQuickUserMatches([]); return; }
+                    try {
+                      const r = await fetch(`/api/users/search?query=${encodeURIComponent(val.trim())}`, { headers: { Authorization: `Bearer ${token}` } });
+                      const d = await r.json();
+                      if (d.success) setQuickUserMatches(d.users || []);
+                    } catch {}
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
+                />
+                {quickUserMatches.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {quickUserMatches.slice(0, 6).map((u) => (
+                      <button
+                        key={u._id}
+                        type="button"
+                        onClick={() => {
+                          setQuickCust((c) => ({
+                            ...c,
+                            linkedUserId: u._id,
+                            name: c.name || u.nickname || u.username,
+                            email: c.email || u.email || '',
+                            mobile: c.mobile || u.phone || ''
+                          }));
+                          setQuickUserSearch(`Linked: @${u.username}`);
+                          setQuickUserMatches([]);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-orange-600/20 border border-orange-500/40 text-orange-300 text-[11px] cursor-pointer"
+                      >
+                        + @{u.username} {u.nickname ? `(${u.nickname})` : ''}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <input
                   required
@@ -345,26 +410,102 @@ export const BusinessBillingTab = ({ business, onInvoiceCreated, presets }) => {
             </form>
           )}
 
-          <div className="flex gap-2">
+          <div className="flex gap-2 relative">
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
+                aria-label="Search customer"
                 value={customerSearch}
-                onChange={(e) => setCustomerSearch(e.target.value)}
+                onFocus={() => setCustDropdownOpen(true)}
+                onBlur={() => setTimeout(() => setCustDropdownOpen(false), 180)}
+                onChange={(e) => {
+                  setCustomerSearch(e.target.value);
+                  setCustDropdownOpen(true);
+                  setCustActiveIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (!custDropdownOpen) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setCustActiveIdx((i) => Math.min(filteredCustomers.length - 1, i + 1));
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setCustActiveIdx((i) => Math.max(0, i - 1));
+                  } else if (e.key === 'Enter' && filteredCustomers[custActiveIdx]) {
+                    e.preventDefault();
+                    handleSelectCustomer(filteredCustomers[custActiveIdx]);
+                    setCustomerSearch(filteredCustomers[custActiveIdx].name || '');
+                    setCustDropdownOpen(false);
+                  } else if (e.key === 'Escape') {
+                    setCustDropdownOpen(false);
+                  }
+                }}
                 placeholder="Search customer by name, mobile, email, GSTIN..."
                 className="w-full pl-8 pr-8 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
               />
               {customerLoading && (
                 <Loader2 className="w-3.5 h-3.5 text-orange-400 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
               )}
+
+              {custDropdownOpen && (customerSearch.trim().length > 0 || filteredCustomers.length > 0) && (
+                <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-xl bg-slate-950 border border-slate-700 shadow-2xl divide-y divide-slate-800/80">
+                  {filteredCustomers.length === 0 ? (
+                    <div className="p-3 text-xs text-slate-400 flex items-center justify-between gap-2">
+                      <span>{customerLoading ? 'Searching customers...' : `No customer matching "${customerSearch}"`}</span>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setQuickCust((q) => ({ ...q, name: customerSearch.trim() }));
+                          setShowQuickCust(true);
+                          setCustDropdownOpen(false);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-orange-600 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        + Create Customer
+                      </button>
+                    </div>
+                  ) : (
+                    filteredCustomers.slice(0, 20).map((c, idx) => (
+                      <button
+                        key={c._id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handleSelectCustomer(c);
+                          setCustomerSearch(c.name || '');
+                          setCustDropdownOpen(false);
+                        }}
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                          idx === custActiveIdx || selectedCustomerId === c._id
+                            ? 'bg-orange-600/25 text-white'
+                            : 'text-slate-200 hover:bg-slate-900'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">{c.name}</div>
+                          <div className="text-[10px] text-slate-400 truncate">
+                            {[c.mobile, c.email, c.gstin].filter(Boolean).join(' · ') || 'No contact info'}
+                          </div>
+                        </div>
+                        <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 shrink-0">
+                          {c.customerType || 'retail'}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
             <select
+              aria-label="Select customer"
               value={selectedCustomerId}
               onChange={(e) => {
                 const c = customers.find((x) => x._id === e.target.value);
                 handleSelectCustomer(c || null);
+                setCustomerSearch(c?.name || '');
               }}
-              className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white max-w-[200px]"
+              className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white max-w-[180px]"
             >
               <option value="">Walk-in Customer</option>
               {filteredCustomers.map((c) => (
@@ -396,37 +537,57 @@ export const BusinessBillingTab = ({ business, onInvoiceCreated, presets }) => {
           )}
 
           {/* Auto-populated + Temporary Invoice Override Fields */}
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              placeholder="Customer Name"
-              value={customerOverride.name}
-              onChange={(e) => setCustomerOverride((o) => ({ ...o, name: e.target.value }))}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
-            />
-            <input
-              placeholder="Mobile"
-              value={customerOverride.mobile}
-              onChange={(e) => setCustomerOverride((o) => ({ ...o, mobile: e.target.value }))}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
-            />
-            <input
-              placeholder="Email"
-              value={customerOverride.email}
-              onChange={(e) => setCustomerOverride((o) => ({ ...o, email: e.target.value }))}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
-            />
-            <input
-              placeholder="Customer GSTIN"
-              value={customerOverride.gstin}
-              onChange={(e) => setCustomerOverride((o) => ({ ...o, gstin: e.target.value.toUpperCase() }))}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
-            />
-            <input
-              placeholder="Billing Address"
-              value={customerOverride.billingAddress}
-              onChange={(e) => setCustomerOverride((o) => ({ ...o, billingAddress: e.target.value }))}
-              className="col-span-2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
-            />
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div>
+              <label htmlFor="bill-cust-name" className="block text-[11px] font-semibold text-slate-400 mb-0.5">Customer Name *</label>
+              <input
+                id="bill-cust-name"
+                placeholder="e.g. Walk-in Customer"
+                value={customerOverride.name}
+                onChange={(e) => setCustomerOverride((o) => ({ ...o, name: e.target.value }))}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="bill-cust-mobile" className="block text-[11px] font-semibold text-slate-400 mb-0.5">Mobile <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input
+                id="bill-cust-mobile"
+                placeholder="+91 9876543210"
+                value={customerOverride.mobile}
+                onChange={(e) => setCustomerOverride((o) => ({ ...o, mobile: e.target.value }))}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="bill-cust-email" className="block text-[11px] font-semibold text-slate-400 mb-0.5">Email <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input
+                id="bill-cust-email"
+                placeholder="customer@example.com"
+                value={customerOverride.email}
+                onChange={(e) => setCustomerOverride((o) => ({ ...o, email: e.target.value }))}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="bill-cust-gstin" className="block text-[11px] font-semibold text-slate-400 mb-0.5">Customer GSTIN <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input
+                id="bill-cust-gstin"
+                placeholder="27ABCDE1234F1Z5"
+                value={customerOverride.gstin}
+                onChange={(e) => setCustomerOverride((o) => ({ ...o, gstin: e.target.value.toUpperCase() }))}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
+              />
+            </div>
+            <div className="col-span-2">
+              <label htmlFor="bill-cust-addr" className="block text-[11px] font-semibold text-slate-400 mb-0.5">Billing Address <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input
+                id="bill-cust-addr"
+                placeholder="Street, Area, City, State"
+                value={customerOverride.billingAddress}
+                onChange={(e) => setCustomerOverride((o) => ({ ...o, billingAddress: e.target.value }))}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
+              />
+            </div>
           </div>
         </div>
 

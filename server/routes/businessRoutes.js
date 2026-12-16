@@ -3,6 +3,7 @@ const router = express.Router();
 const { protect } = require('../middlewares/auth');
 const { enforceMaintenance } = require('../middlewares/maintenanceGuard');
 const { requireBusinessFeature, requireBusinessAccess } = require('../middlewares/businessGuard');
+const { requireCompletedOnboarding } = require('../middlewares/onboardingGuard');
 const {
   getBusinessPresets,
   getBusinessAccessStatus,
@@ -43,11 +44,21 @@ const {
   getMyBusinessStoriesFeed,
   createStory,
   viewStory,
+  replyToStory,
   deleteStory,
   exportBusinessReport,
   getCustomerPortalSummary,
   getSharedInvoiceById
 } = require('../controllers/businessBillingController');
+const {
+  getAutomationRules,
+  createAutomationRule,
+  updateAutomationRule,
+  runAutomationRuleNow,
+  deleteAutomationRule,
+  getMonthlyPaymentTracker,
+  retryInvoiceChatDelivery
+} = require('../controllers/businessAutomationController');
 
 router.use(protect, enforceMaintenance(), requireBusinessFeature());
 
@@ -58,7 +69,7 @@ router.post('/access/request', requestBusinessAccess);
 router.get('/my', getMyBusinesses);
 router.get('/stories/feed', requireBusinessFeature('businessStoriesEnabled', 'Business Stories'), getMyBusinessStoriesFeed);
 router.get('/invoices/:invoiceId/view', getSharedInvoiceById);
-router.post('/', createBusiness);
+router.post('/', requireCompletedOnboarding, createBusiness);
 router.post('/join/:inviteCode', joinBusinessByCode);
 
 // Business Profile & Dashboard
@@ -219,6 +230,12 @@ router.post(
   requireBusinessAccess(null, { allowCustomerRead: true }),
   viewStory
 );
+router.post(
+  '/:businessId/stories/:storyId/reply',
+  requireBusinessFeature('businessStoriesEnabled', 'Business Stories'),
+  requireBusinessAccess(null, { allowCustomerRead: true }),
+  replyToStory
+);
 router.delete(
   '/:businessId/stories/:storyId',
   requireBusinessFeature('businessStoriesEnabled', 'Business Stories'),
@@ -258,6 +275,50 @@ router.get(
   requireBusinessFeature('businessExcelExportEnabled', 'Business Exports'),
   requireBusinessAccess('reports'),
   exportBusinessReport
+);
+
+// Recurring Invoice Automation & Monthly Payment Tracker
+router.get(
+  '/:businessId/automation',
+  requireBusinessFeature('businessBillingEnabled', 'Billing & Automation'),
+  requireBusinessAccess('billing'),
+  getAutomationRules
+);
+router.post(
+  '/:businessId/automation',
+  requireBusinessFeature('businessBillingEnabled', 'Billing & Automation'),
+  requireBusinessAccess('billing'),
+  createAutomationRule
+);
+router.put(
+  '/:businessId/automation/:ruleId',
+  requireBusinessFeature('businessBillingEnabled', 'Billing & Automation'),
+  requireBusinessAccess('billing'),
+  updateAutomationRule
+);
+router.post(
+  '/:businessId/automation/:ruleId/run-now',
+  requireBusinessFeature('businessBillingEnabled', 'Billing & Automation'),
+  requireBusinessAccess('billing'),
+  runAutomationRuleNow
+);
+router.delete(
+  '/:businessId/automation/:ruleId',
+  requireBusinessFeature('businessBillingEnabled', 'Billing & Automation'),
+  requireBusinessAccess('billing'),
+  deleteAutomationRule
+);
+router.get(
+  '/:businessId/payment-tracker',
+  requireBusinessFeature('businessBillingEnabled', 'Payment Tracker'),
+  requireBusinessAccess('invoices'),
+  getMonthlyPaymentTracker
+);
+router.post(
+  '/:businessId/invoices/:invoiceId/retry-chat',
+  requireBusinessFeature('businessBillingEnabled', 'Billing'),
+  requireBusinessAccess('invoices'),
+  retryInvoiceChatDelivery
 );
 
 module.exports = router;

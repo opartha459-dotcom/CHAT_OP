@@ -27,12 +27,16 @@ function getCookieOptions(res) {
   const host = req?.headers?.host || '';
   const isCrossSite = Boolean(origin && host && !origin.includes(host));
 
-  return {
+  const opts = {
     httpOnly: true,
     secure: isHttps,
     sameSite: isHttps && (isCrossSite || process.env.NODE_ENV === 'production') ? 'none' : 'lax',
     path: '/'
   };
+  if (process.env.COOKIE_DOMAIN) {
+    opts.domain = process.env.COOKIE_DOMAIN;
+  }
+  return opts;
 }
 
 const setTokenCookie = (res, token) => {

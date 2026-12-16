@@ -11,6 +11,7 @@ import { FriendMatchTab } from '../components/chat/FriendMatchTab';
 import { ExploreAppsTab } from '../components/chat/ExploreAppsTab';
 import { BusinessWorkspace } from '../components/business/BusinessWorkspace';
 import { BusinessInvoicePreviewModal } from '../components/business/BusinessInvoicePreviewModal';
+import { OnboardingGateModal } from '../components/onboarding/OnboardingGateModal';
 
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 
@@ -189,6 +190,8 @@ export const ChatDashboard = () => {
           onClose={() => setSharedInvoiceData(null)}
         />
       )}
+
+      <OnboardingGateModal />
     </div>
   );
 };

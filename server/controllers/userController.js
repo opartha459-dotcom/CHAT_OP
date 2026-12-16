@@ -43,7 +43,7 @@ const searchUsers = async (req, res) => {
 
     if (
       typeof query !== 'string' ||
-      query.trim().length < 2 ||
+      query.trim().length < 1 ||
       query.trim().length > 50
     ) {
       return res.json({
@@ -82,13 +82,14 @@ const searchUsers = async (req, res) => {
       $or: [
         { username: searchRegex },
         { nickname: searchRegex },
-        { email: searchRegex }
+        { email: searchRegex },
+        { phone: searchRegex }
       ]
     };
 
     const users = await User.find(filter)
       .select(
-        'username nickname avatar bio status lastSeen privacySettings e2eePublicKey'
+        'username nickname email phone avatar bio status lastSeen privacySettings e2eePublicKey'
       )
       .limit(30)
       .lean();
@@ -292,6 +293,12 @@ const updateProfile = async (req, res) => {
       updateData.uploadedAvatars = req.body.uploadedAvatars.filter(
         (u) => typeof u === 'string' && u.trim().length > 0
       );
+    } else if (avatar && avatar.trim()) {
+      const existingUser = await User.findById(req.user._id).select('uploadedAvatars').lean();
+      const prevAvatars = Array.isArray(existingUser?.uploadedAvatars) ? existingUser.uploadedAvatars : [];
+      updateData.uploadedAvatars = [avatar.trim(), ...prevAvatars]
+        .filter((u, idx, arr) => u && arr.indexOf(u) === idx)
+        .slice(0, 30);
     }
 
     if (e2eePublicKey !== undefined) {
@@ -811,9 +818,23 @@ const uploadFile = async (req, res) => {
       });
     }
 
+    if (req.query?.purpose === 'upi_qr') {
+      const SystemConfig = require('../models/SystemConfig');
+      const cfg = await SystemConfig.findOne({ key: 'system_settings' }).lean();
+      if (cfg?.featureFlags?.businessUpiQrEnabled === false) {
+        return res.status(403).json({
+          success: false,
+          featureDisabled: true,
+          message: 'UPI QR image upload is currently disabled by PulseChat Admin.'
+        });
+      }
+    }
+
     const storageService = require('../services/storage');
 
-    const result = await storageService.upload(req.file);
+    const result = await storageService.upload(req.file, {
+      bypassUploadToggle: req.user?.role === 'admin'
+    });
 
     return res.json({
       success: true,
@@ -827,10 +848,10 @@ const uploadFile = async (req, res) => {
 
   } catch (error) {
     console.error('[Upload Error]', error);
-
-    return res.status(500).json({
+    const isDisabled = String(error.message || '').toLowerCase().includes('disabled by the administrator');
+    return res.status(isDisabled ? 403 : 500).json({
       success: false,
-      message: 'File upload processing failed.'
+      message: error.message || 'File upload processing failed.'
     });
   }
 };
@@ -1142,6 +1163,104 @@ const answerCall = async (req, res) => {
 };
 
 // --------------------------------------------------
+// GET CURRENT USER MEDIA (Profile, Business UPI/Logo, Developer Images/Videos)
+// @route GET /api/users/my-media
+// --------------------------------------------------
+const getMyMedia = async (req, res) => {
+  try {
+    const Business = require('../models/Business');
+    const AppListing = require('../models/AppListing');
+
+    const [user, businesses, apps] = await Promise.all([
+      User.findById(req.user._id)
+        .select('avatar uploadedAvatars developerAccessStatus developerModeEnabled')
+        .lean(),
+      Business.find({ owner: req.user._id, status: { $ne: 'deleted' } })
+        .select('name logo invoiceSettings.upiQrUrl invoiceSettings.upiQrHistory invoiceSettings.upiQrTransform invoiceSettings.upiId')
+        .sort({ createdAt: -1 })
+        .lean(),
+      AppListing.find({ createdBy: req.user._id })
+        .select('name iconUrl bannerUrl videoUrl category approvalStatus isEnabled createdAt')
+        .sort({ createdAt: -1 })
+        .lean()
+    ]);
+
+    const currentAvatar = user?.avatar || '';
+    const uploadedAvatars = Array.from(
+      new Set([
+        ...(currentAvatar ? [currentAvatar] : []),
+        ...(Array.isArray(user?.uploadedAvatars) ? user.uploadedAvatars : [])
+      ].filter(Boolean))
+    );
+
+    const developerImages = [];
+    const developerVideos = [];
+    for (const app of apps || []) {
+      if (app.iconUrl) {
+        developerImages.push({
+          appId: app._id,
+          appName: app.name,
+          field: 'iconUrl',
+          label: 'App Icon',
+          url: app.iconUrl,
+          createdAt: app.createdAt
+        });
+      }
+      if (app.bannerUrl) {
+        developerImages.push({
+          appId: app._id,
+          appName: app.name,
+          field: 'bannerUrl',
+          label: 'App Banner',
+          url: app.bannerUrl,
+          createdAt: app.createdAt
+        });
+      }
+      if (app.videoUrl) {
+        developerVideos.push({
+          appId: app._id,
+          appName: app.name,
+          field: 'videoUrl',
+          label: 'Preview Video',
+          url: app.videoUrl,
+          createdAt: app.createdAt
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      profile: {
+        currentAvatar,
+        uploadedAvatars
+      },
+      businesses: (businesses || []).map((b) => ({
+        _id: b._id,
+        name: b.name,
+        logo: b.logo || '',
+        upiQrUrl: b.invoiceSettings?.upiQrUrl || '',
+        upiQrHistory: Array.from(
+          new Set([
+            ...(b.invoiceSettings?.upiQrUrl ? [b.invoiceSettings.upiQrUrl] : []),
+            ...(Array.isArray(b.invoiceSettings?.upiQrHistory) ? b.invoiceSettings.upiQrHistory : [])
+          ].filter(Boolean))
+        ),
+        upiQrTransform: b.invoiceSettings?.upiQrTransform || { scale: 1, rotation: 0, offsetX: 0, offsetY: 0 },
+        upiId: b.invoiceSettings?.upiId || ''
+      })),
+      developer: {
+        isDeveloper: user?.developerAccessStatus === 'approved' || (apps && apps.length > 0),
+        images: developerImages,
+        videos: developerVideos
+      }
+    });
+  } catch (err) {
+    console.error('[getMyMedia]', err);
+    return res.status(500).json({ success: false, message: 'Failed to load user media.' });
+  }
+};
+
+// --------------------------------------------------
 // EXPORT CONTROLLERS
 // --------------------------------------------------
 
@@ -1149,6 +1268,7 @@ module.exports = {
   searchUsers,
   getUserProfile,
   updateProfile,
+  getMyMedia,
   updatePrivacySettings,
   updateChatSettings,
   blockUser,

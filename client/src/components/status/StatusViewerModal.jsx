@@ -200,7 +200,10 @@ export const StatusViewerModal = ({
 
       // Inform server of completion
       if (token) {
-        fetch(`/api/status/${sIdStr}/view`, {
+        const viewUrl = statusGroup?.isBusiness && statusGroup?.businessId
+          ? `/api/business/${statusGroup.businessId}/stories/${sIdStr}/view`
+          : `/api/status/${sIdStr}/view`;
+        fetch(viewUrl, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -211,7 +214,7 @@ export const StatusViewerModal = ({
         }).catch(console.error);
       }
     },
-    [isOwnerOrAdmin, authorUserId, onStatusViewed, token]
+    [isOwnerOrAdmin, authorUserId, onStatusViewed, token, statusGroup?.isBusiness, statusGroup?.businessId]
   );
 
   // Immediately record the view on the server for real-time viewer count without marking completed prematurely
@@ -219,7 +222,10 @@ export const StatusViewerModal = ({
     if (!activeStatus?._id || !isOpen) return;
 
     if (!isOwnerOrAdmin && token) {
-      fetch(`/api/status/${activeStatus._id}/view`, {
+      const viewUrl = statusGroup?.isBusiness && statusGroup?.businessId
+        ? `/api/business/${statusGroup.businessId}/stories/${activeStatus._id}/view`
+        : `/api/status/${activeStatus._id}/view`;
+      fetch(viewUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -247,9 +253,11 @@ export const StatusViewerModal = ({
     if (!activeStatus?._id || !token || !isOwnerOrAdmin) return;
 
     try {
-      const endpoint = (activeStatus.isAdminStory || statusGroup?.isOfficial)
-        ? '/api/admin/stories'
-        : '/api/status/mine';
+      const endpoint = statusGroup?.isBusiness && statusGroup?.businessId
+        ? `/api/business/${statusGroup.businessId}/stories`
+        : (activeStatus.isAdminStory || statusGroup?.isOfficial)
+          ? '/api/admin/stories'
+          : '/api/status/mine';
 
       const res = await fetch(endpoint, {
         headers: {
@@ -736,7 +744,10 @@ export const StatusViewerModal = ({
     if (!window.confirm('Delete this status update?')) return;
 
     try {
-      const res = await fetch(`/api/status/${activeStatus._id}`, {
+      const deleteUrl = statusGroup?.isBusiness && statusGroup?.businessId
+        ? `/api/business/${statusGroup.businessId}/stories/${activeStatus._id}`
+        : `/api/status/${activeStatus._id}`;
+      const res = await fetch(deleteUrl, {
         method: 'DELETE',
         headers: {
           'Content-Type': 'application/json',
@@ -812,7 +823,10 @@ export const StatusViewerModal = ({
     setIsReplying(true);
 
     try {
-      const res = await fetch(`/api/status/${sId}/reply`, {
+      const replyUrl = statusGroup?.isBusiness && statusGroup?.businessId
+        ? `/api/business/${statusGroup.businessId}/stories/${sId}/reply`
+        : `/api/status/${sId}/reply`;
+      const res = await fetch(replyUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

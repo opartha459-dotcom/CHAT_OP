@@ -4,6 +4,7 @@ const {
   searchUsers,
   getUserProfile,
   updateProfile,
+  getMyMedia,
   updatePrivacySettings,
   updateChatSettings,
   blockUser,
@@ -61,6 +62,7 @@ router.post(
   },
   uploadFile
 );
+router.get('/my-media', protect, getMyMedia);
 router.put('/profile', protect, updateProfile);
 router.put('/settings/privacy', protect, updatePrivacySettings);
 router.put('/settings/chat', protect, updateChatSettings);

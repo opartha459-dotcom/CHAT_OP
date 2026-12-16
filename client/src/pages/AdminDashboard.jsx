@@ -94,6 +94,7 @@ import { AppCustomizationTab } from '../components/admin/AppCustomizationTab';
 import { RoleManagementTab } from '../components/admin/RoleManagementTab';
 import { ExploreAppsAdminTab } from '../components/admin/ExploreAppsAdminTab';
 import { BusinessAdminTab } from '../components/admin/BusinessAdminTab';
+import { OnboardingAdminTab } from '../components/admin/OnboardingAdminTab';
 import { FeatureManagementTab } from '../components/admin/FeatureManagementTab';
 import { AdminThemeCustomizer, getSavedAdminTheme } from '../components/admin/AdminThemeCustomizer';
 import { RoleAssignmentModal } from '../components/admin/RoleAssignmentModal';
@@ -2618,6 +2619,7 @@ export const AdminDashboard = () => {
         { id: 'announcements', label: 'Announcements', icon: Bell, permissions: ['announcements.view'] },
         { id: 'explore-apps', label: 'Explore Apps', icon: Grid3x3, permissions: ['system.manage_settings'] },
         { id: 'businesses', label: 'Businesses', icon: Briefcase, permissions: ['system.manage_settings'] },
+        { id: 'onboarding', label: 'Onboarding & Fields', icon: UserCheck, permissions: ['system.manage_settings', 'users.edit'] },
       ]
     },
     {
@@ -6561,6 +6563,7 @@ export const AdminDashboard = () => {
                     { key: 'businessInventoryEnabled', label: 'Business Inventory & Stock', desc: 'Enable stock adjustments, low-stock alerts, and inventory logs' },
                     { key: 'businessBillingEnabled', label: 'Business Billing & Invoices', desc: 'Enable POS billing, invoice generation, and payment tracking' },
                     { key: 'businessGstEnabled', label: 'Indian GST Tax Calculation', desc: 'Enable CGST/SGST/IGST calculations and GSTIN billing fields' },
+                    { key: 'businessUpiQrEnabled', label: 'Business UPI QR on Invoices', desc: 'Allow business owners to upload their UPI QR image and display it on invoices' },
                     { key: 'businessPdfEnabled', label: 'Invoice Print & PDF', desc: 'Enable invoice PDF/print output and sharing' },
                     { key: 'businessExcelExportEnabled', label: 'Business Excel & CSV Export', desc: 'Enable Excel/CSV export of customers, products, invoices, and GST reports' },
                     { key: 'businessAnnouncementsEnabled', label: 'Business Announcements', desc: 'Enable business announcements feed for customers' },
@@ -6853,6 +6856,11 @@ export const AdminDashboard = () => {
           {/* TAB: STORAGE & DATABASE OPTIMIZATION */}
           {activeTab === 'storage' && (
             <StorageManagementTab authHeaders={authHeaders} showFeedback={showMsg} />
+          )}
+
+          {/* TAB: ONBOARDING & MANDATORY FIELDS */}
+          {activeTab === 'onboarding' && (
+            <OnboardingAdminTab authHeaders={authHeaders} showMsg={showMsg} />
           )}
 
           {/* TAB: EXPLORE APPS */}

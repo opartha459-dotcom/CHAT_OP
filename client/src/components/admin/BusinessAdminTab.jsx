@@ -16,6 +16,7 @@ const BUSINESS_FEATURE_TOGGLES = [
   { key: 'businessInventoryEnabled', label: 'Inventory & Stock Tracking', desc: 'Enable stock adjustments and inventory history.' },
   { key: 'businessBillingEnabled', label: 'Billing & Invoices', desc: 'Enable POS billing and invoice management.' },
   { key: 'businessGstEnabled', label: 'Indian GST Billing', desc: 'Enable GSTIN, HSN/SAC, CGST/SGST/IGST calculations.' },
+  { key: 'businessUpiQrEnabled', label: 'Business UPI QR on Invoices', desc: 'Allow owners to upload a UPI QR image and show it on invoices.' },
   { key: 'businessPdfEnabled', label: 'Invoice PDF & Print', desc: 'Enable PDF/print invoice generation and sharing.' },
   { key: 'businessExcelExportEnabled', label: 'Excel & CSV Exports', desc: 'Enable Excel and CSV business data exports.' },
   { key: 'businessAnnouncementsEnabled', label: 'Business Announcements', desc: 'Enable business announcements for customers.' },

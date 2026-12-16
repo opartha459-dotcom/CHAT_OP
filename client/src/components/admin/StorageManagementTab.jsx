@@ -17,11 +17,21 @@ import {
   Clock,
   Layers,
   HelpCircle,
-  Wrench
+  Wrench,
+  LayoutGrid,
+  List as ListIcon,
+  Image as ImageIcon,
+  Video
 } from 'lucide-react';
+import { getStoredImageHistory } from './LandingCmsTab';
+import { parseCssImageUrl } from '../common/ImageCropModal';
 
 export const StorageManagementTab = ({ authHeaders, showFeedback }) => {
   const [metrics, setMetrics] = useState(null);
+  const [storageCfg, setStorageCfg] = useState(null);
+  const [savingCfg, setSavingCfg] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+  const [secretInputs, setSecretInputs] = useState({ cloudinaryApiKey: '', cloudinaryApiSecret: '', pinataJwt: '', pinataApiKey: '', pinataSecretKey: '' });
   const [loading, setLoading] = useState(true);
   const [cleaning, setCleaning] = useState(false);
   const [confirmModal, setConfirmModal] = useState({
@@ -32,19 +42,74 @@ export const StorageManagementTab = ({ authHeaders, showFeedback }) => {
     count: 0
   });
   const [purgeResult, setPurgeResult] = useState(null);
+  const [platformMedia, setPlatformMedia] = useState({
+    logos: [],
+    heroImages: [],
+    featureImages: [],
+    landingOtherImages: [],
+    appIcons: [],
+    appBanners: [],
+    storyImages: [],
+    videos: []
+  });
+  const [mediaViewMode, setMediaViewMode] = useState('grid');
+  const [mediaCategoryFilter, setMediaCategoryFilter] = useState('all');
+  const [mediaError, setMediaError] = useState('');
 
   const fetchMetrics = useCallback(async () => {
     setLoading(true);
+    setMediaError('');
     try {
-      const res = await fetch('/api/admin/storage/metrics', {
-        headers: authHeaders(),
-        credentials: 'include'
-      });
+      const [res, cfgRes, mediaRes] = await Promise.all([
+        fetch('/api/admin/storage/metrics', { headers: authHeaders(), credentials: 'include' }),
+        fetch('/api/admin/storage/config', { headers: authHeaders(), credentials: 'include' }),
+        fetch('/api/admin/media', { headers: authHeaders(), credentials: 'include' })
+      ]);
       if (res.ok) {
         const data = await res.json();
-        if (data.success) {
-          setMetrics(data.storage);
+        if (data.success) setMetrics(data.storage);
+      }
+      if (cfgRes.ok) {
+        const cfgData = await cfgRes.json();
+        if (cfgData.success) setStorageCfg(cfgData.storageConfig);
+      }
+      const localCmsHistory = (getStoredImageHistory() || []).map((url, idx) => ({
+        label: `CMS Uploaded Image #${idx + 1}`,
+        owner: 'Landing CMS History',
+        url
+      }));
+      if (mediaRes.ok) {
+        const mediaData = await mediaRes.json();
+        if (mediaData.success) {
+          const cats = mediaData.categories || {};
+          const existingUrls = new Set([
+            ...(cats.logos || []).map((x) => x.url),
+            ...(cats.heroImages || []).map((x) => x.url),
+            ...(cats.featureImages || []).map((x) => x.url),
+            ...(cats.landingOtherImages || []).map((x) => x.url)
+          ]);
+          const mergedOther = [
+            ...(cats.landingOtherImages || []),
+            ...localCmsHistory.filter((x) => x?.url && !existingUrls.has(x.url))
+          ];
+          setPlatformMedia({
+            logos: cats.logos || [],
+            heroImages: cats.heroImages || [],
+            featureImages: cats.featureImages || [],
+            landingOtherImages: mergedOther,
+            appIcons: cats.appIcons || [],
+            appBanners: cats.appBanners || [],
+            storyImages: cats.storyImages || [],
+            videos: cats.videos || mediaData.videos || []
+          });
+        } else {
+          setMediaError(mediaData.message || 'Failed to load platform media.');
+          setPlatformMedia((prev) => ({ ...prev, landingOtherImages: localCmsHistory }));
         }
+      } else {
+        const errData = await mediaRes.json().catch(() => ({}));
+        setMediaError(errData.message || `Platform media request failed (HTTP ${mediaRes.status}).`);
+        setPlatformMedia((prev) => ({ ...prev, landingOtherImages: localCmsHistory }));
       }
     } catch (err) {
       console.warn('Failed to fetch storage metrics', err);
@@ -56,6 +121,82 @@ export const StorageManagementTab = ({ authHeaders, showFeedback }) => {
   useEffect(() => {
     fetchMetrics();
   }, [fetchMetrics]);
+
+  const switchProvider = async (provider) => {
+    if (!storageCfg || savingCfg || storageCfg.activeProvider === provider) return;
+    const prev = storageCfg.activeProvider;
+    setStorageCfg((c) => ({ ...c, activeProvider: provider }));
+    setSavingCfg(true);
+    try {
+      const res = await fetch('/api/admin/storage/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        credentials: 'include',
+        body: JSON.stringify({ activeProvider: provider, uploadsEnabled: storageCfg.uploadsEnabled })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showFeedback?.(`Active storage switched to ${provider === 'pinata' ? 'Pinata' : 'Cloudinary'}.`);
+      } else {
+        setStorageCfg((c) => ({ ...c, activeProvider: prev }));
+        showFeedback?.(data.message || 'Failed to switch storage provider.', 'error');
+      }
+    } catch {
+      setStorageCfg((c) => ({ ...c, activeProvider: prev }));
+      showFeedback?.('Network error switching storage provider.', 'error');
+    } finally {
+      setSavingCfg(false);
+    }
+  };
+
+  const saveStorageConfig = async () => {
+    if (!storageCfg) return;
+    setSavingCfg(true);
+    setTestResult(null);
+    try {
+      const payload = {
+        activeProvider: storageCfg.activeProvider,
+        uploadsEnabled: storageCfg.uploadsEnabled,
+        cloudinaryCloudName: storageCfg.cloudinaryCloudName,
+        pinataGatewayUrl: storageCfg.pinataGatewayUrl,
+        ...Object.fromEntries(Object.entries(secretInputs).filter(([, v]) => v && v.trim()))
+      };
+      const res = await fetch('/api/admin/storage/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        credentials: 'include',
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.success) {
+        showFeedback?.('Storage & File Upload settings saved.');
+        setSecretInputs({ cloudinaryApiKey: '', cloudinaryApiSecret: '', pinataJwt: '', pinataApiKey: '', pinataSecretKey: '' });
+        fetchMetrics();
+      } else {
+        showFeedback?.(data.message || 'Failed to save storage config.', 'error');
+      }
+    } catch {
+      showFeedback?.('Network error saving storage config.', 'error');
+    } finally {
+      setSavingCfg(false);
+    }
+  };
+
+  const testProvider = async (provider) => {
+    setTestResult({ provider, loading: true, message: 'Testing connection...' });
+    try {
+      const res = await fetch('/api/admin/storage/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        credentials: 'include',
+        body: JSON.stringify({ provider })
+      });
+      const data = await res.json();
+      setTestResult({ provider, ok: data.success, message: data.message });
+    } catch {
+      setTestResult({ provider, ok: false, message: 'Network error testing provider.' });
+    }
+  };
 
   const handlePromptCleanup = (target, title, description, count) => {
     setConfirmModal({
@@ -171,6 +312,304 @@ export const StorageManagementTab = ({ authHeaders, showFeedback }) => {
           </button>
         </div>
       )}
+
+      {/* Storage & File Upload Provider Settings (Cloudinary & Pinata) */}
+      {storageCfg && (
+        <div className="p-5 rounded-2xl bg-[#1E1833] border border-violet-900/40 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-violet-900/30 pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-white">Storage &amp; File Upload Settings (Cloudinary &amp; Pinata)</h3>
+              <p className="text-slate-400 text-[11px]">
+                Select active upload provider, configure credentials securely, and toggle user file uploads ON/OFF. Existing file URLs remain accessible.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStorageCfg((c) => ({ ...c, uploadsEnabled: !c.uploadsEnabled }))}
+              className={`px-3.5 py-1.5 rounded-xl font-bold cursor-pointer ${
+                storageCfg.uploadsEnabled ? 'bg-emerald-600 text-white' : 'bg-rose-600/30 text-rose-300 border border-rose-500/40'
+              }`}
+            >
+              Uploads: {storageCfg.uploadsEnabled ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+            <div>
+              <span className="block font-semibold text-violet-200 mb-1.5">Active Storage Provider</span>
+              <div className="inline-flex p-1 rounded-xl bg-slate-950 border border-violet-900/40 gap-1" role="group" aria-label="Storage Provider Toggle">
+                <button
+                  type="button"
+                  disabled={savingCfg}
+                  onClick={() => switchProvider('cloudinary')}
+                  className={`px-4 py-2 rounded-lg font-bold transition cursor-pointer ${
+                    storageCfg.activeProvider === 'cloudinary' || storageCfg.activeProvider === 'auto'
+                      ? 'bg-violet-600 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Cloudinary
+                </button>
+                <button
+                  type="button"
+                  disabled={savingCfg}
+                  onClick={() => switchProvider('pinata')}
+                  className={`px-4 py-2 rounded-lg font-bold transition cursor-pointer ${
+                    storageCfg.activeProvider === 'pinata'
+                      ? 'bg-violet-600 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Pinata
+                </button>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="pinata-gateway-input" className="block font-semibold text-violet-200 mb-1">Pinata Gateway URL</label>
+              <input
+                id="pinata-gateway-input"
+                value={storageCfg.pinataGatewayUrl || ''}
+                onChange={(e) => setStorageCfg((c) => ({ ...c, pinataGatewayUrl: e.target.value }))}
+                placeholder="https://gateway.pinata.cloud"
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-violet-900/40 text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Cloudinary */}
+            <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-white">Cloudinary ({storageCfg.cloudinaryApiKeyConfigured ? 'Configured' : 'Not Set'})</span>
+                <button type="button" onClick={() => testProvider('cloudinary')} className="px-2.5 py-1 rounded-lg bg-violet-600/30 hover:bg-violet-600/50 text-violet-200 font-semibold cursor-pointer">
+                  Test Connection
+                </button>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="cld-cloud-name" className="block text-[11px] font-semibold text-slate-300">Cloud Name <span className="text-slate-500 font-normal">(optional override)</span></label>
+                <input
+                  id="cld-cloud-name"
+                  placeholder="e.g. my-cloud-name"
+                  value={storageCfg.cloudinaryCloudName || ''}
+                  onChange={(e) => setStorageCfg((c) => ({ ...c, cloudinaryCloudName: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="cld-api-key" className="block text-[11px] font-semibold text-slate-300">API Key</label>
+                <input
+                  id="cld-api-key"
+                  type="password"
+                  placeholder={storageCfg.cloudinaryApiKeyConfigured ? 'Configured — leave blank to keep' : 'Enter Cloudinary API Key'}
+                  value={secretInputs.cloudinaryApiKey}
+                  onChange={(e) => setSecretInputs((s) => ({ ...s, cloudinaryApiKey: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="cld-api-secret" className="block text-[11px] font-semibold text-slate-300">API Secret</label>
+                <input
+                  id="cld-api-secret"
+                  type="password"
+                  placeholder={storageCfg.cloudinarySecretConfigured ? 'Configured — leave blank to keep' : 'Enter Cloudinary API Secret'}
+                  value={secretInputs.cloudinaryApiSecret}
+                  onChange={(e) => setSecretInputs((s) => ({ ...s, cloudinaryApiSecret: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
+                />
+              </div>
+            </div>
+
+            {/* Pinata */}
+            <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-white">Pinata / IPFS ({storageCfg.pinataConfigured ? 'Configured' : 'Not Set'})</span>
+                <button type="button" onClick={() => testProvider('pinata')} className="px-2.5 py-1 rounded-lg bg-violet-600/30 hover:bg-violet-600/50 text-violet-200 font-semibold cursor-pointer">
+                  Test Connection
+                </button>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="pinata-jwt" className="block text-[11px] font-semibold text-slate-300">Pinata JWT Token</label>
+                <input
+                  id="pinata-jwt"
+                  type="password"
+                  placeholder={storageCfg.pinataConfigured ? 'Configured — leave blank to keep' : 'eyJhbGciOi...'}
+                  value={secretInputs.pinataJwt}
+                  onChange={(e) => setSecretInputs((s) => ({ ...s, pinataJwt: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="pinata-api-key" className="block text-[11px] font-semibold text-slate-300">API Key <span className="text-slate-500 font-normal">(alternative to JWT)</span></label>
+                <input
+                  id="pinata-api-key"
+                  type="password"
+                  placeholder="Enter Pinata API Key"
+                  value={secretInputs.pinataApiKey}
+                  onChange={(e) => setSecretInputs((s) => ({ ...s, pinataApiKey: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="pinata-secret-key" className="block text-[11px] font-semibold text-slate-300">Secret API Key</label>
+                <input
+                  id="pinata-secret-key"
+                  type="password"
+                  placeholder="Enter Pinata Secret API Key"
+                  value={secretInputs.pinataSecretKey}
+                  onChange={(e) => setSecretInputs((s) => ({ ...s, pinataSecretKey: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
+                />
+              </div>
+            </div>
+          </div>
+
+          {testResult && (
+            <div className={`px-3 py-2 rounded-xl border ${testResult.ok ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-rose-500/10 border-rose-500/30 text-rose-300'}`}>
+              <strong>{testResult.provider.toUpperCase()}:</strong> {testResult.message}
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={savingCfg}
+              onClick={saveStorageConfig}
+              className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold cursor-pointer disabled:opacity-50"
+            >
+              {savingCfg ? 'Saving...' : 'Save Storage Settings'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin Platform Media Overview (Separated by Category) */}
+      <div className="p-5 rounded-2xl bg-[#1E1833] border border-violet-900/40 space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-violet-900/30 pb-3">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <ImageIcon className="w-4 h-4 text-violet-400" />
+              <span>PulseChat Platform Media (Super Admin Only)</span>
+            </h3>
+            <p className="text-slate-400 text-[11px]">
+              All platform images and videos separated by category: Logos, Hero, Features, App Icons, Banners, Stories &amp; Videos.
+            </p>
+          </div>
+          <div className="inline-flex p-1 rounded-xl bg-slate-950 border border-violet-900/40">
+            <button
+              type="button"
+              onClick={() => setMediaViewMode('grid')}
+              className={`px-2.5 py-1 rounded-lg flex items-center gap-1 font-semibold cursor-pointer ${
+                mediaViewMode === 'grid' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" /> Grid
+            </button>
+            <button
+              type="button"
+              onClick={() => setMediaViewMode('list')}
+              className={`px-2.5 py-1 rounded-lg flex items-center gap-1 font-semibold cursor-pointer ${
+                mediaViewMode === 'list' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <ListIcon className="w-3.5 h-3.5" /> List
+            </button>
+          </div>
+        </div>
+
+        {mediaError && (
+          <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px]">
+            {mediaError}
+          </div>
+        )}
+
+        {(() => {
+          const mediaSections = [
+            { id: 'logos', title: 'Logos & Branding', color: 'text-amber-300', items: platformMedia.logos },
+            { id: 'heroImages', title: 'Landing Page · Hero Images', color: 'text-emerald-300', items: platformMedia.heroImages },
+            { id: 'featureImages', title: 'Landing Page · Feature Images', color: 'text-teal-300', items: platformMedia.featureImages },
+            { id: 'landingOtherImages', title: 'Landing Page · CMS Uploaded & Other', color: 'text-sky-300', items: platformMedia.landingOtherImages },
+            { id: 'appIcons', title: 'Explore Apps · App Icons', color: 'text-violet-300', items: platformMedia.appIcons },
+            { id: 'appBanners', title: 'Explore Apps · App Banners', color: 'text-indigo-300', items: platformMedia.appBanners },
+            { id: 'storyImages', title: 'Official Stories · Images', color: 'text-pink-300', items: platformMedia.storyImages },
+            { id: 'videos', title: 'Videos (Apps & Stories)', color: 'text-cyan-300', items: platformMedia.videos, isVideo: true }
+          ];
+          const visibleSections = mediaCategoryFilter === 'all'
+            ? mediaSections
+            : mediaSections.filter((s) => s.id === mediaCategoryFilter);
+
+          return (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setMediaCategoryFilter('all')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                    mediaCategoryFilter === 'all' ? 'bg-violet-600 text-white' : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  All Categories
+                </button>
+                {mediaSections.map((sec) => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => setMediaCategoryFilter(sec.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                      mediaCategoryFilter === sec.id ? 'bg-violet-600 text-white' : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+                    }`}
+                  >
+                    {sec.title} ({sec.items.length})
+                  </button>
+                ))}
+              </div>
+
+              {visibleSections.map((sec) => (
+                <div key={sec.id} className="space-y-2.5 pt-2 border-t border-violet-900/30">
+                  <div className={`font-semibold ${sec.color} flex items-center gap-1.5`}>
+                    {sec.isVideo ? <Video className="w-3.5 h-3.5" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                    <span>{sec.title} ({sec.items.length})</span>
+                  </div>
+                  {sec.items.length === 0 ? (
+                    <div className="text-slate-500 text-[11px]">No items in this category.</div>
+                  ) : mediaViewMode === 'grid' ? (
+                    <div className={`grid gap-2.5 ${sec.isVideo ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3' : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-6'}`}>
+                      {sec.items.map((item, i) => (
+                        <div key={`${sec.id}-${i}`} className="p-2 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+                          {sec.isVideo ? (
+                            <video src={item.url} controls className="w-full h-32 rounded-lg bg-black" />
+                          ) : (
+                            <img src={item.url} alt={item.label} className="w-full h-20 object-cover rounded-lg bg-slate-900" style={parseCssImageUrl(item.url).style} />
+                          )}
+                          <div className="font-semibold text-white truncate" title={item.label}>{item.label}</div>
+                          {item.owner && <div className="text-[10px] text-slate-400 truncate">{item.owner}</div>}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-800 border border-slate-800 rounded-xl overflow-hidden">
+                      {sec.items.map((item, i) => (
+                        <div key={`${sec.id}-l-${i}`} className="flex items-center justify-between gap-3 p-2.5 bg-slate-950/50">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {sec.isVideo ? (
+                              <Video className="w-5 h-5 text-cyan-400 shrink-0" />
+                            ) : (
+                              <img src={item.url} alt={item.label} className="w-9 h-9 object-cover rounded bg-slate-900 shrink-0" style={parseCssImageUrl(item.url).style} />
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-white truncate">{item.label}</div>
+                              <div className="text-[10px] text-slate-400 truncate">{item.owner ? `${item.owner} · ` : ''}{item.url}</div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+      </div>
 
       {/* Free Tier Storage Gauge Card */}
       <div className="bg-[#231C38] border border-violet-900/30 rounded-2xl p-6 shadow-lg shadow-black/20 space-y-4">

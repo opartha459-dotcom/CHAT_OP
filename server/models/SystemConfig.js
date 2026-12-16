@@ -36,6 +36,7 @@ const systemConfigSchema = new mongoose.Schema(
       businessInventoryEnabled: { type: Boolean, default: true },
       businessBillingEnabled: { type: Boolean, default: true },
       businessGstEnabled: { type: Boolean, default: true },
+      businessUpiQrEnabled: { type: Boolean, default: true },
       businessPdfEnabled: { type: Boolean, default: true },
       businessExcelExportEnabled: { type: Boolean, default: true },
       businessAnnouncementsEnabled: { type: Boolean, default: true },
@@ -96,6 +97,21 @@ const systemConfigSchema = new mongoose.Schema(
         gradientAngle: { type: Number, default: 45 }
       },
       viewedColor: { type: String, default: '#94a3b8' }
+    },
+    storageConfig: {
+      activeProvider: {
+        type: String,
+        enum: ['auto', 'cloudinary', 'pinata', 'local'],
+        default: 'auto'
+      },
+      uploadsEnabled: { type: Boolean, default: true },
+      cloudinaryCloudName: { type: String, default: '' },
+      cloudinaryApiKey: { type: String, default: '' },
+      cloudinaryApiSecret: { type: String, default: '' },
+      pinataJwt: { type: String, default: '' },
+      pinataApiKey: { type: String, default: '' },
+      pinataSecretKey: { type: String, default: '' },
+      pinataGatewayUrl: { type: String, default: 'https://gateway.pinata.cloud' }
     },
     databaseAssignments: {
       authDb: { type: String, default: 'primary' },

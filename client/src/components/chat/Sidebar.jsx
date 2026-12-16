@@ -2,9 +2,11 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom';
 import {
   MessageSquare,
+  Image as MediaImageIcon,
   MessageSquarePlus,
   Users,
   Settings,
+  SlidersHorizontal,
   Shield,
   Search,
   Pin,
@@ -79,6 +81,7 @@ import { SettingsPanel } from '../settings/SettingsPanel';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { usePushNotifications } from '../../hooks/usePushNotifications';
 import { StatusRail } from '../status/StatusRail';
+import { StatusViewerModal } from '../status/StatusViewerModal';
 import { StoryRing } from '../common/StoryRing';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { getShortcuts, matchesShortcut, isTypingTarget } from '../../utils/shortcuts';
@@ -151,7 +154,7 @@ export const Sidebar = () => {
   const custColor = featureFlags?.customerAccentColor || '#10b981';
   const [sidebarBusinesses, setSidebarBusinesses] = useState([]);
   const [businessStoriesFeed, setBusinessStoriesFeed] = useState([]);
-  const [activeBizStoryState, setActiveBizStoryState] = useState(null);
+  const [activeBizStoryGroup, setActiveBizStoryGroup] = useState(null);
   const { socket, onlineUsers, typingMap } = useSocket();
   const [sidebarApps, setSidebarApps] = useState([]);
   const [loadingSidebarApps, setLoadingSidebarApps] = useState(false);
@@ -347,6 +350,30 @@ export const Sidebar = () => {
 
   // Mobile Settings Slide-over state
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
+  const [isCustomizingMenu, setIsCustomizingMenu] = useState(false);
+  const [hiddenMenuIds, setHiddenMenuIds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('pulse_sidebar_hidden_menu_items') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const toggleMenuItemVisibility = (id) => {
+    setHiddenMenuIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem('pulse_sidebar_hidden_menu_items', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+  const resetMenuCustomization = () => {
+    setHiddenMenuIds([]);
+    try {
+      localStorage.removeItem('pulse_sidebar_hidden_menu_items');
+    } catch {}
+  };
 
   // Chats Filter Pills State ('all' | 'unread' | 'pinned' | 'groups')
   const [chatFilter, setChatFilter] = useState('all');
@@ -1081,205 +1108,245 @@ export const Sidebar = () => {
               </button>
 
               {/* Floating Menu */}
-              {isMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl py-1.5 z-50 text-xs text-slate-800 dark:text-slate-200 animate-in fade-in zoom-in-95 duration-100">
-                  {mainTab === 'calls' && (
-                    <>
-                      <button
-                        onClick={() => {
-                          setIsMenuOpen(false);
-                          setIsCallSelectMode(true);
-                          setSelectedCallIds([]);
-                        }}
-                        className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                      >
-                        <CheckSquare className="w-4 h-4 text-emerald-500 flex-shrink-0" />
-                        <span className="font-medium">Select Calls</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          setIsMenuOpen(false);
-                          handleClearCallHistory();
-                        }}
-                        className="w-full px-3.5 py-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4 flex-shrink-0" />
-                        <span className="font-medium">Clear Call History</span>
-                      </button>
-                      <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-                    </>
-                  )}
+              {isMenuOpen && (() => {
+                const menuCategories = [
+                  {
+                    title: 'Create & Connect',
+                    items: [
+                      canAccessAppPage(user, 'chats') && {
+                        id: 'new-chat',
+                        label: 'New Direct Chat',
+                        icon: MessageSquarePlus,
+                        iconCls: 'bg-emerald-500/15 text-emerald-400',
+                        onClick: () => { setIsMenuOpen(false); setIsNewChatOpen(true); }
+                      },
+                      canAccessAppPage(user, 'communities') && {
+                        id: 'new-group',
+                        label: 'New Group',
+                        icon: Users,
+                        iconCls: 'bg-sky-500/15 text-sky-400',
+                        onClick: () => { setIsMenuOpen(false); setIsCreateGroupOpen(true); }
+                      },
+                      canAccessAppPage(user, 'communities') && {
+                        id: 'join-group',
+                        label: 'Join Group with Code',
+                        icon: UserPlus,
+                        iconCls: 'bg-indigo-500/15 text-indigo-400',
+                        onClick: () => { setIsMenuOpen(false); setIsJoinGroupOpen(true); }
+                      },
+                      canAccessAppPage(user, 'updates') && {
+                        id: 'post-story',
+                        label: 'Post Pulse Story',
+                        icon: Radio,
+                        iconCls: 'bg-purple-500/15 text-purple-400',
+                        onClick: () => { setIsMenuOpen(false); setCreateModalOpen(true); }
+                      }
+                    ].filter(Boolean)
+                  },
+                  {
+                    title: 'Workspace & Media',
+                    items: [
+                      showFriendMatch && {
+                        id: 'friend-match',
+                        label: 'Friend Match',
+                        icon: Heart,
+                        iconCls: 'bg-fuchsia-500/15 text-fuchsia-400',
+                        badge: pendingFriendReqCount > 0 ? (pendingFriendReqCount > 99 ? '99+' : pendingFriendReqCount) : null,
+                        onClick: () => { setIsMenuOpen(false); selectConversation(null); setMainTab('friend-match'); }
+                      },
+                      showExploreApps && {
+                        id: 'explore-apps',
+                        label: 'Explore Apps',
+                        icon: Grid3x3,
+                        iconCls: 'bg-indigo-500/15 text-indigo-400',
+                        onClick: () => { setIsMenuOpen(false); selectConversation(null); setMainTab('explore-apps'); }
+                      },
+                      showBusiness && {
+                        id: 'business',
+                        label: 'Business Management',
+                        icon: Briefcase,
+                        iconCls: 'bg-orange-500/15 text-orange-400',
+                        onClick: () => { setIsMenuOpen(false); selectConversation(null); setMainTab('business'); }
+                      },
+                      {
+                        id: 'my-media',
+                        label: 'My Media & Images',
+                        icon: MediaImageIcon,
+                        iconCls: 'bg-violet-500/15 text-violet-400',
+                        onClick: () => { setIsMenuOpen(false); navigate('/media'); }
+                      }
+                    ].filter(Boolean)
+                  },
+                  {
+                    title: 'Account & System',
+                    items: [
+                      {
+                        id: 'story-privacy',
+                        label: 'Pulse Story Privacy',
+                        icon: Shield,
+                        iconCls: 'bg-emerald-500/15 text-emerald-400',
+                        onClick: () => { setIsMenuOpen(false); openSettingsTo('privacy'); }
+                      },
+                      hasAdminAccess(user) && {
+                        id: 'admin-dashboard',
+                        label: 'Admin Dashboard',
+                        icon: Shield,
+                        iconCls: 'bg-rose-500/15 text-rose-400',
+                        labelCls: 'text-rose-500 dark:text-rose-400',
+                        onClick: () => { setIsMenuOpen(false); navigate('/admin'); }
+                      },
+                      {
+                        id: 'landing-page',
+                        label: 'Landing Page',
+                        icon: Globe,
+                        iconCls: 'bg-cyan-500/15 text-cyan-400',
+                        onClick: () => { setIsMenuOpen(false); navigate('/'); }
+                      },
+                      {
+                        id: 'theme-toggle',
+                        label: theme === 'dark' ? 'Light Mode' : 'Dark Mode',
+                        icon: theme === 'dark' ? Sun : Moon,
+                        iconCls: theme === 'dark' ? 'bg-amber-500/15 text-amber-400' : 'bg-indigo-500/15 text-indigo-400',
+                        rightText: theme,
+                        onClick: () => { setIsMenuOpen(false); setTheme(theme === 'dark' ? 'light' : 'dark'); }
+                      },
+                      {
+                        id: 'settings',
+                        label: 'Settings',
+                        icon: Settings,
+                        iconCls: 'bg-purple-500/15 text-purple-400',
+                        onClick: () => { setIsMenuOpen(false); setMainTab('settings'); selectConversation(null); setMobileSettingsOpen(false); }
+                      }
+                    ].filter(Boolean)
+                  }
+                ];
 
-                  {canAccessAppPage(user, 'chats') && (
-                    <button
-                      onClick={() => {
-                        setIsMenuOpen(false);
-                        setIsNewChatOpen(true);
-                      }}
-                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                    >
-                      <MessageSquarePlus className="w-4 h-4 text-emerald-500 flex-shrink-0" />
-                      <span className="font-medium">New Direct Chat</span>
-                    </button>
-                  )}
-
-                  {canAccessAppPage(user, 'communities') && (
-                    <>
-                      <button
-                        onClick={() => {
-                          setIsMenuOpen(false);
-                          setIsCreateGroupOpen(true);
-                        }}
-                        className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                      >
-                        <Users className="w-4 h-4 text-sky-500 flex-shrink-0" />
-                        <span className="font-medium">New Group</span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          setIsMenuOpen(false);
-                          setIsJoinGroupOpen(true);
-                        }}
-                        className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                      >
-                        <UserPlus className="w-4 h-4 text-indigo-500 flex-shrink-0" />
-                        <span className="font-medium">Join Group with Code</span>
-                      </button>
-                    </>
-                  )}
-
-                  {canAccessAppPage(user, 'updates') && (
-                    <button
-                      onClick={() => {
-                        setIsMenuOpen(false);
-                        setCreateModalOpen(true);
-                      }}
-                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                    >
-                      <Radio className="w-4 h-4 text-purple-500 flex-shrink-0" />
-                      <span className="font-medium">Post Pulse Story</span>
-                    </button>
-                  )}
-
-                  {showFriendMatch && (
-                    <button
-                      onClick={() => {
-                        setIsMenuOpen(false);
-                        selectConversation(null);
-                        setMainTab('friend-match');
-                      }}
-                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between transition text-left cursor-pointer"
-                    >
-                      <span className="flex items-center space-x-2.5">
-                        <Heart className="w-4 h-4 text-fuchsia-500 flex-shrink-0" />
-                        <span className="font-medium">Friend Match</span>
+                return (
+                  <div className="absolute right-0 top-full mt-2 w-64 max-h-[75vh] overflow-y-auto bg-white/95 dark:bg-[#111625]/95 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-2 z-50 text-xs text-slate-800 dark:text-slate-200 space-y-2">
+                    <div className="sticky top-0 z-10 -mx-2 -mt-2 px-3 py-2 bg-white/95 dark:bg-[#111625]/95 backdrop-blur-xl border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 rounded-t-2xl">
+                      <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                        {isCustomizingMenu ? 'Select items to show' : 'Quick Menu'}
                       </span>
-                      {pendingFriendReqCount > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none">
-                          {pendingFriendReqCount > 99 ? '99+' : pendingFriendReqCount}
-                        </span>
-                      )}
-                    </button>
-                  )}
-
-                  {showExploreApps && (
-                    <button
-                      onClick={() => {
-                        setIsMenuOpen(false);
-                        selectConversation(null);
-                        setMainTab('explore-apps');
-                      }}
-                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                    >
-                      <Grid3x3 className="w-4 h-4 text-indigo-500 flex-shrink-0" />
-                      <span className="font-medium">Explore Apps</span>
-                    </button>
-                  )}
-
-                  {showBusiness && (
-                    <button
-                      onClick={() => {
-                        setIsMenuOpen(false);
-                        selectConversation(null);
-                        setMainTab('business');
-                      }}
-                      className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                    >
-                      <Briefcase className="w-4 h-4 text-emerald-500 flex-shrink-0" />
-                      <span className="font-medium">Business Management</span>
-                    </button>
-                  )}
-
-                  <button
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      openSettingsTo('privacy');
-                    }}
-                    className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                  >
-                    <Shield className="w-4 h-4 text-emerald-500 flex-shrink-0" />
-                    <span className="font-medium">Pulse Story Privacy</span>
-                  </button>
-
-                  {hasAdminAccess(user) && (
-                    <button
-                      onClick={() => {
-                        setIsMenuOpen(false);
-                        navigate('/admin');
-                      }}
-                      className="w-full px-3.5 py-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                    >
-                      <Shield className="w-4 h-4 flex-shrink-0" />
-                      <span className="font-medium">Admin Dashboard</span>
-                    </button>
-                  )}
-
-                  <button
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      navigate('/');
-                    }}
-                    className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer"
-                  >
-                    <Globe className="w-4 h-4 text-cyan-500 flex-shrink-0" />
-                    <span className="font-medium">Landing Page</span>
-                  </button>
-
-                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-
-                  <button
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      setTheme(theme === 'dark' ? 'light' : 'dark');
-                    }}
-                    className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between transition text-left cursor-pointer"
-                  >
-                    <div className="flex items-center space-x-2.5">
-                      {theme === 'dark' ? (
-                        <Sun className="w-4 h-4 text-amber-500 flex-shrink-0" />
-                      ) : (
-                        <Moon className="w-4 h-4 text-indigo-500 flex-shrink-0" />
-                      )}
-                      <span className="font-medium">{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+                      <div className="flex items-center gap-1.5">
+                        {hiddenMenuIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={resetMenuCustomization}
+                            className="text-[11px] text-violet-400 hover:text-violet-300 font-medium cursor-pointer px-1.5 py-0.5"
+                          >
+                            Show All
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setIsCustomizingMenu((v) => !v)}
+                          className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                            isCustomizingMenu
+                              ? 'bg-violet-600 text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-white hover:bg-violet-600/80'
+                          }`}
+                        >
+                          <SlidersHorizontal className="w-3 h-3" />
+                          <span>{isCustomizingMenu ? 'Done' : 'Customize'}</span>
+                        </button>
+                      </div>
                     </div>
-                    <span className="text-[10px] text-slate-400 capitalize">{theme}</span>
-                  </button>
 
-                  <button
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      setMainTab('settings');
-                      selectConversation(null);
-                      setMobileSettingsOpen(false);
-                    }}
-                    className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center space-x-2.5 transition text-left cursor-pointer text-purple-600 dark:text-purple-400 font-semibold"
-                  >
-                    <Settings className="w-4 h-4 text-purple-500 flex-shrink-0" />
-                    <span>Settings</span>
-                  </button>
-                </div>
-              )}
+                    {mainTab === 'calls' && (
+                      <div className="space-y-1 pb-1.5 border-b border-slate-100 dark:border-slate-800/80">
+                        <div className="px-2 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Calls
+                        </div>
+                        <button
+                          onClick={() => {
+                            setIsMenuOpen(false);
+                            setIsCallSelectMode(true);
+                            setSelectedCallIds([]);
+                          }}
+                          className="w-full px-2 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2.5 transition text-left cursor-pointer"
+                        >
+                          <span className="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                            <CheckSquare className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="font-medium">Select Calls</span>
+                        </button>
+                        <button
+                          onClick={() => {
+                            setIsMenuOpen(false);
+                            handleClearCallHistory();
+                          }}
+                          className="w-full px-2 py-1.5 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center gap-2.5 transition text-left cursor-pointer"
+                        >
+                          <span className="w-7 h-7 rounded-lg bg-rose-500/15 text-rose-400 flex items-center justify-center shrink-0">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="font-medium">Clear Call History</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {menuCategories.map((cat) => {
+                      const visibleItems = isCustomizingMenu
+                        ? cat.items
+                        : cat.items.filter((it) => !hiddenMenuIds.includes(it.id));
+                      if (visibleItems.length === 0) return null;
+                      return (
+                        <div key={cat.title} className="space-y-0.5">
+                          <div className="px-2 pt-0.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400/90">
+                            {cat.title}
+                          </div>
+                          {visibleItems.map((item) => {
+                            const Icon = item.icon;
+                            const isEnabled = !hiddenMenuIds.includes(item.id);
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  if (isCustomizingMenu) {
+                                    toggleMenuItemVisibility(item.id);
+                                  } else {
+                                    item.onClick();
+                                  }
+                                }}
+                                className={`w-full px-2 py-1.5 rounded-xl flex items-center justify-between gap-2 transition text-left cursor-pointer ${
+                                  isCustomizingMenu && !isEnabled
+                                    ? 'opacity-45 hover:opacity-80 hover:bg-slate-100 dark:hover:bg-slate-800/50'
+                                    : 'hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2.5 min-w-0">
+                                  <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${item.iconCls}`}>
+                                    <Icon className="w-3.5 h-3.5" />
+                                  </span>
+                                  <span className={`font-medium truncate ${item.labelCls || ''}`}>{item.label}</span>
+                                </span>
+                                {isCustomizingMenu ? (
+                                  <span
+                                    className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                                      isEnabled
+                                        ? 'bg-violet-600 border-violet-500 text-white'
+                                        : 'border-slate-500 text-transparent'
+                                    }`}
+                                  >
+                                    <Check className="w-3 h-3" />
+                                  </span>
+                                ) : item.badge ? (
+                                  <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none shrink-0">
+                                    {item.badge}
+                                  </span>
+                                ) : item.rightText ? (
+                                  <span className="text-[10px] text-slate-400 capitalize shrink-0">{item.rightText}</span>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -1922,15 +1989,27 @@ export const Sidebar = () => {
                           <div
                             key={biz._id}
                             onClick={() => {
-                              setActiveBizStoryState({ group: bg, index: 0 });
-                              const firstStory = bg.stories?.[0];
-                              if (firstStory && !firstStory.hasViewed) {
-                                fetch(`/api/business/${biz._id}/stories/${firstStory._id}/view`, {
-                                  method: 'POST',
-                                  headers: authHeaders(),
-                                  credentials: 'include'
-                                }).catch(() => {});
-                              }
+                              setActiveBizStoryGroup({
+                                isBusiness: true,
+                                businessId: biz._id,
+                                user: {
+                                  _id: biz._id,
+                                  username: biz.businessCode,
+                                  nickname: biz.name,
+                                  avatar: biz.logoUrl
+                                },
+                                statuses: (bg.stories || []).map((st) => ({
+                                  _id: st._id,
+                                  type: st.mediaType === 'image' ? 'image' : st.mediaType === 'video' ? 'video' : 'text',
+                                  mediaUrl: st.mediaUrl || '',
+                                  text: st.richText || st.text || '',
+                                  style: st.style || { background: st.backgroundColor || '#1e1b4b' },
+                                  createdAt: st.createdAt,
+                                  expiresAt: st.expiresAt,
+                                  hasViewed: Boolean(st.hasViewed),
+                                  viewersCount: st.views?.length || 0
+                                }))
+                              });
                             }}
                             className="flex items-center space-x-3 p-2.5 rounded-2xl hover:bg-slate-100 dark:hover:bg-slate-900/70 cursor-pointer transition-colors active:scale-[0.98]"
                           >
@@ -2365,6 +2444,7 @@ export const Sidebar = () => {
               { id: 'dashboard', label: 'Dashboard', show: !isCust && canSec('dashboard') },
               { id: 'billing', label: 'Billing & POS', show: canSec('billing') && isFeatureEnabled('businessBillingEnabled') },
               { id: 'invoices', label: 'Invoices', show: canSec('invoices') && isFeatureEnabled('businessBillingEnabled') },
+              { id: 'automation', label: 'Automation & Tracker', show: (canSec('billing') || canSec('invoices')) && isFeatureEnabled('businessBillingEnabled') },
               { id: 'customers', label: 'Customers (CRM)', show: canSec('customers') && isFeatureEnabled('businessCustomersEnabled') },
               { id: 'products', label: 'Products & Stock', show: canSec('products') && isFeatureEnabled('businessProductsEnabled') },
               { id: 'comms', label: 'Announcements & Stories', show: canSec('announcements') || canSec('stories') || isCust },
@@ -2887,6 +2967,17 @@ export const Sidebar = () => {
 
               {/* Bottom Actions */}
               <div className="pt-2 space-y-2">
+                <button
+                  onClick={() => navigate('/media')}
+                  className="w-full flex items-center justify-between p-3.5 rounded-2xl text-xs font-semibold text-violet-300 bg-violet-950/30 hover:bg-violet-900/40 border border-violet-700/40 transition cursor-pointer shadow-xs"
+                >
+                  <div className="flex items-center space-x-2.5">
+                    <MediaImageIcon className="w-4 h-4 text-violet-400" />
+                    <span>My Media &amp; Images</span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-violet-400" />
+                </button>
+
                 {hasAdminAccess(user) && (
                   <button
                     onClick={() => navigate('/admin')}
@@ -3063,93 +3154,11 @@ export const Sidebar = () => {
         initialTab={settingsInitialTab}
       />
 
-      {/* Business Story Viewer Modal */}
-      {activeBizStoryState && (() => {
-        const { group, index } = activeBizStoryState;
-        const storiesList = group?.stories || [];
-        const currentStory = storiesList[index];
-        const biz = group?.business || {};
-        if (!currentStory) return null;
-
-        const goToStory = (nextIdx) => {
-          if (nextIdx < 0 || nextIdx >= storiesList.length) {
-            setActiveBizStoryState(null);
-            return;
-          }
-          setActiveBizStoryState({ group, index: nextIdx });
-          const target = storiesList[nextIdx];
-          if (target && !target.hasViewed) {
-            fetch(`/api/business/${biz._id}/stories/${target._id}/view`, {
-              method: 'POST',
-              headers: authHeaders(),
-              credentials: 'include'
-            }).catch(() => {});
-          }
-        };
-
-        return (
-          <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
-            <div className="w-full max-w-md bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col">
-              <div className="p-3.5 border-b border-slate-800 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Avatar src={biz.logoUrl} name={biz.name || 'Business'} size="sm" noRing={true} />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-white truncate">{biz.name}</div>
-                    <div className="text-[10px] text-slate-400">
-                      Story {index + 1} of {storiesList.length} · {formatTime(currentStory.createdAt)}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveBizStoryState(null)}
-                  className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div
-                style={{
-                  background: currentStory.style?.background || currentStory.backgroundColor || '#0f172a'
-                }}
-                className="p-6 flex flex-col items-center justify-center min-h-[280px] space-y-3"
-              >
-                {currentStory.mediaType === 'image' && currentStory.mediaUrl && (
-                  <img src={currentStory.mediaUrl} alt="" className="max-h-80 w-auto rounded-xl object-contain" />
-                )}
-                {currentStory.mediaType === 'video' && currentStory.mediaUrl && (
-                  <video src={currentStory.mediaUrl} controls autoPlay className="max-h-80 w-full rounded-xl" />
-                )}
-                {(currentStory.text || currentStory.caption) && (
-                  <p className="text-base font-semibold text-white text-center px-3 drop-shadow">
-                    {currentStory.text || currentStory.caption}
-                  </p>
-                )}
-              </div>
-
-              <div className="p-3 border-t border-slate-800 flex items-center justify-between text-xs">
-                <button
-                  type="button"
-                  disabled={index === 0}
-                  onClick={() => goToStory(index - 1)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  onClick={() => goToStory(index + 1)}
-                  style={{ backgroundColor: bizColor }}
-                  className="px-3.5 py-1.5 rounded-lg text-white font-semibold cursor-pointer"
-                >
-                  {index + 1 < storiesList.length ? 'Next' : 'Close'}
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      <StatusViewerModal
+        isOpen={Boolean(activeBizStoryGroup)}
+        onClose={() => setActiveBizStoryGroup(null)}
+        statusGroup={activeBizStoryGroup}
+      />
     </>
   );
 };

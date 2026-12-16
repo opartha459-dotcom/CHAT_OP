@@ -1116,6 +1116,18 @@ useEffect(() => {
     }
   });
 
+  // Stop ringing on secondary devices when answered on another device of the same user
+  socket.on('call:accepted-elsewhere', ({ callId, acceptedBySocketId }) => {
+    if (
+      acceptedBySocketId !== socket.id &&
+      callStateRef.current === 'incoming' &&
+      currentCallRef.current?.callId === callId
+    ) {
+      stopRingtone();
+      cleanupCall();
+    }
+  });
+
   // Call Accepted listener (caller receives acceptance notification)
   socket.on('call:accepted', ({ callId }) => {
     if (currentCallRef.current?.callId === callId || callStateRef.current === 'outgoing') {

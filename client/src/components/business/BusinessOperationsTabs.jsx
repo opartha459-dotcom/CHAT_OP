@@ -146,7 +146,7 @@ export const BusinessCustomersTab = ({ business }) => {
   }, [loadCustomers]);
 
   useEffect(() => {
-    if (!userSearch.trim() || userSearch.trim().length < 2) {
+    if (!userSearch.trim() || userSearch.trim().length < 1) {
       setUserMatches([]);
       return;
     }
@@ -225,10 +225,12 @@ export const BusinessCustomersTab = ({ business }) => {
           </div>
           {!editing && (
             <div className="space-y-1.5">
+              <label htmlFor="cust-link-user" className="block text-slate-300 font-semibold">Link PulseChat User <span className="text-slate-500 font-normal">(optional)</span></label>
               <input
+                id="cust-link-user"
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
-                placeholder="Optional: link existing PulseChat user by username..."
+                placeholder="Search by PulseChat username..."
                 className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
               />
               {userMatches.length > 0 && (
@@ -238,13 +240,19 @@ export const BusinessCustomersTab = ({ business }) => {
                       key={u._id}
                       type="button"
                       onClick={() => {
-                        setForm((f) => ({ ...f, linkedUserId: u._id, name: f.name || u.nickname || u.username, email: f.email || u.email || '' }));
+                        setForm((f) => ({
+                          ...f,
+                          linkedUserId: u._id,
+                          name: f.name || u.nickname || u.username,
+                          email: f.email || u.email || '',
+                          mobile: f.mobile || u.phone || ''
+                        }));
                         setUserMatches([]);
                         setUserSearch(`Linked: @${u.username}`);
                       }}
-                      className="px-2 py-1 rounded-lg bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 text-[11px] cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 text-[11px] cursor-pointer hover:bg-indigo-600/35"
                     >
-                      @{u.username}
+                      + @{u.username} {u.nickname ? `(${u.nickname})` : ''}
                     </button>
                   ))}
                 </div>
@@ -252,20 +260,44 @@ export const BusinessCustomersTab = ({ business }) => {
             </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <input required placeholder="Customer Name *" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <input placeholder="Mobile" value={form.mobile} onChange={(e) => setForm((f) => ({ ...f, mobile: e.target.value }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <input placeholder="Email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <input placeholder="State" value={form.state} onChange={(e) => setForm((f) => ({ ...f, state: e.target.value }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <input placeholder="PIN Code" value={form.pinCode} onChange={(e) => setForm((f) => ({ ...f, pinCode: e.target.value }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <input placeholder="GSTIN" value={form.gstin} onChange={(e) => setForm((f) => ({ ...f, gstin: e.target.value.toUpperCase() }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <input placeholder="Billing Address" value={form.billingAddress} onChange={(e) => setForm((f) => ({ ...f, billingAddress: e.target.value }))} className="sm:col-span-2 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <select value={form.customerType} onChange={(e) => setForm((f) => ({ ...f, customerType: e.target.value }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white">
-              <option value="retail">Retail</option>
-              <option value="wholesale">Wholesale</option>
-              <option value="corporate">Corporate</option>
-              <option value="registered_gst">Registered GST</option>
-              <option value="vip">VIP</option>
-            </select>
+            <div>
+              <label htmlFor="cust-name" className="block text-slate-300 font-semibold mb-1">Customer Name *</label>
+              <input id="cust-name" required placeholder="e.g. Rahul Verma" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div>
+              <label htmlFor="cust-mobile" className="block text-slate-300 font-semibold mb-1">Mobile <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input id="cust-mobile" type="tel" placeholder="+91 9876543210" value={form.mobile} onChange={(e) => setForm((f) => ({ ...f, mobile: e.target.value }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div>
+              <label htmlFor="cust-email" className="block text-slate-300 font-semibold mb-1">Email <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input id="cust-email" type="email" placeholder="customer@example.com" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div>
+              <label htmlFor="cust-state" className="block text-slate-300 font-semibold mb-1">State <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input id="cust-state" placeholder="e.g. Maharashtra" value={form.state} onChange={(e) => setForm((f) => ({ ...f, state: e.target.value }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div>
+              <label htmlFor="cust-pin" className="block text-slate-300 font-semibold mb-1">PIN Code <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input id="cust-pin" placeholder="e.g. 400001" value={form.pinCode} onChange={(e) => setForm((f) => ({ ...f, pinCode: e.target.value }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div>
+              <label htmlFor="cust-gstin" className="block text-slate-300 font-semibold mb-1">GSTIN <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input id="cust-gstin" placeholder="e.g. 27ABCDE1234F1Z5" value={form.gstin} onChange={(e) => setForm((f) => ({ ...f, gstin: e.target.value.toUpperCase() }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="cust-addr" className="block text-slate-300 font-semibold mb-1">Billing Address <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input id="cust-addr" placeholder="Street, Area, City" value={form.billingAddress} onChange={(e) => setForm((f) => ({ ...f, billingAddress: e.target.value }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div>
+              <label htmlFor="cust-type" className="block text-slate-300 font-semibold mb-1">Customer Type</label>
+              <select id="cust-type" value={form.customerType} onChange={(e) => setForm((f) => ({ ...f, customerType: e.target.value }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white">
+                <option value="retail">Retail</option>
+                <option value="wholesale">Wholesale</option>
+                <option value="corporate">Corporate</option>
+                <option value="registered_gst">Registered GST</option>
+                <option value="vip">VIP</option>
+              </select>
+            </div>
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setFormOpen(false)} className="px-3 py-1.5 text-slate-400">Cancel</button>
@@ -459,21 +491,48 @@ export const BusinessProductsTab = ({ business, presets }) => {
             <button type="button" onClick={() => setFormOpen(false)} className="text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <input required placeholder="Product Name *" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="col-span-2 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <input placeholder="SKU" value={form.sku} onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value.toUpperCase() }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <input placeholder="HSN / SAC" value={form.hsnSac} onChange={(e) => setForm((f) => ({ ...f, hsnSac: e.target.value }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <input placeholder="Category" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <select value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white">
-              {units.map((u) => <option key={u} value={u}>{u}</option>)}
-            </select>
-            <input type="number" step="0.01" placeholder="Selling Price *" value={form.sellingPrice} onChange={(e) => setForm((f) => ({ ...f, sellingPrice: Number(e.target.value) }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-            <select value={form.gstRate} onChange={(e) => setForm((f) => ({ ...f, gstRate: Number(e.target.value) }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white">
-              {[0, 5, 12, 18, 28].map((r) => <option key={r} value={r}>GST {r}%</option>)}
-            </select>
+            <div className="col-span-2">
+              <label htmlFor="prod-name" className="block text-slate-300 font-semibold mb-1">Product / Service Name *</label>
+              <input id="prod-name" required placeholder="e.g. USB-C Fast Charger" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div>
+              <label htmlFor="prod-sku" className="block text-slate-300 font-semibold mb-1">SKU <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input id="prod-sku" placeholder="e.g. SKU-101" value={form.sku} onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value.toUpperCase() }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div>
+              <label htmlFor="prod-hsn" className="block text-slate-300 font-semibold mb-1">HSN / SAC <span className="text-slate-500 font-normal">(optional)</span></label>
+              <input id="prod-hsn" placeholder="e.g. 8504" value={form.hsnSac} onChange={(e) => setForm((f) => ({ ...f, hsnSac: e.target.value }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div>
+              <label htmlFor="prod-cat" className="block text-slate-300 font-semibold mb-1">Category</label>
+              <input id="prod-cat" placeholder="e.g. Electronics" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div>
+              <label htmlFor="prod-unit" className="block text-slate-300 font-semibold mb-1">Unit</label>
+              <select id="prod-unit" value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white">
+                {units.map((u) => <option key={u} value={u}>{u}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="prod-price" className="block text-slate-300 font-semibold mb-1">Selling Price (₹) *</label>
+              <input id="prod-price" type="number" step="0.01" required placeholder="0.00" value={form.sellingPrice} onChange={(e) => setForm((f) => ({ ...f, sellingPrice: Number(e.target.value) }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
+            <div>
+              <label htmlFor="prod-gst" className="block text-slate-300 font-semibold mb-1">GST Rate</label>
+              <select id="prod-gst" value={form.gstRate} onChange={(e) => setForm((f) => ({ ...f, gstRate: Number(e.target.value) }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white">
+                {[0, 5, 12, 18, 28].map((r) => <option key={r} value={r}>GST {r}%</option>)}
+              </select>
+            </div>
             {!editing && (
-              <input type="number" placeholder="Opening Stock" value={form.stock} onChange={(e) => setForm((f) => ({ ...f, stock: Number(e.target.value) }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+              <div>
+                <label htmlFor="prod-stock" className="block text-slate-300 font-semibold mb-1">Opening Stock</label>
+                <input id="prod-stock" type="number" placeholder="0" value={form.stock} onChange={(e) => setForm((f) => ({ ...f, stock: Number(e.target.value) }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+              </div>
             )}
-            <input type="number" placeholder="Min Stock Alert" value={form.minStockLevel} onChange={(e) => setForm((f) => ({ ...f, minStockLevel: Number(e.target.value) }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            <div>
+              <label htmlFor="prod-min-stock" className="block text-slate-300 font-semibold mb-1">Min Stock Alert</label>
+              <input id="prod-min-stock" type="number" placeholder="5" value={form.minStockLevel} onChange={(e) => setForm((f) => ({ ...f, minStockLevel: Number(e.target.value) }))} className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+            </div>
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setFormOpen(false)} className="px-3 py-1.5 text-slate-400">Cancel</button>

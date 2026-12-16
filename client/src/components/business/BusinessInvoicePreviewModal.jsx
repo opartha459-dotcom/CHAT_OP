@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, Printer, Share2, CheckCircle2, Link2 } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { encryptMessage, getConversationCryptoKey } from '../../utils/crypto';
 
 const DOC_TITLES = {
@@ -18,6 +19,7 @@ const fmtINR = (n) =>
 
 export const BusinessInvoicePreviewModal = ({ invoice, business, onClose }) => {
   const { conversations, authHeaders } = useChat();
+  const { isFeatureEnabled } = useFeatureFlags();
   const [shareOpen, setShareOpen] = React.useState(false);
   const [sharedMsg, setSharedMsg] = React.useState('');
 
@@ -28,6 +30,9 @@ export const BusinessInvoicePreviewModal = ({ invoice, business, onClose }) => {
   const invoiceLink = `${window.location.origin}/chat?businessId=${encodeURIComponent(businessId)}&invoiceId=${encodeURIComponent(invoice._id)}`;
   const cust = invoice.customerSnapshot || {};
   const settings = business?.invoiceSettings || {};
+  const showUpiQr = isFeatureEnabled('businessUpiQrEnabled') && Boolean(settings.upiQrUrl);
+  const qrTransform = settings.upiQrTransform || {};
+  const qrTransformCss = `translate(${Number(qrTransform.offsetX) || 0}%, ${Number(qrTransform.offsetY) || 0}%) scale(${Number(qrTransform.scale) || 1}) rotate(${Number(qrTransform.rotation) || 0}deg)`;
   const accent = settings.accentColor || '#4f46e5';
   const docTitle = DOC_TITLES[invoice.invoiceType] || 'INVOICE';
   const isInterState = invoice.supplyType === 'inter_state';
@@ -137,6 +142,15 @@ export const BusinessInvoicePreviewModal = ({ invoice, business, onClose }) => {
           <div class="row small"><span>Paid</span><span>₹${Number(invoice.amountPaid || 0).toFixed(2)}</span></div>
           <div class="row small bold"><span>Balance</span><span>₹${Number(invoice.balanceDue || 0).toFixed(2)}</span></div>
           <div class="hr"></div>
+          ${showUpiQr ? `
+          <div class="center" style="margin:8px 0;">
+            <div class="bold" style="font-size:12px;margin-bottom:4px;">SCAN &amp; PAY VIA UPI</div>
+            <div style="width:160px;height:160px;margin:4px auto;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#fff;padding:6px;border:1px solid #000;">
+              <img src="${settings.upiQrUrl}" alt="UPI QR" style="width:100%;height:100%;object-fit:contain;display:block;transform:${qrTransformCss};" />
+            </div>
+            ${settings.upiId ? `<div class="small bold" style="margin-top:4px;">UPI ID: ${settings.upiId}</div>` : ''}
+          </div>
+          <div class="hr"></div>` : ''}
           <div class="center small">${settings.footerText || 'Thank you for your business!'}</div>
         </body>
       </html>
@@ -436,7 +450,33 @@ export const BusinessInvoicePreviewModal = ({ invoice, business, onClose }) => {
               </div>
             </div>
 
-            <div className="flex justify-between items-end pt-4 border-t border-slate-200 text-[11px] text-slate-500">
+            {showUpiQr && (
+              <div className="my-5 flex justify-center" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+                <div className="flex flex-col items-center text-center border-2 border-slate-200 rounded-2xl px-6 py-4 bg-slate-50/80 shadow-sm">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-800 mb-2">
+                    Scan &amp; Pay via UPI
+                  </span>
+                  <div className="w-44 h-44 bg-white rounded-xl border border-slate-300 p-2.5 overflow-hidden flex items-center justify-center shadow-inner">
+                    <img
+                      src={settings.upiQrUrl}
+                      alt="UPI QR Code"
+                      className="w-full h-full object-contain"
+                      style={{ transform: qrTransformCss }}
+                    />
+                  </div>
+                  {settings.upiId && (
+                    <span className="text-xs text-slate-700 mt-2 font-semibold">
+                      UPI ID: {settings.upiId}
+                    </span>
+                  )}
+                  <span className="text-[11px] text-slate-500 mt-0.5">
+                    Payable: {fmtINR(Number(invoice.balanceDue) > 0 ? invoice.balanceDue : invoice.grandTotal)}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-between items-end pt-4 border-t border-slate-200 text-[11px] text-slate-500 gap-4">
               <span>{settings.footerText || 'Thank you for your business!'}</span>
               <div className="text-right">
                 {settings.signatureUrl && <img src={settings.signatureUrl} alt="Signature" className="h-10 ml-auto mb-1" />}

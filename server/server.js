@@ -23,6 +23,7 @@ const {
   initMaintenanceScheduler,
   getCurrentMaintenanceState
 } = require('./jobs/maintenanceScheduler');
+const { initBusinessRecurringScheduler } = require('./jobs/businessRecurringScheduler');
 
 const setupSockets = require('./sockets');
 
@@ -324,6 +325,7 @@ app.use('/api/friend-match', friendMatchRoutes);
 app.use('/api/friends', friendRequestRoutes);
 app.use('/api/explore-apps', exploreAppsRoutes);
 app.use('/api/business', businessRoutes);
+app.use('/api/onboarding', require('./routes/onboardingRoutes'));
 
 // ============================================
 // 404 HANDLER
@@ -404,6 +406,8 @@ async function startServer() {
 
     console.log('[JOBS] Initializing maintenance scheduler...');
     initMaintenanceScheduler(app);
+    initBusinessRecurringScheduler(app);
+    console.log('[JOBS] Business recurring scheduler initialized.');
 
     // Reset any stale 'online' statuses left from unexpected server restarts
     try {

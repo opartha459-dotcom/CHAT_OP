@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Briefcase, Plus, ArrowLeft, LayoutDashboard, Receipt, FileText,
-  Users, Package, Megaphone, UserCheck, BarChart2, Settings, Loader2, Link2
+  Users, Package, Megaphone, UserCheck, BarChart2, Settings, Loader2, Link2, Clock
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
@@ -19,6 +19,7 @@ import {
   BusinessSettingsTab
 } from './BusinessManagementTabs';
 import { BusinessCustomerPortalTab } from './BusinessCustomerPortalTab';
+import { BusinessAutomationTab } from './BusinessAutomationTab';
 import { BusinessInvoicePreviewModal } from './BusinessInvoicePreviewModal';
 import { useSocket } from '../../context/SocketContext';
 import { useChat } from '../../context/ChatContext';
@@ -269,6 +270,7 @@ export const BusinessWorkspace = ({ onBack }) => {
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, show: !isCustomerOnly && canTab('dashboard') },
     { id: 'billing', label: 'Billing', icon: Receipt, show: canTab('billing') && isFeatureEnabled('businessBillingEnabled') },
     { id: 'invoices', label: 'Invoices', icon: FileText, show: canTab('invoices') && isFeatureEnabled('businessBillingEnabled') },
+    { id: 'automation', label: 'Automation & Tracker', icon: Clock, show: (canTab('billing') || canTab('invoices')) && isFeatureEnabled('businessBillingEnabled') },
     { id: 'customers', label: 'Customers', icon: Users, show: canTab('customers') && isFeatureEnabled('businessCustomersEnabled') },
     { id: 'products', label: 'Products & Stock', icon: Package, show: canTab('products') && isFeatureEnabled('businessProductsEnabled') },
     { id: 'comms', label: 'Announcements & Stories', icon: Megaphone, show: canTab('announcements') || canTab('stories') || isCustomerOnly },
@@ -418,6 +420,7 @@ export const BusinessWorkspace = ({ onBack }) => {
               />
             )}
             {activeSubTab === 'invoices' && <BusinessInvoicesTab business={activeBusiness} />}
+            {activeSubTab === 'automation' && <BusinessAutomationTab business={activeBusiness} />}
             {activeSubTab === 'customers' && <BusinessCustomersTab business={activeBusiness} />}
             {activeSubTab === 'products' && <BusinessProductsTab business={activeBusiness} presets={presets} />}
             {activeSubTab === 'comms' && <BusinessCommsTab business={activeBusiness} />}
@@ -439,29 +442,56 @@ export const BusinessWorkspace = ({ onBack }) => {
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <form onSubmit={handleCreateBusiness} className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3 text-xs max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-bold text-white">Create Business Room</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input required placeholder="Business Name *" value={createForm.name} onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-              <select value={createForm.category} onChange={(e) => setCreateForm((f) => ({ ...f, category: e.target.value }))} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white">
-                {Object.keys(presets?.industries || { 'Retail Shop': {} }).map((ind) => (
-                  <option key={ind} value={ind}>{ind}</option>
-                ))}
-              </select>
-              <input placeholder="Contact Number" value={createForm.phone} onChange={(e) => setCreateForm((f) => ({ ...f, phone: e.target.value }))} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-              <input placeholder="Business Email" value={createForm.email} onChange={(e) => setCreateForm((f) => ({ ...f, email: e.target.value }))} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-              <select value={createForm.state} onChange={(e) => setCreateForm((f) => ({ ...f, state: e.target.value }))} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white">
-                <option value="">Select State</option>
-                {(presets?.indianStates || []).map((s) => <option key={s.code} value={s.name}>{s.name}</option>)}
-              </select>
-              <input placeholder="PIN Code" value={createForm.pinCode} onChange={(e) => setCreateForm((f) => ({ ...f, pinCode: e.target.value }))} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-              <input placeholder="Address" value={createForm.address} onChange={(e) => setCreateForm((f) => ({ ...f, address: e.target.value }))} className="sm:col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
-              <label className="flex items-center gap-2 text-slate-300">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="biz-create-name" className="block text-slate-300 font-semibold mb-1">Business Name *</label>
+                <input id="biz-create-name" required placeholder="e.g. Sharma Electronics" value={createForm.name} onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+              </div>
+              <div>
+                <label htmlFor="biz-create-cat" className="block text-slate-300 font-semibold mb-1">Industry / Category *</label>
+                <select id="biz-create-cat" value={createForm.category} onChange={(e) => setCreateForm((f) => ({ ...f, category: e.target.value }))} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white">
+                  {Object.keys(presets?.industries || { 'Retail Shop': {} }).map((ind) => (
+                    <option key={ind} value={ind}>{ind}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="biz-create-phone" className="block text-slate-300 font-semibold mb-1">Contact Number <span className="text-slate-500 font-normal">(optional)</span></label>
+                <input id="biz-create-phone" type="tel" placeholder="+91 9876543210" value={createForm.phone} onChange={(e) => setCreateForm((f) => ({ ...f, phone: e.target.value }))} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+              </div>
+              <div>
+                <label htmlFor="biz-create-email" className="block text-slate-300 font-semibold mb-1">Business Email <span className="text-slate-500 font-normal">(optional)</span></label>
+                <input id="biz-create-email" type="email" placeholder="billing@business.com" value={createForm.email} onChange={(e) => setCreateForm((f) => ({ ...f, email: e.target.value }))} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+              </div>
+              <div>
+                <label htmlFor="biz-create-state" className="block text-slate-300 font-semibold mb-1">State <span className="text-slate-500 font-normal">(optional)</span></label>
+                <select id="biz-create-state" value={createForm.state} onChange={(e) => setCreateForm((f) => ({ ...f, state: e.target.value }))} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white">
+                  <option value="">Select State</option>
+                  {(presets?.indianStates || []).map((s) => <option key={s.code} value={s.name}>{s.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="biz-create-pin" className="block text-slate-300 font-semibold mb-1">PIN Code <span className="text-slate-500 font-normal">(optional)</span></label>
+                <input id="biz-create-pin" placeholder="e.g. 400001" value={createForm.pinCode} onChange={(e) => setCreateForm((f) => ({ ...f, pinCode: e.target.value }))} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="biz-create-addr" className="block text-slate-300 font-semibold mb-1">Street Address <span className="text-slate-500 font-normal">(optional)</span></label>
+                <input id="biz-create-addr" placeholder="Shop No. 12, Main Market" value={createForm.address} onChange={(e) => setCreateForm((f) => ({ ...f, address: e.target.value }))} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+              </div>
+              <label className="flex items-center gap-2 text-slate-300 sm:col-span-2 cursor-pointer">
                 <input type="checkbox" checked={createForm.gstRegistered} onChange={(e) => setCreateForm((f) => ({ ...f, gstRegistered: e.target.checked }))} />
-                <span>GST Registered</span>
+                <span>GST Registered Business</span>
               </label>
               {createForm.gstRegistered && (
-                <input placeholder="GSTIN" value={createForm.gstin} onChange={(e) => setCreateForm((f) => ({ ...f, gstin: e.target.value.toUpperCase() }))} className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+                <div className="sm:col-span-2">
+                  <label htmlFor="biz-create-gstin" className="block text-slate-300 font-semibold mb-1">GSTIN</label>
+                  <input id="biz-create-gstin" placeholder="e.g. 27ABCDE1234F1Z5" value={createForm.gstin} onChange={(e) => setCreateForm((f) => ({ ...f, gstin: e.target.value.toUpperCase() }))} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+                </div>
               )}
-              <textarea rows={2} placeholder="Business description..." value={createForm.description} onChange={(e) => setCreateForm((f) => ({ ...f, description: e.target.value }))} className="sm:col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+              <div className="sm:col-span-2">
+                <label htmlFor="biz-create-desc" className="block text-slate-300 font-semibold mb-1">Business Description <span className="text-slate-500 font-normal">(optional)</span></label>
+                <textarea id="biz-create-desc" rows={2} placeholder="Brief overview of your products or services..." value={createForm.description} onChange={(e) => setCreateForm((f) => ({ ...f, description: e.target.value }))} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" />
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setCreateOpen(false)} className="px-4 py-2 text-slate-400">Cancel</button>
@@ -500,29 +530,41 @@ export const BusinessWorkspace = ({ onBack }) => {
                 <p className="text-slate-400">
                   Admin approval is required before creating Business Rooms. Submit your business details below for verification.
                 </p>
-                <input
-                  required
-                  placeholder="Intended Business Name *"
-                  value={verifyForm.businessName}
-                  onChange={(e) => setVerifyForm((f) => ({ ...f, businessName: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"
-                />
-                <select
-                  value={verifyForm.businessCategory}
-                  onChange={(e) => setVerifyForm((f) => ({ ...f, businessCategory: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"
-                >
-                  {Object.keys(presets?.industries || { 'Retail Shop': {} }).map((ind) => (
-                    <option key={ind} value={ind}>{ind}</option>
-                  ))}
-                </select>
-                <textarea
-                  rows={3}
-                  placeholder="Tell the admin about your business..."
-                  value={verifyForm.reason}
-                  onChange={(e) => setVerifyForm((f) => ({ ...f, reason: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"
-                />
+                <div>
+                  <label htmlFor="verify-biz-name" className="block text-slate-300 font-semibold mb-1">Intended Business Name *</label>
+                  <input
+                    id="verify-biz-name"
+                    required
+                    placeholder="e.g. Sharma General Store"
+                    value={verifyForm.businessName}
+                    onChange={(e) => setVerifyForm((f) => ({ ...f, businessName: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="verify-biz-cat" className="block text-slate-300 font-semibold mb-1">Business Category *</label>
+                  <select
+                    id="verify-biz-cat"
+                    value={verifyForm.businessCategory}
+                    onChange={(e) => setVerifyForm((f) => ({ ...f, businessCategory: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                  >
+                    {Object.keys(presets?.industries || { 'Retail Shop': {} }).map((ind) => (
+                      <option key={ind} value={ind}>{ind}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="verify-biz-reason" className="block text-slate-300 font-semibold mb-1">Business Details / Reason <span className="text-slate-500 font-normal">(optional)</span></label>
+                  <textarea
+                    id="verify-biz-reason"
+                    rows={3}
+                    placeholder="Describe what your business sells or does..."
+                    value={verifyForm.reason}
+                    onChange={(e) => setVerifyForm((f) => ({ ...f, reason: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                  />
+                </div>
                 <div className="flex justify-end gap-2 pt-1">
                   <button type="button" onClick={() => setVerifyOpen(false)} className="px-4 py-2 text-slate-400 cursor-pointer">Cancel</button>
                   <button

@@ -3341,6 +3341,244 @@ const deleteAdminConversation = async (req, res) => {
   }
 };
 
+// GET /api/admin/storage/config
+const getStorageConfig = async (req, res) => {
+  try {
+    const SystemConfig = require('../models/SystemConfig');
+    const storageService = require('../services/storage');
+    const cfg = await SystemConfig.findOne({ key: 'system_settings' }).select('storageConfig featureFlags').lean();
+    const sc = cfg?.storageConfig || {};
+    const runtime = await storageService.getRuntimeStorageConfig();
+
+    return res.json({
+      success: true,
+      storageConfig: {
+        activeProvider: sc.activeProvider || 'auto',
+        uploadsEnabled: sc.uploadsEnabled !== false && cfg?.featureFlags?.fileSharingEnabled !== false,
+        cloudinaryCloudName: sc.cloudinaryCloudName || process.env.CLOUDINARY_CLOUD_NAME || '',
+        cloudinaryApiKeyConfigured: Boolean(sc.cloudinaryApiKey || process.env.CLOUDINARY_API_KEY),
+        cloudinarySecretConfigured: Boolean(sc.cloudinaryApiSecret || process.env.CLOUDINARY_API_SECRET),
+        pinataGatewayUrl: sc.pinataGatewayUrl || process.env.PINATA_GATEWAY || 'https://gateway.pinata.cloud',
+        pinataConfigured: Boolean(storageService.pinataAdapter?.isConfigured),
+        effectiveUploadsEnabled: runtime.uploadsEnabled !== false
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to load storage configuration.' });
+  }
+};
+
+// PUT /api/admin/storage/config
+const updateStorageConfig = async (req, res) => {
+  try {
+    const SystemConfig = require('../models/SystemConfig');
+    const storageService = require('../services/storage');
+    let cfg = await SystemConfig.findOne({ key: 'system_settings' });
+    if (!cfg) cfg = new SystemConfig({ key: 'system_settings' });
+
+    const current = cfg.storageConfig?.toObject ? cfg.storageConfig.toObject() : cfg.storageConfig || {};
+    const {
+      activeProvider,
+      uploadsEnabled,
+      cloudinaryCloudName,
+      cloudinaryApiKey,
+      cloudinaryApiSecret,
+      pinataJwt,
+      pinataApiKey,
+      pinataSecretKey,
+      pinataGatewayUrl
+    } = req.body;
+
+    const next = { ...current };
+    if (['auto', 'cloudinary', 'pinata', 'local'].includes(activeProvider)) next.activeProvider = activeProvider;
+    if (typeof uploadsEnabled === 'boolean') {
+      next.uploadsEnabled = uploadsEnabled;
+      const flags = cfg.featureFlags?.toObject ? cfg.featureFlags.toObject() : cfg.featureFlags || {};
+      cfg.featureFlags = { ...flags, fileSharingEnabled: uploadsEnabled };
+      cfg.markModified('featureFlags');
+    }
+    if (cloudinaryCloudName !== undefined) next.cloudinaryCloudName = String(cloudinaryCloudName).trim();
+    if (cloudinaryApiKey && !cloudinaryApiKey.includes('••')) next.cloudinaryApiKey = String(cloudinaryApiKey).trim();
+    if (cloudinaryApiSecret && !cloudinaryApiSecret.includes('••')) next.cloudinaryApiSecret = String(cloudinaryApiSecret).trim();
+    if (pinataJwt && !pinataJwt.includes('••')) next.pinataJwt = String(pinataJwt).trim();
+    if (pinataApiKey && !pinataApiKey.includes('••')) next.pinataApiKey = String(pinataApiKey).trim();
+    if (pinataSecretKey && !pinataSecretKey.includes('••')) next.pinataSecretKey = String(pinataSecretKey).trim();
+    if (pinataGatewayUrl !== undefined) next.pinataGatewayUrl = String(pinataGatewayUrl).trim() || 'https://gateway.pinata.cloud';
+
+    cfg.storageConfig = next;
+    cfg.markModified('storageConfig');
+    cfg.lastUpdatedBy = req.user._id;
+    await cfg.save();
+
+    storageService.invalidateCache();
+    const io = req.app.get('io');
+    if (io) io.emit('system:features_updated', cfg.featureFlags);
+
+    await AuditLog.create({
+      admin: req.user._id,
+      action: 'update_storage_config',
+      details: `Updated storage provider to "${next.activeProvider}", uploadsEnabled=${next.uploadsEnabled}`,
+      ipAddress: req.ip
+    }).catch(() => {});
+
+    return res.json({ success: true, message: 'Storage configuration updated.' });
+  } catch (err) {
+    console.error('[admin] updateStorageConfig:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update storage configuration.' });
+  }
+};
+
+// POST /api/admin/storage/test
+const testStorageProvider = async (req, res) => {
+  try {
+    const storageService = require('../services/storage');
+    const provider = req.body?.provider || 'cloudinary';
+    const result = await storageService.testProvider(provider);
+    return res.status(result.ok ? 200 : 400).json({ success: result.ok, message: result.message });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message || 'Connection test failed.' });
+  }
+};
+
+// GET /api/admin/media
+const getAdminPlatformMedia = async (req, res) => {
+  try {
+    const AppListing = require('../models/AppListing');
+    const SystemConfig = require('../models/SystemConfig');
+    const Status = require('../models/Status');
+
+    const [apps, cfgPrimary, officialStories] = await Promise.all([
+      AppListing.find({})
+        .populate('createdBy', 'username nickname')
+        .select('name iconUrl bannerUrl videoUrl createdBy approvalStatus createdAt')
+        .sort({ createdAt: -1 })
+        .lean(),
+      SystemConfig.findOne({ key: 'system_settings' })
+        .select('landingPageConfig branding')
+        .lean(),
+      Status.find({ isOfficial: true })
+        .select('officialAuthorName officialAuthorAvatar type mediaUrl createdAt')
+        .sort({ createdAt: -1 })
+        .lean()
+    ]);
+    const cfg = cfgPrimary || await SystemConfig.findOne({}).select('landingPageConfig branding').lean();
+
+    const isValidMediaUrl = (url) =>
+      typeof url === 'string' && /^(https?:\/\/|\/|data:(image|video)\/)/i.test(url.trim());
+
+    const logos = [];
+    const heroImages = [];
+    const featureImages = [];
+    const landingOtherImages = [];
+    const appIcons = [];
+    const appBanners = [];
+    const storyImages = [];
+    const videos = [];
+
+    if (isValidMediaUrl(cfg?.branding?.appLogoUrl)) {
+      logos.push({ label: 'Platform App Logo', owner: 'PulseChat Branding', url: cfg.branding.appLogoUrl.trim() });
+    }
+    if (isValidMediaUrl(cfg?.branding?.faviconUrl)) {
+      logos.push({ label: 'Platform Favicon', owner: 'PulseChat Branding', url: cfg.branding.faviconUrl.trim() });
+    }
+
+    const landing = cfg?.landingPageConfig || {};
+    if (isValidMediaUrl(landing?.hero?.heroImage)) {
+      heroImages.push({ label: 'Hero Banner Image', owner: 'Landing CMS', url: landing.hero.heroImage.trim() });
+    }
+
+    const walkFeatureImages = (node, labelPrefix = 'Feature') => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) {
+        node.forEach((item, idx) => walkFeatureImages(item, `${labelPrefix} #${idx + 1}`));
+        return;
+      }
+      for (const [k, v] of Object.entries(node)) {
+        if (typeof v === 'string' && /(image|img|logo|banner|icon|photo)/i.test(k) && isValidMediaUrl(v)) {
+          featureImages.push({ label: `${labelPrefix} · ${node.title || k}`, owner: 'Landing CMS', url: v.trim() });
+        } else if (v && typeof v === 'object') {
+          walkFeatureImages(v, labelPrefix);
+        }
+      }
+    };
+    if (landing?.features) {
+      walkFeatureImages(landing.features, 'Feature');
+    }
+
+    const seenLandingOther = new Set([
+      ...logos.map((x) => x.url),
+      ...heroImages.map((x) => x.url),
+      ...featureImages.map((x) => x.url)
+    ]);
+    const walkOtherLanding = (node, pathLabel) => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) {
+        node.forEach((item, idx) => walkOtherLanding(item, `${pathLabel} #${idx + 1}`));
+        return;
+      }
+      for (const [k, v] of Object.entries(node)) {
+        if (typeof v === 'string' && /(image|img|logo|banner|avatar|photo|thumbnail|bg|icon)/i.test(k) && isValidMediaUrl(v)) {
+          const clean = v.trim();
+          if (!seenLandingOther.has(clean)) {
+            seenLandingOther.add(clean);
+            landingOtherImages.push({ label: `${pathLabel ? `${pathLabel} · ` : ''}${k}`, owner: 'Landing CMS', url: clean });
+          }
+        } else if (v && typeof v === 'object') {
+          walkOtherLanding(v, pathLabel ? `${pathLabel} · ${k}` : k);
+        }
+      }
+    };
+    walkOtherLanding(landing, 'Landing');
+
+    for (const app of apps) {
+      const ownerLabel = app.createdBy?.nickname || app.createdBy?.username || 'Official PulseChat';
+      if (isValidMediaUrl(app.iconUrl)) {
+        appIcons.push({ appId: app._id, appName: app.name, owner: ownerLabel, label: `${app.name} · Icon`, url: app.iconUrl.trim(), createdAt: app.createdAt });
+      }
+      if (isValidMediaUrl(app.bannerUrl)) {
+        appBanners.push({ appId: app._id, appName: app.name, owner: ownerLabel, label: `${app.name} · Banner`, url: app.bannerUrl.trim(), createdAt: app.createdAt });
+      }
+      if (isValidMediaUrl(app.videoUrl)) {
+        videos.push({ appId: app._id, appName: app.name, owner: ownerLabel, label: `${app.name} · Preview Video`, url: app.videoUrl.trim(), createdAt: app.createdAt });
+      }
+    }
+
+    for (const st of officialStories || []) {
+      const author = st.officialAuthorName || 'PulseChat Official';
+      if (isValidMediaUrl(st.officialAuthorAvatar)) {
+        logos.push({ label: `${author} · Story Avatar`, owner: 'Official Story', url: st.officialAuthorAvatar.trim(), createdAt: st.createdAt });
+      }
+      if (isValidMediaUrl(st.mediaUrl)) {
+        if (st.type === 'video') {
+          videos.push({ label: `${author} · Story Video`, owner: 'Official Story', url: st.mediaUrl.trim(), createdAt: st.createdAt });
+        } else {
+          storyImages.push({ label: `${author} · Story Image`, owner: 'Official Story', url: st.mediaUrl.trim(), createdAt: st.createdAt });
+        }
+      }
+    }
+
+    return res.json({
+      success: true,
+      categories: {
+        logos,
+        heroImages,
+        featureImages,
+        landingOtherImages,
+        appIcons,
+        appBanners,
+        storyImages,
+        videos
+      },
+      images: [...appIcons, ...appBanners],
+      videos,
+      landingImages: [...logos, ...heroImages, ...featureImages, ...landingOtherImages]
+    });
+  } catch (err) {
+    console.error('[admin] getAdminPlatformMedia:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load platform media.' });
+  }
+};
+
 module.exports = {
   getAdminStories,
   getAdminStoryReplies,
@@ -3375,6 +3613,9 @@ module.exports = {
   updateAdminContact,
   getStorageMetrics,
   runStorageCleanup,
+  getStorageConfig,
+  updateStorageConfig,
+  testStorageProvider,
   getAllChats,
   getChatMessages,
   deleteChat,
@@ -3403,5 +3644,6 @@ module.exports = {
   endMaintenanceSchedule,
   cancelMaintenanceSchedule,
   deleteMaintenanceHistory,
-  deleteSingleMaintenance
+  deleteSingleMaintenance,
+  getAdminPlatformMedia
 };

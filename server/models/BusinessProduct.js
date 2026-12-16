@@ -103,6 +103,10 @@ const businessProductSchema = new mongoose.Schema(
     lastUsedAt: {
       type: Date,
       default: null
+    },
+    customAttributes: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {}
     }
   },
   { timestamps: true }

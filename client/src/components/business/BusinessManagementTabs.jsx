@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   FileText, Printer, CreditCard, XCircle, Megaphone, CircleDashed,
-  Users, Download, Settings, Plus, Trash2, Pin, Eye, Loader2, Search, CheckCircle2
+  Users, Download, Settings, Plus, Trash2, Pin, Eye, Loader2, Search, CheckCircle2,
+  Upload, QrCode, Crop
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { BusinessInvoicePreviewModal } from './BusinessInvoicePreviewModal';
 import { CreateStatusModal } from '../status/CreateStatusModal';
+import { ImageCropModal } from '../common/ImageCropModal';
 
 const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -688,6 +691,8 @@ export const BusinessReportsTab = ({ business }) => {
 // ───────────── 8. BUSINESS SETTINGS TAB ─────────────
 export const BusinessSettingsTab = ({ business, onUpdated, presets }) => {
   const { token } = useAuth();
+  const { isFeatureEnabled, refreshFeatureFlags } = useFeatureFlags();
+  const upiQrEnabled = isFeatureEnabled('businessUpiQrEnabled');
   const [form, setForm] = useState({
     name: business.name || '',
     legalName: business.legalName || '',
@@ -704,13 +709,52 @@ export const BusinessSettingsTab = ({ business, onUpdated, presets }) => {
       accentColor: business.invoiceSettings?.accentColor || '#4f46e5',
       termsAndConditions: business.invoiceSettings?.termsAndConditions || '',
       footerText: business.invoiceSettings?.footerText || '',
-      paymentInstructions: business.invoiceSettings?.paymentInstructions || ''
+      paymentInstructions: business.invoiceSettings?.paymentInstructions || '',
+      upiQrUrl: business.invoiceSettings?.upiQrUrl || '',
+      upiQrHistory: Array.from(new Set([
+        ...(business.invoiceSettings?.upiQrUrl ? [business.invoiceSettings.upiQrUrl] : []),
+        ...(Array.isArray(business.invoiceSettings?.upiQrHistory) ? business.invoiceSettings.upiQrHistory : [])
+      ].filter(Boolean))),
+      upiQrTransform: {
+        scale: Number(business.invoiceSettings?.upiQrTransform?.scale) || 1,
+        rotation: Number(business.invoiceSettings?.upiQrTransform?.rotation) || 0,
+        offsetX: Number(business.invoiceSettings?.upiQrTransform?.offsetX) || 0,
+        offsetY: Number(business.invoiceSettings?.upiQrTransform?.offsetY) || 0
+      },
+      upiId: business.invoiceSettings?.upiId || ''
     }
   });
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [upiError, setUpiError] = useState('');
+  const [cropModalOpen, setCropModalOpen] = useState(false);
+  const [cropSrc, setCropSrc] = useState('');
+  const [cssAdjustOpen, setCssAdjustOpen] = useState(false);
+  const [draftTransform, setDraftTransform] = useState({ scale: 1, rotation: 0, offsetX: 0, offsetY: 0 });
+
+  useEffect(() => {
+    refreshFeatureFlags?.();
+  }, [refreshFeatureFlags]);
+
+  const handleUpiQrFileSelect = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUpiError('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCropSrc(reader.result);
+        setCropModalOpen(true);
+      }
+    };
+    reader.onerror = () => setUpiError('Failed to read selected image file.');
+    reader.readAsDataURL(file);
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
+    setSaveError('');
     const res = await fetch(`/api/business/${business._id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -721,6 +765,9 @@ export const BusinessSettingsTab = ({ business, onUpdated, presets }) => {
       setSaved(true);
       onUpdated?.(d.business);
       setTimeout(() => setSaved(false), 2500);
+    } else {
+      if (res.status === 403) refreshFeatureFlags?.();
+      setSaveError(d.message || 'Failed to save settings');
     }
   };
 
@@ -752,9 +799,323 @@ export const BusinessSettingsTab = ({ business, onUpdated, presets }) => {
         <input placeholder="Payment Instructions (UPI / Bank)" value={form.invoiceSettings.paymentInstructions} onChange={(e) => setForm((f) => ({ ...f, invoiceSettings: { ...f.invoiceSettings, paymentInstructions: e.target.value } }))} className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
         <input placeholder="Terms & Conditions" value={form.invoiceSettings.termsAndConditions} onChange={(e) => setForm((f) => ({ ...f, invoiceSettings: { ...f.invoiceSettings, termsAndConditions: e.target.value } }))} className="sm:col-span-2 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white" />
       </div>
+
+      {upiQrEnabled ? (
+        <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="font-semibold text-white flex items-center gap-1.5">
+              <QrCode className="w-4 h-4 text-orange-400" />
+              UPI Payment QR on Invoices
+            </span>
+            {form.invoiceSettings.upiQrUrl && (
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftTransform({
+                      scale: Number(form.invoiceSettings.upiQrTransform?.scale) || 1,
+                      rotation: Number(form.invoiceSettings.upiQrTransform?.rotation) || 0,
+                      offsetX: Number(form.invoiceSettings.upiQrTransform?.offsetX) || 0,
+                      offsetY: Number(form.invoiceSettings.upiQrTransform?.offsetY) || 0
+                    });
+                    setCssAdjustOpen(true);
+                  }}
+                  className="text-indigo-400 hover:text-indigo-300 flex items-center gap-1 cursor-pointer"
+                  title="Adjust zoom, rotation & position with CSS without re-uploading"
+                >
+                  <Crop className="w-3.5 h-3.5" /> Crop / Adjust (CSS)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, invoiceSettings: { ...f.invoiceSettings, upiQrUrl: '' } }))}
+                  className="text-rose-400 hover:text-rose-300 flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Remove QR
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+            <div className="space-y-2">
+              <div>
+                <label htmlFor="biz-upi-id" className="block text-[11px] text-slate-400 mb-1">UPI ID (Optional, shown under QR)</label>
+                <input
+                  id="biz-upi-id"
+                  placeholder="e.g. myshop@okicici"
+                  value={form.invoiceSettings.upiId}
+                  onChange={(e) => setForm((f) => ({ ...f, invoiceSettings: { ...f.invoiceSettings, upiId: e.target.value } }))}
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
+                />
+              </div>
+              <div>
+                <label htmlFor="biz-upi-qr-file" className="block text-[11px] text-slate-400 mb-1">Upload UPI QR Image (with Crop &amp; Rotate)</label>
+                <label
+                  htmlFor="biz-upi-qr-file"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Choose &amp; Crop QR Image</span>
+                </label>
+                <input id="biz-upi-qr-file" type="file" accept="image/*" onChange={handleUpiQrFileSelect} className="hidden" />
+              </div>
+              <div>
+                <label htmlFor="biz-upi-qr-url" className="block text-[11px] text-slate-400 mb-1">Or Paste QR Image URL</label>
+                <input
+                  id="biz-upi-qr-url"
+                  placeholder="https://..."
+                  value={form.invoiceSettings.upiQrUrl}
+                  onChange={(e) => setForm((f) => ({ ...f, invoiceSettings: { ...f.invoiceSettings, upiQrUrl: e.target.value } }))}
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
+                />
+              </div>
+              {upiError && <div className="text-rose-400 text-[11px]">{upiError}</div>}
+            </div>
+            <div className="flex flex-col items-center justify-center p-3 rounded-xl bg-slate-900 border border-slate-800 min-h-[130px]">
+              {form.invoiceSettings.upiQrUrl ? (
+                <div className="w-28 h-28 rounded bg-white p-1 overflow-hidden flex items-center justify-center">
+                  <img
+                    src={form.invoiceSettings.upiQrUrl}
+                    alt="Business UPI QR"
+                    className="w-full h-full object-contain transition-transform"
+                    style={{
+                      transform: `translate(${form.invoiceSettings.upiQrTransform?.offsetX || 0}%, ${form.invoiceSettings.upiQrTransform?.offsetY || 0}%) scale(${form.invoiceSettings.upiQrTransform?.scale || 1}) rotate(${form.invoiceSettings.upiQrTransform?.rotation || 0}deg)`
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="text-center text-slate-500 space-y-1">
+                  <QrCode className="w-8 h-8 mx-auto opacity-40" />
+                  <div>No UPI QR uploaded</div>
+                </div>
+              )}
+            </div>
+          </div>
+          {form.invoiceSettings.upiQrHistory?.length > 0 && (
+            <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+              <div className="text-[11px] font-semibold text-slate-300">
+                Recent Uploaded UPI QR Images (Click to reuse)
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {form.invoiceSettings.upiQrHistory.map((qrUrl) => {
+                  const isActive = form.invoiceSettings.upiQrUrl === qrUrl;
+                  return (
+                    <div
+                      key={qrUrl}
+                      className={`relative group rounded-lg border p-1 bg-white transition ${
+                        isActive ? 'border-orange-500 ring-2 ring-orange-500/40' : 'border-slate-700 hover:border-slate-500'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, invoiceSettings: { ...f.invoiceSettings, upiQrUrl: qrUrl } }))}
+                        className="block cursor-pointer"
+                        title={isActive ? 'Currently selected' : 'Use this UPI QR image'}
+                      >
+                        <img src={qrUrl} alt="Saved UPI QR" className="w-14 h-14 object-contain rounded" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((f) => ({
+                            ...f,
+                            invoiceSettings: {
+                              ...f.invoiceSettings,
+                              upiQrHistory: f.invoiceSettings.upiQrHistory.filter((u) => u !== qrUrl),
+                              upiQrUrl: f.invoiceSettings.upiQrUrl === qrUrl ? '' : f.invoiceSettings.upiQrUrl
+                            }
+                          }))
+                        }
+                        className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                        title="Remove from history"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="px-3 py-2 rounded-lg bg-slate-950/60 border border-slate-800 text-slate-400 text-[11px]">
+          UPI QR upload and display on invoices is currently disabled by PulseChat Admin.
+        </div>
+      )}
+
+      {saveError && <div className="text-rose-400 text-xs">{saveError}</div>}
       <div className="flex justify-end">
         <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer">Save Business Settings</button>
       </div>
+      <ImageCropModal
+        isOpen={cropModalOpen}
+        onClose={() => {
+          setCropModalOpen(false);
+          setCropSrc('');
+          refreshFeatureFlags?.();
+        }}
+        imageSrc={cropSrc}
+        initialAspectRatio="1:1"
+        token={token}
+        uploadEndpoint="/api/users/upload?purpose=upi_qr"
+        title="Crop & Edit UPI QR"
+        onCropComplete={(finalUrl) => {
+          setForm((f) => ({
+            ...f,
+            invoiceSettings: {
+              ...f.invoiceSettings,
+              upiQrUrl: finalUrl,
+              upiQrTransform: { scale: 1, rotation: 0, offsetX: 0, offsetY: 0 },
+              upiQrHistory: [finalUrl, ...(f.invoiceSettings.upiQrHistory || [])]
+                .filter((u, idx, arr) => u && arr.indexOf(u) === idx)
+                .slice(0, 20)
+            }
+          }));
+        }}
+      />
+      {cssAdjustOpen && form.invoiceSettings.upiQrUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          onClick={() => setCssAdjustOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700 p-5 space-y-4 text-xs text-slate-200 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="text-sm font-bold text-white">Adjust UPI QR Display (No Re-upload)</h4>
+              <button type="button" onClick={() => setCssAdjustOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+            </div>
+            <div className="flex justify-center">
+              <div className="w-48 h-48 rounded-xl bg-white p-2 overflow-hidden flex items-center justify-center border border-slate-700">
+                <img
+                  src={form.invoiceSettings.upiQrUrl}
+                  alt="UPI QR Adjust Preview"
+                  className="w-full h-full object-contain"
+                  style={{
+                    transform: `translate(${draftTransform.offsetX}%, ${draftTransform.offsetY}%) scale(${draftTransform.scale}) rotate(${draftTransform.rotation}deg)`
+                  }}
+                />
+              </div>
+            </div>
+            <div className="space-y-2.5">
+              <div>
+                <label htmlFor="qr-css-scale" className="flex justify-between text-[11px] text-slate-400 mb-1">
+                  <span>Zoom</span>
+                  <span>{Number(draftTransform.scale).toFixed(2)}x</span>
+                </label>
+                <input
+                  id="qr-css-scale"
+                  type="range"
+                  min="0.6"
+                  max="2.5"
+                  step="0.05"
+                  value={draftTransform.scale}
+                  onChange={(e) => setDraftTransform((t) => ({ ...t, scale: Number(e.target.value) }))}
+                  className="w-full accent-orange-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="qr-css-rotate" className="flex justify-between text-[11px] text-slate-400 mb-1">
+                  <span>Rotation</span>
+                  <span>{draftTransform.rotation}°</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDraftTransform((t) => ({ ...t, rotation: (t.rotation - 90) % 360 }))}
+                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 cursor-pointer"
+                  >
+                    -90°
+                  </button>
+                  <input
+                    id="qr-css-rotate"
+                    type="range"
+                    min="-180"
+                    max="180"
+                    step="1"
+                    value={draftTransform.rotation}
+                    onChange={(e) => setDraftTransform((t) => ({ ...t, rotation: Number(e.target.value) }))}
+                    className="flex-1 accent-orange-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDraftTransform((t) => ({ ...t, rotation: (t.rotation + 90) % 360 }))}
+                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 cursor-pointer"
+                  >
+                    +90°
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="qr-css-x" className="flex justify-between text-[11px] text-slate-400 mb-1">
+                    <span>Horizontal</span>
+                    <span>{draftTransform.offsetX}%</span>
+                  </label>
+                  <input
+                    id="qr-css-x"
+                    type="range"
+                    min="-40"
+                    max="40"
+                    step="1"
+                    value={draftTransform.offsetX}
+                    onChange={(e) => setDraftTransform((t) => ({ ...t, offsetX: Number(e.target.value) }))}
+                    className="w-full accent-orange-500"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="qr-css-y" className="flex justify-between text-[11px] text-slate-400 mb-1">
+                    <span>Vertical</span>
+                    <span>{draftTransform.offsetY}%</span>
+                  </label>
+                  <input
+                    id="qr-css-y"
+                    type="range"
+                    min="-40"
+                    max="40"
+                    step="1"
+                    value={draftTransform.offsetY}
+                    onChange={(e) => setDraftTransform((t) => ({ ...t, offsetY: Number(e.target.value) }))}
+                    className="w-full accent-orange-500"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setDraftTransform({ scale: 1, rotation: 0, offsetX: 0, offsetY: 0 })}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              >
+                Reset
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCssAdjustOpen(false)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm((f) => ({
+                      ...f,
+                      invoiceSettings: { ...f.invoiceSettings, upiQrTransform: draftTransform }
+                    }));
+                    setCssAdjustOpen(false);
+                  }}
+                  className="px-4 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-semibold cursor-pointer"
+                >
+                  Apply
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 };

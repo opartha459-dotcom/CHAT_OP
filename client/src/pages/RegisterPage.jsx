@@ -39,6 +39,8 @@ export const RegisterPage = () => {
   const [username, setUsername] = useState('');
   const [nickname, setNickname] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [businessName, setBusinessName] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [selectedAvatar, setSelectedAvatar] = useState(PRESET_AVATARS[0]);
@@ -60,7 +62,10 @@ export const RegisterPage = () => {
       const res = await register({
         username: username.trim().toLowerCase(),
         nickname: nickname.trim() || username.trim(),
+        fullName: nickname.trim() || username.trim(),
         email: email.trim().toLowerCase(),
+        phone: phone.trim(),
+        businessName: businessName.trim(),
         password,
         avatar: selectedAvatar
       });
@@ -147,12 +152,13 @@ export const RegisterPage = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+            <label htmlFor="reg-username" className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
               Username *
             </label>
             <div className="relative">
               <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
+                id="reg-username"
                 type="text"
                 required
                 minLength={3}
@@ -166,13 +172,14 @@ export const RegisterPage = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-              Display Name (Nickname)
+            <label htmlFor="reg-fullname" className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+              Full Name <span className="text-slate-500 font-normal normal-case">(optional)</span>
             </label>
             <input
+              id="reg-fullname"
               type="text"
               maxLength={50}
-              placeholder="Alice"
+              placeholder="Alice Sharma"
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
               className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
@@ -180,12 +187,13 @@ export const RegisterPage = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+            <label htmlFor="reg-email" className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
               Email Address *
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
+                id="reg-email"
                 type="email"
                 required
                 placeholder="alice@example.com"
@@ -196,8 +204,39 @@ export const RegisterPage = () => {
             </div>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="reg-phone" className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                Phone <span className="text-slate-500 font-normal normal-case">(optional)</span>
+              </label>
+              <input
+                id="reg-phone"
+                type="tel"
+                maxLength={25}
+                placeholder="+91 9876543210"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+              />
+            </div>
+            <div>
+              <label htmlFor="reg-biz" className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+                Business Name <span className="text-slate-500 font-normal normal-case">(optional)</span>
+              </label>
+              <input
+                id="reg-biz"
+                type="text"
+                maxLength={120}
+                placeholder="Sharma Traders"
+                value={businessName}
+                onChange={(e) => setBusinessName(e.target.value)}
+                className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+              />
+            </div>
+          </div>
+
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+            <label htmlFor="reg-password" className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
               Password * (min 6 characters)
             </label>
             <div className="relative">

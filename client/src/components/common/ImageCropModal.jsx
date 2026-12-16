@@ -15,6 +15,45 @@ import {
   Maximize2
 } from 'lucide-react';
 
+export const parseCssImageUrl = (url) => {
+  if (!url || typeof url !== 'string') {
+    return { cleanUrl: url || '', hasTransform: false, scale: 1, rotation: 0, offsetX: 0, offsetY: 0, style: undefined };
+  }
+  const idx = url.indexOf('#css=');
+  if (idx === -1) {
+    return { cleanUrl: url, hasTransform: false, scale: 1, rotation: 0, offsetX: 0, offsetY: 0, style: undefined };
+  }
+  const cleanUrl = url.slice(0, idx);
+  const parts = url.slice(idx + 5).split(',').map((n) => Number(n));
+  const scale = Number.isFinite(parts[0]) && parts[0] > 0 ? parts[0] : 1;
+  const rotation = Number.isFinite(parts[1]) ? parts[1] : 0;
+  const offsetX = Number.isFinite(parts[2]) ? parts[2] : 0;
+  const offsetY = Number.isFinite(parts[3]) ? parts[3] : 0;
+  const hasTransform = scale !== 1 || rotation !== 0 || offsetX !== 0 || offsetY !== 0;
+  return {
+    cleanUrl,
+    hasTransform,
+    scale,
+    rotation,
+    offsetX,
+    offsetY,
+    style: hasTransform
+      ? { transform: `translate(${offsetX}%, ${offsetY}%) scale(${scale}) rotate(${rotation}deg)` }
+      : undefined
+  };
+};
+
+export const buildCssImageUrl = (url, { scale = 1, rotation = 0, offsetX = 0, offsetY = 0 }) => {
+  const { cleanUrl } = parseCssImageUrl(url);
+  if (!cleanUrl) return '';
+  const s = Number(scale) || 1;
+  const r = Number(rotation) || 0;
+  const x = Number(offsetX) || 0;
+  const y = Number(offsetY) || 0;
+  if (s === 1 && r === 0 && x === 0 && y === 0) return cleanUrl;
+  return `${cleanUrl}#css=${s.toFixed(2)},${Math.round(r)},${x.toFixed(2)},${y.toFixed(2)}`;
+};
+
 export const ImageCropModal = ({
   isOpen,
   onClose,
@@ -41,17 +80,35 @@ export const ImageCropModal = ({
   const pinchStartDistRef = useRef(null);
   const pinchStartScaleRef = useRef(1);
 
+  const isRemoteUrl = typeof imageSrc === 'string' && !imageSrc.startsWith('data:') && !imageSrc.startsWith('blob:');
+
   // Sync aspect ratio and reset state whenever modal opens
   useEffect(() => {
     if (isOpen) {
       setAspectRatio(initialAspectRatio);
-      setScale(1);
-      setRotation(0);
-      setOffset({ x: 0, y: 0 });
+      if (isRemoteUrl) {
+        const parsed = parseCssImageUrl(imageSrc);
+        const dims =
+          initialAspectRatio === '1:1'
+            ? { width: 300, height: 300 }
+            : initialAspectRatio === '4:3'
+            ? { width: 360, height: 270 }
+            : { width: 380, height: 214 };
+        setScale(parsed.scale);
+        setRotation(parsed.rotation);
+        setOffset({
+          x: (parsed.offsetX / 100) * dims.width,
+          y: (parsed.offsetY / 100) * dims.height
+        });
+      } else {
+        setScale(1);
+        setRotation(0);
+        setOffset({ x: 0, y: 0 });
+      }
       setDragging(false);
       setErrorNotice('');
     }
-  }, [isOpen, initialAspectRatio]);
+  }, [isOpen, initialAspectRatio, imageSrc, isRemoteUrl]);
 
   // Cleanly resolve image source as blob object URL when possible to avoid canvas CORS tainting
   useEffect(() => {
@@ -270,8 +327,22 @@ export const ImageCropModal = ({
     });
   };
 
-  // Apply crop & upload
+  // Apply crop & upload (or CSS-only update for already-uploaded URLs)
   const handleApply = async () => {
+    if (isRemoteUrl) {
+      const offsetXPercent = boxWidth ? (offset.x / boxWidth) * 100 : 0;
+      const offsetYPercent = boxHeight ? (offset.y / boxHeight) * 100 : 0;
+      const cssUrl = buildCssImageUrl(imageSrc, {
+        scale,
+        rotation,
+        offsetX: offsetXPercent,
+        offsetY: offsetYPercent
+      });
+      onCropComplete(cssUrl);
+      onClose();
+      return;
+    }
+
     const imgEl = imgRef.current;
     if (!imgEl) return;
 
@@ -570,7 +641,7 @@ export const ImageCropModal = ({
             ) : (
               <>
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Apply Crop &amp; Save</span>
+                <span>{isRemoteUrl ? 'Apply (CSS · No Re-upload)' : 'Apply Crop & Save'}</span>
               </>
             )}
           </button>

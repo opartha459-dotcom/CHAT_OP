@@ -118,6 +118,19 @@ const businessSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    customUnits: {
+      type: [String],
+      default: []
+    },
+    customFields: [
+      {
+        key: { type: String, required: true, trim: true },
+        label: { type: String, required: true, trim: true },
+        fieldType: { type: String, enum: ['text', 'number', 'dropdown', 'date', 'checkbox'], default: 'text' },
+        options: { type: [String], default: [] },
+        required: { type: Boolean, default: false }
+      }
+    ],
     invoiceSettings: {
       prefix: { type: String, trim: true, uppercase: true, default: 'INV' },
       nextSequence: { type: Number, default: 1, min: 1 },
@@ -141,6 +154,15 @@ const businessSchema = new mongoose.Schema(
       paymentInstructions: { type: String, default: '' },
       signatureUrl: { type: String, default: '' },
       stampUrl: { type: String, default: '' },
+      upiQrUrl: { type: String, default: '' },
+      upiQrHistory: { type: [String], default: [] },
+      upiQrTransform: {
+        scale: { type: Number, default: 1 },
+        rotation: { type: Number, default: 0 },
+        offsetX: { type: Number, default: 0 },
+        offsetY: { type: Number, default: 0 }
+      },
+      upiId: { type: String, default: '' },
       customUnits: { type: [String], default: [] },
       customCategories: { type: [String], default: [] }
     }

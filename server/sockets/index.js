@@ -1092,6 +1092,32 @@ const setupSockets = (io) => {
         callId,
         acceptor: getPublicUser(socket.user)
       });
+
+      // Stop ringing on other devices belonging to the same accepting user
+      io.to(`user:${userId}`).emit('call:accepted-elsewhere', {
+        callId,
+        acceptedBySocketId: socket.id
+      });
+    });
+
+    // Multi-device active call state sync (e.g. after page refresh or opening second device)
+    socket.on('call:sync-active', () => {
+      const userCalls = userCallMap.get(userId);
+      if (!userCalls || userCalls.size === 0) return;
+      for (const activeCallId of userCalls) {
+        const activeCall = activeCalls.get(activeCallId);
+        if (activeCall && !activeCall.logged) {
+          socket.emit('call:active-state', {
+            callId: activeCallId,
+            conversationId: activeCall.conversationId,
+            callType: activeCall.callType,
+            isGroup: activeCall.isGroup,
+            participantsCount: activeCall.participants.size,
+            activeOnOtherDevice: !activeCall.participants.has(socket.id)
+          });
+          break;
+        }
+      }
     });
 
     // --------------------------------------------------
@@ -1488,7 +1514,11 @@ const setupSockets = (io) => {
       }
 
       if (!call.isGroup) {
-        // 1-on-1 Call: when any participant leaves, the entire call ends immediately for both!
+        // Multi-device guard: if the same user is still connected on another device, keep the 1-on-1 call alive
+        if (sameUserStillConnected) {
+          return;
+        }
+        // When no device of the leaving participant remains, end the 1-on-1 call for both
         io.to(`call:${callId}`).emit('call:ended', { callId, reason: 'participant_left' });
         if (call.callerId) io.to(`user:${call.callerId}`).emit('call:ended', { callId, reason: 'participant_left' });
         if (call.targetUserId) io.to(`user:${call.targetUserId}`).emit('call:ended', { callId, reason: 'participant_left' });

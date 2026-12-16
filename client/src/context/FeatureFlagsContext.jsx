@@ -29,6 +29,7 @@ const DEFAULT_FLAGS = {
   businessInventoryEnabled: true,
   businessBillingEnabled: true,
   businessGstEnabled: true,
+  businessUpiQrEnabled: true,
   businessPdfEnabled: true,
   businessExcelExportEnabled: true,
   businessAnnouncementsEnabled: true,

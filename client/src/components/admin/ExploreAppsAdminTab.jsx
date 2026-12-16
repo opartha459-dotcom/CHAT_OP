@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
-import { ImageCropModal } from '../common/ImageCropModal';
+import { ImageCropModal, parseCssImageUrl } from '../common/ImageCropModal';
 
 const CATEGORY_PRESETS = [
   'Chat Application',
@@ -154,7 +154,7 @@ const MediaUploadField = ({
       {/* Preview */}
       {value && isImageField && (
         <div className="mt-1.5 w-14 h-14 rounded-lg border border-violet-900/40 overflow-hidden">
-          <img src={value} alt="" className="w-full h-full object-cover" onError={e => e.target.style.display = 'none'} />
+          <img src={value} alt="" className="w-full h-full object-cover" style={parseCssImageUrl(value).style} onError={e => e.target.style.display = 'none'} />
         </div>
       )}
       {value && accept?.includes('video') && (

@@ -58,7 +58,7 @@ const parseClientInfo = (req) => {
 // @route POST /api/auth/register
 const register = async (req, res) => {
   try {
-    const { username, email, password, nickname, bio, avatar, e2eePublicKey } = req.body;
+    const { username, email, password, nickname, fullName, phone, businessName, bio, avatar, e2eePublicKey } = req.body;
 
     if (!username || !email || !password) {
       return res.status(400).json({ success: false, message: 'Please provide username, email, and password.' });
@@ -66,6 +66,10 @@ const register = async (req, res) => {
 
     const cleanUsername = username.trim().toLowerCase();
     const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = String(phone || '').trim();
+    if (cleanPhone && !/^[+\d\s()-]{6,25}$/.test(cleanPhone)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid phone number.' });
+    }
 
     // Check if email belongs to an account in retention / pending deletion
     const pendingAccount = await User.findOne({
@@ -112,7 +116,9 @@ const register = async (req, res) => {
       username: cleanUsername,
       email: cleanEmail,
       password,
-      nickname: nickname || username,
+      nickname: (fullName || nickname || username).trim(),
+      phone: cleanPhone,
+      registrationBusinessName: String(businessName || '').trim(),
       bio: bio || 'Hey there! I am using PulseChat.',
       avatar: avatar || '',
       role,
@@ -448,9 +454,13 @@ const login = async (req, res) => {
 
     const cleanIdentifier = identifier.trim().toLowerCase();
 
-    // Find user by username or email with password field selected
+    // Find user by username, email, or phone with password field selected
     const user = await User.findOne({
-      $or: [{ username: cleanIdentifier }, { email: cleanIdentifier }]
+      $or: [
+        { username: cleanIdentifier },
+        { email: cleanIdentifier },
+        ...(cleanIdentifier.length >= 6 ? [{ phone: identifier.trim() }] : [])
+      ]
     }).select('+password');
 
     if (!user) {
@@ -1167,6 +1177,13 @@ const logoutAll = async (req, res) => {
     await Session.updateMany({ user: req.user._id }, { isValid: false });
     await User.findByIdAndUpdate(req.user._id, { status: 'offline', lastSeen: new Date() });
     clearTokenCookie(res);
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user:${req.user._id.toString()}`).emit('session:revoked', {
+        reason: 'Logged out from all devices'
+      });
+    }
 
     return res.json({ success: true, message: 'Logged out from all active sessions.' });
   } catch (error) {

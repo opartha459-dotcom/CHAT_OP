@@ -177,12 +177,22 @@ const businessInvoiceSchema = new mongoose.Schema(
       default: null
     },
     cancelReason: { type: String, default: '' },
-    inventoryDeducted: { type: Boolean, default: false }
+    inventoryDeducted: { type: Boolean, default: false },
+    chatDeliveryStatus: {
+      type: String,
+      enum: ['not_linked', 'pending', 'sent', 'failed'],
+      default: 'not_linked'
+    },
+    chatDeliveryError: { type: String, default: '' },
+    chatConversationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Conversation', default: null },
+    idempotencyKey: { type: String, default: null, index: true },
+    customAttributes: { type: mongoose.Schema.Types.Mixed, default: {} }
   },
   { timestamps: true }
 );
 
 businessInvoiceSchema.index({ business: 1, invoiceNumber: 1 }, { unique: true });
 businessInvoiceSchema.index({ business: 1, status: 1, invoiceDate: -1 });
+businessInvoiceSchema.index({ business: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('BusinessInvoice', businessInvoiceSchema);
