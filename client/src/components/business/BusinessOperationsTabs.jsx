@@ -152,7 +152,7 @@ export const BusinessCustomersTab = ({ business }) => {
     }
     const t = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/users/search?query=${encodeURIComponent(userSearch.trim())}`, {
+        const res = await fetch(`/api/users/search?query=${encodeURIComponent(userSearch.trim())}&businessId=${encodeURIComponent(business._id)}`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         const data = await res.json();

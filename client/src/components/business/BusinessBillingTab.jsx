@@ -344,7 +344,7 @@ export const BusinessBillingTab = ({ business, onInvoiceCreated, presets }) => {
                     setQuickUserSearch(val);
                     if (!val.trim()) { setQuickUserMatches([]); return; }
                     try {
-                      const r = await fetch(`/api/users/search?query=${encodeURIComponent(val.trim())}`, { headers: { Authorization: `Bearer ${token}` } });
+                      const r = await fetch(`/api/users/search?query=${encodeURIComponent(val.trim())}&businessId=${encodeURIComponent(business._id)}`, { headers: { Authorization: `Bearer ${token}` } });
                       const d = await r.json();
                       if (d.success) setQuickUserMatches(d.users || []);
                     } catch {}
@@ -368,9 +368,12 @@ export const BusinessBillingTab = ({ business, onInvoiceCreated, presets }) => {
                           setQuickUserSearch(`Linked: @${u.username}`);
                           setQuickUserMatches([]);
                         }}
-                        className="px-2 py-1 rounded-lg bg-orange-600/20 border border-orange-500/40 text-orange-300 text-[11px] cursor-pointer"
+                        className="px-2 py-1 rounded-lg bg-orange-600/20 border border-orange-500/40 text-orange-300 text-[11px] flex items-center gap-1.5 cursor-pointer"
                       >
-                        + @{u.username} {u.nickname ? `(${u.nickname})` : ''}
+                        <span>+ @{u.username} {u.nickname ? `(${u.nickname})` : ''}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-orange-500/25 text-orange-200 text-[9px] font-bold uppercase">
+                          {u.businessRole || u.role || 'user'}
+                        </span>
                       </button>
                     ))}
                   </div>

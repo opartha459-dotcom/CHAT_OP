@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Clock, Play, Plus, Trash2, CheckCircle2, AlertCircle, Search,
-  ToggleLeft, ToggleRight, Users, Calendar, CreditCard, Loader2, RefreshCw
+  ToggleLeft, ToggleRight, Users, Calendar, CreditCard, Loader2, RefreshCw, Bell
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -40,6 +40,7 @@ export const BusinessAutomationTab = ({ business }) => {
 
   const [ruleForm, setRuleForm] = useState({
     title: '',
+    actionMode: 'create_invoice',
     frequency: 'monthly',
     intervalDays: 30,
     nextRunAt: '',
@@ -154,9 +155,14 @@ export const BusinessAutomationTab = ({ business }) => {
       });
       const data = await res.json();
       if (data.success) {
-        showNotice('Recurring invoice automation created.');
+        showNotice(
+          ruleForm.actionMode === 'notify_only'
+            ? 'Reminder automation created.'
+            : 'Recurring invoice automation created.'
+        );
         setRuleForm({
           title: '',
+          actionMode: 'create_invoice',
           frequency: 'monthly',
           intervalDays: 30,
           nextRunAt: '',
@@ -422,17 +428,39 @@ export const BusinessAutomationTab = ({ business }) => {
                       </div>
                     </div>
                     {r.latestInvoice && r.monthDue > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPayModalRow(r);
-                          setPayAmount(String(r.latestInvoice.balanceDue || r.monthDue));
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer"
-                      >
-                        <CreditCard className="w-3.5 h-3.5" />
-                        <span>Mark Paid</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await fetch(`/api/business/${business._id}/invoices/${r.latestInvoice._id}/send-reminder`, {
+                                method: 'POST',
+                                headers: { Authorization: `Bearer ${token}` }
+                              });
+                              const d = await res.json();
+                              showNotice(d.message || 'Reminder sent.', d.success ? 'success' : 'error');
+                            } catch {
+                              showNotice('Failed to send reminder.', 'error');
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold flex items-center gap-1 cursor-pointer"
+                          title="Send reminder for existing invoice without creating a new invoice"
+                        >
+                          <Bell className="w-3.5 h-3.5" />
+                          <span>Notify</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPayModalRow(r);
+                            setPayAmount(String(r.latestInvoice.balanceDue || r.monthDue));
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <CreditCard className="w-3.5 h-3.5" />
+                          <span>Mark Paid</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -451,6 +479,35 @@ export const BusinessAutomationTab = ({ business }) => {
               <Plus className="w-4 h-4 text-orange-400" />
               <span>Create Automatic Recurring Invoice</span>
             </h4>
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">Automation Action *</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRuleForm((f) => ({ ...f, actionMode: 'create_invoice' }))}
+                  className={`py-2 px-3 rounded-xl font-semibold border text-left transition cursor-pointer ${
+                    ruleForm.actionMode === 'create_invoice'
+                      ? 'bg-orange-600/20 border-orange-500 text-orange-200'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <div>Create Invoice</div>
+                  <div className="text-[10px] font-normal opacity-80">Generate new invoice each interval</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRuleForm((f) => ({ ...f, actionMode: 'notify_only' }))}
+                  className={`py-2 px-3 rounded-xl font-semibold border text-left transition cursor-pointer ${
+                    ruleForm.actionMode === 'notify_only'
+                      ? 'bg-indigo-600/25 border-indigo-500 text-indigo-200'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <div>Notify (Reminder Only)</div>
+                  <div className="text-[10px] font-normal opacity-80">Remind on existing due invoice</div>
+                </button>
+              </div>
+            </div>
             <div>
               <label htmlFor="auto-rule-title" className="block text-slate-300 font-semibold mb-1">Rule Title *</label>
               <input
@@ -507,7 +564,8 @@ export const BusinessAutomationTab = ({ business }) => {
               )}
             </div>
 
-            {/* Bill Items */}
+            {/* Bill Items (only when Create Invoice mode is selected) */}
+            {ruleForm.actionMode === 'create_invoice' && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-slate-300 font-semibold">
                 <span>Bill Item(s) per Customer</span>
@@ -580,6 +638,7 @@ export const BusinessAutomationTab = ({ business }) => {
                 </div>
               ))}
             </div>
+            )}
 
             {/* Individual Customer Multi-Select */}
             <div className="space-y-1.5">
@@ -705,6 +764,11 @@ export const BusinessAutomationTab = ({ business }) => {
                           <span className="px-2 py-0.5 rounded-full text-[10px] bg-orange-500/15 text-orange-300 capitalize">
                             {r.frequency.replace('_', ' ')}
                           </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            r.actionMode === 'notify_only' ? 'bg-indigo-500/20 text-indigo-300' : 'bg-amber-500/15 text-amber-300'
+                          }`}>
+                            {r.actionMode === 'notify_only' ? 'Notify Only' : 'Create Invoice'}
+                          </span>
                         </div>
                         <div className="text-slate-400 mt-1 flex flex-wrap gap-3">
                           <span className="flex items-center gap-1">
@@ -733,7 +797,9 @@ export const BusinessAutomationTab = ({ business }) => {
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
                       <div className="text-slate-300">
-                        {(r.items || []).map((it) => `${it.name} (${fmtINR(it.unitPrice)} × ${it.quantity})`).join(', ')}
+                        {r.actionMode === 'notify_only'
+                          ? 'Sends reminder for existing unpaid invoice (no new invoice created)'
+                          : (r.items || []).map((it) => `${it.name} (${fmtINR(it.unitPrice)} × ${it.quantity})`).join(', ')}
                       </div>
                       <div className="flex items-center gap-2">
                         <button

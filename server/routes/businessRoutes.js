@@ -40,6 +40,7 @@ const {
   createInvoice,
   getInvoices,
   recordInvoicePayment,
+  revokeInvoicePayment,
   cancelInvoice,
   getAnnouncements,
   createAnnouncement,
@@ -62,7 +63,8 @@ const {
   runAutomationRuleNow,
   deleteAutomationRule,
   getMonthlyPaymentTracker,
-  retryInvoiceChatDelivery
+  retryInvoiceChatDelivery,
+  sendManualInvoiceReminder
 } = require('../controllers/businessAutomationController');
 
 router.use(protect, enforceMaintenance(), requireBusinessFeature());
@@ -182,6 +184,12 @@ router.post(
   requireBusinessFeature('businessBillingEnabled', 'Billing'),
   requireBusinessAccess('payments'),
   recordInvoicePayment
+);
+router.post(
+  '/:businessId/invoices/:invoiceId/revoke-payment',
+  requireBusinessFeature('businessBillingEnabled', 'Billing'),
+  requireBusinessAccess('payments'),
+  revokeInvoicePayment
 );
 router.post(
   '/:businessId/invoices/:invoiceId/cancel',
@@ -324,6 +332,12 @@ router.post(
   requireBusinessFeature('businessBillingEnabled', 'Billing'),
   requireBusinessAccess('invoices'),
   retryInvoiceChatDelivery
+);
+router.post(
+  '/:businessId/invoices/:invoiceId/send-reminder',
+  requireBusinessFeature('businessBillingEnabled', 'Billing'),
+  requireBusinessAccess('invoices'),
+  sendManualInvoiceReminder
 );
 router.post('/:businessId/clean', requireBusinessAccess('owner_only'), cleanBusinessHistory);
 router.delete('/:businessId', requireBusinessAccess('owner_only'), softDeleteBusiness);

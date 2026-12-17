@@ -13,6 +13,7 @@ const Message = require('../models/Message');
 const Notification = require('../models/Notification');
 const { calculateInvoiceTotals, round2 } = require('../utils/gstCalculator');
 const { buildCsv, buildExcelWorkbook } = require('../utils/businessExport');
+const { generateUniqueInvoiceNumber } = require('../utils/invoiceNumberHelper');
 const { logBusinessAction } = require('./businessController');
 
 // GET /api/business/:businessId/billing/suggestions
@@ -220,15 +221,11 @@ const createInvoice = async (req, res) => {
       enableRoundOff
     });
 
-    // Atomic sequence increment per business
-    const updatedBiz = await Business.findByIdAndUpdate(
+    // Real-life unique invoice number per business
+    const { invoiceNumber } = await generateUniqueInvoiceNumber(
       business._id,
-      { $inc: { 'invoiceSettings.nextSequence': 1 } },
-      { new: false }
+      business.invoiceSettings?.prefix || 'INV'
     );
-    const seq = updatedBiz?.invoiceSettings?.nextSequence || 1;
-    const prefix = updatedBiz?.invoiceSettings?.prefix || 'INV';
-    const invoiceNumber = `${prefix}-${String(seq).padStart(4, '0')}`;
 
     const paidNum = isDraft ? 0 : Math.min(calc.grandTotal, Math.max(0, round2(amountPaid)));
     const balanceDue = round2(Math.max(0, calc.grandTotal - paidNum));
@@ -474,6 +471,85 @@ const recordInvoicePayment = async (req, res) => {
     return res.json({ success: true, invoice, payment });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to record payment.' });
+  }
+};
+
+// POST /api/business/:businessId/invoices/:invoiceId/revoke-payment
+const revokeInvoicePayment = async (req, res) => {
+  try {
+    const { mode = 'last', paymentId = null, reason = 'Payment revoked by staff/owner' } = req.body || {};
+    const invoice = await BusinessInvoice.findOne({ _id: req.params.invoiceId, business: req.business._id });
+    if (!invoice) return res.status(404).json({ success: false, message: 'Invoice not found.' });
+    if (invoice.status === 'cancelled') {
+      return res.status(400).json({ success: false, message: 'Cannot revoke payment on a cancelled invoice.' });
+    }
+    if ((invoice.amountPaid || 0) <= 0) {
+      return res.status(400).json({ success: false, message: 'This invoice has no recorded payment to revoke.' });
+    }
+
+    let revokedAmount = 0;
+    if (paymentId && mongoose.Types.ObjectId.isValid(paymentId)) {
+      const targetPay = await BusinessPayment.findOne({ _id: paymentId, invoice: invoice._id, business: req.business._id });
+      if (!targetPay) return res.status(404).json({ success: false, message: 'Payment record not found.' });
+      revokedAmount = round2(targetPay.amount || 0);
+      await targetPay.deleteOne();
+    } else if (mode === 'all') {
+      const allPays = await BusinessPayment.find({ invoice: invoice._id, business: req.business._id }).lean();
+      const sumFromRecords = round2(allPays.reduce((s, p) => s + (Number(p.amount) || 0), 0));
+      revokedAmount = sumFromRecords > 0 ? Math.min(invoice.amountPaid, sumFromRecords) : round2(invoice.amountPaid);
+      await BusinessPayment.deleteMany({ invoice: invoice._id, business: req.business._id });
+    } else {
+      const lastPay = await BusinessPayment.findOne({ invoice: invoice._id, business: req.business._id }).sort({ paidAt: -1, createdAt: -1 });
+      if (lastPay) {
+        revokedAmount = round2(lastPay.amount || 0);
+        await lastPay.deleteOne();
+      } else {
+        revokedAmount = round2(invoice.amountPaid);
+      }
+    }
+
+    revokedAmount = Math.min(round2(invoice.amountPaid), Math.max(0, revokedAmount));
+    invoice.amountPaid = round2(Math.max(0, (invoice.amountPaid || 0) - revokedAmount));
+    invoice.balanceDue = round2(Math.max(0, invoice.grandTotal - invoice.amountPaid));
+    if (invoice.amountPaid <= 0) {
+      invoice.status = ['quotation', 'proforma'].includes(invoice.invoiceType) ? 'issued' : 'unpaid';
+    } else if (invoice.balanceDue > 0) {
+      invoice.status = 'partially_paid';
+    }
+    await invoice.save();
+
+    if (invoice.customer && revokedAmount > 0) {
+      const cust = await BusinessCustomer.findById(invoice.customer);
+      if (cust) {
+        cust.totalPaid = round2(Math.max(0, (cust.totalPaid || 0) - revokedAmount));
+        cust.outstandingBalance = round2((cust.outstandingBalance || 0) + revokedAmount);
+        await cust.save();
+
+        if (cust.linkedUser) {
+          const io = req.app?.get('io');
+          if (io) {
+            io.to(`user:${cust.linkedUser.toString()}`).emit('business:customer_updated', {
+              businessId: req.business._id,
+              invoiceId: invoice._id
+            });
+          }
+        }
+      }
+    }
+
+    await logBusinessAction(
+      req.business._id,
+      req.user._id,
+      'revoke_payment',
+      'invoice',
+      invoice._id,
+      `Revoked ₹${revokedAmount} payment on ${invoice.invoiceNumber}: ${String(reason || '').trim()}`
+    );
+
+    return res.json({ success: true, invoice, revokedAmount });
+  } catch (err) {
+    console.error('[business] revokeInvoicePayment:', err);
+    return res.status(500).json({ success: false, message: 'Failed to revoke payment.' });
   }
 };
 
@@ -1070,6 +1146,7 @@ module.exports = {
   createInvoice,
   getInvoices,
   recordInvoicePayment,
+  revokeInvoicePayment,
   cancelInvoice,
   getAnnouncements,
   createAnnouncement,

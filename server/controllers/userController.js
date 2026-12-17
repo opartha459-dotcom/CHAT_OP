@@ -77,6 +77,7 @@ const searchUsers = async (req, res) => {
       _id: { $nin: excludedUserIds },
       isBanned: false,
       isDeactivated: false,
+      isOfficial: { $ne: true },
       deletionStatus: 'active',
       'privacySettings.profileVisibility': { $ne: 'nobody' },
       $or: [
@@ -89,10 +90,31 @@ const searchUsers = async (req, res) => {
 
     const users = await User.find(filter)
       .select(
-        'username nickname email phone avatar bio status lastSeen privacySettings e2eePublicKey'
+        'username nickname email phone avatar bio status lastSeen privacySettings e2eePublicKey role'
       )
       .limit(30)
       .lean();
+
+    let businessRoleMap = new Map();
+    const { businessId } = req.query;
+    if (businessId && isValidObjectId(businessId) && users.length > 0) {
+      const BusinessMember = require('../models/BusinessMember');
+      const BusinessCustomer = require('../models/BusinessCustomer');
+      const foundIds = users.map((u) => u._id);
+      const [members, customers] = await Promise.all([
+        BusinessMember.find({ business: businessId, user: { $in: foundIds }, status: 'active' }).select('user role title').lean(),
+        BusinessCustomer.find({ business: businessId, linkedUser: { $in: foundIds }, membershipStatus: 'active' }).select('linkedUser customerType').lean()
+      ]);
+      for (const m of members) {
+        businessRoleMap.set(m.user.toString(), m.role === 'owner' ? 'Business Owner' : (m.title || 'Staff'));
+      }
+      for (const c of customers) {
+        const uid = c.linkedUser?.toString();
+        if (uid && !businessRoleMap.has(uid)) {
+          businessRoleMap.set(uid, `Customer (${c.customerType || 'retail'})`);
+        }
+      }
+    }
 
     let liveOnlineUsers = null;
     try {
@@ -114,6 +136,8 @@ const searchUsers = async (req, res) => {
         _id: user._id,
         username: user.username,
         nickname: user.nickname || user.username,
+        role: user.role || 'user',
+        businessRole: businessRoleMap.get(uId) || null,
         avatar: profileVisible ? user.avatar : '',
         bio: profileVisible ? user.bio : '',
         status: lastSeenVisible ? (isOnline ? 'online' : 'offline') : 'offline',

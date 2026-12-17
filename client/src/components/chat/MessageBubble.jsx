@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Check,
   CheckCheck,
@@ -10,6 +10,8 @@ import {
   Flag,
   Download,
   File,
+  FileText,
+  Printer,
   Lock,
   ExternalLink,
   Users,
@@ -35,7 +37,12 @@ import {
   ImageOff,
   MessageCircle,
   Forward,
-  CheckSquare
+  CheckSquare,
+  ZoomIn,
+  ZoomOut,
+  RotateCw,
+  X,
+  Eye
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
@@ -49,7 +56,7 @@ import { VoiceMessagePlayer } from './VoiceMessagePlayer';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 
-const URL_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+|\/join\/[a-zA-Z0-9_-]+)/gi;
+const URL_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+|\/join\/[a-zA-Z0-9_-]+|\/chat\?[^\s]*invoiceId=[a-fA-F0-9]{24}[^\s]*)/gi;
 
 const RenderMessageContent = ({ content, isMe, onOpenJoinModal }) => {
   if (!content) return null;
@@ -58,57 +65,138 @@ const RenderMessageContent = ({ content, isMe, onOpenJoinModal }) => {
   const groupJoinMatch = content.match(/(?:join\/)([a-fA-F0-9_-]{6,32})/i);
   const groupInviteCode = groupJoinMatch ? groupJoinMatch[1] : null;
 
-  const parts = content.split(URL_REGEX);
+  // Detect shared/automated business invoice link
+  const invoiceLinkMatch = content.match(/(?:https?:\/\/[^\s]+)?\/chat\?[^\s]*invoiceId=([a-fA-F0-9]{24})[^\s]*/i);
+  const detectedInvoiceId = invoiceLinkMatch ? invoiceLinkMatch[1] : null;
+
+  const displayContent = detectedInvoiceId
+    ? content
+        .replace(/\n*View Invoice:\s*(?:https?:\/\/[^\s]+)?\/chat\?[^\s]*invoiceId=[a-fA-F0-9]{24}[^\s]*/gi, '')
+        .replace(/(?:https?:\/\/[^\s]+)?\/chat\?[^\s]*invoiceId=[a-fA-F0-9]{24}[^\s]*/gi, '')
+        .trim()
+    : content;
+
+  const invNumberMatch = displayContent.match(/\*([^*]+)\*/);
+  const invBizMatch = displayContent.match(/\(([^)]+)\)/);
+  const invCustomerMatch = displayContent.match(/Customer:\s*([^\n]+)/i);
+  const invTotalMatch = displayContent.match(/Total:\s*([^\n]+)/i);
+  const invBalanceMatch = displayContent.match(/Balance Due:\s*([^\n]+)/i);
+  const invStatusMatch = displayContent.match(/Status:\s*([^\n]+)/i);
+  const isReminderMsg = /Payment Reminder/i.test(displayContent);
+
+  const parts = displayContent.split(URL_REGEX);
 
   return (
     <div className="space-y-2 min-w-0 max-w-full">
-      <div className="whitespace-pre-wrap leading-relaxed break-words [overflow-wrap:anywhere]">
-        {parts.map((part, i) => {
-          if (!part) return null;
+      {displayContent && (
+        <div className="whitespace-pre-wrap leading-relaxed break-words [overflow-wrap:anywhere]">
+          {parts.map((part, i) => {
+            if (!part) return null;
 
-          if (part.match(URL_REGEX)) {
-            let href = part;
-            if (part.startsWith('www.')) href = `https://${part}`;
-            else if (part.startsWith('/join/')) href = `${window.location.origin}${part}`;
+            if (part.match(URL_REGEX)) {
+              let href = part;
+              if (part.startsWith('www.')) href = `https://${part}`;
+              else if (part.startsWith('/join/') || part.startsWith('/chat?')) href = `${window.location.origin}${part}`;
 
-            const isJoinLink = part.toLowerCase().includes('/join/');
-            const invoiceMatch = href.match(/[?&]invoiceId=([a-fA-F0-9]{24})/i);
-            const sharedInvoiceId = invoiceMatch ? invoiceMatch[1] : null;
+              const isJoinLink = part.toLowerCase().includes('/join/');
+              const invoiceMatch = href.match(/[?&]invoiceId=([a-fA-F0-9]{24})/i);
+              const sharedInvoiceId = invoiceMatch ? invoiceMatch[1] : null;
 
-            return (
-              <a
-                key={i}
-                href={href}
-                target={sharedInvoiceId || isJoinLink ? undefined : '_blank'}
-                rel={sharedInvoiceId || isJoinLink ? undefined : 'noopener noreferrer'}
-                onClick={(e) => {
-                  if (sharedInvoiceId) {
-                    e.preventDefault();
-                    window.dispatchEvent(
-                      new CustomEvent('pulse:open-invoice', { detail: { invoiceId: sharedInvoiceId } })
-                    );
-                    return;
-                  }
-                  if (isJoinLink && groupInviteCode) {
-                    e.preventDefault();
-                    onOpenJoinModal(groupInviteCode);
-                  }
-                }}
-                className={`inline underline underline-offset-2 break-all [overflow-wrap:anywhere] font-semibold transition ${
-                  isMe
-                    ? 'text-sky-200 hover:text-white'
-                    : 'text-indigo-600 dark:text-indigo-400 hover:text-indigo-500'
-                }`}
-              >
-                <span>{part}</span>
-                <ExternalLink className="w-3 h-3 inline align-baseline opacity-80 ml-1" />
-              </a>
+              return (
+                <a
+                  key={i}
+                  href={href}
+                  target={sharedInvoiceId || isJoinLink ? undefined : '_blank'}
+                  rel={sharedInvoiceId || isJoinLink ? undefined : 'noopener noreferrer'}
+                  onClick={(e) => {
+                    if (sharedInvoiceId) {
+                      e.preventDefault();
+                      window.dispatchEvent(
+                        new CustomEvent('pulse:open-invoice', { detail: { invoiceId: sharedInvoiceId } })
+                      );
+                      return;
+                    }
+                    if (isJoinLink && groupInviteCode) {
+                      e.preventDefault();
+                      onOpenJoinModal(groupInviteCode);
+                    }
+                  }}
+                  className={`inline underline underline-offset-2 break-all [overflow-wrap:anywhere] font-semibold transition ${
+                    isMe
+                      ? 'text-sky-200 hover:text-white'
+                      : 'text-indigo-600 dark:text-indigo-400 hover:text-indigo-500'
+                  }`}
+                >
+                  <span>{part}</span>
+                  <ExternalLink className="w-3 h-3 inline align-baseline opacity-80 ml-1" />
+                </a>
+              );
+            }
+
+            return <span key={i}>{part}</span>;
+          })}
+        </div>
+      )}
+
+      {/* Visual Invoice Picture Card (replaces file icon / raw link in chat) */}
+      {detectedInvoiceId && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            window.dispatchEvent(
+              new CustomEvent('pulse:open-invoice', { detail: { invoiceId: detectedInvoiceId } })
             );
-          }
+          }}
+          className="w-full max-w-[260px] text-left rounded-xl overflow-hidden bg-white text-slate-900 border border-slate-200 shadow-md hover:shadow-lg transition cursor-pointer group/inv"
+        >
+          {/* Mini Invoice Top Header */}
+          <div className="bg-gradient-to-r from-indigo-600 to-violet-600 px-3 py-2 text-white flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[9px] uppercase tracking-wider font-bold opacity-85">
+                {isReminderMsg ? 'Payment Reminder' : 'Tax Invoice'}
+              </div>
+              <div className="text-xs font-extrabold truncate">
+                {invBizMatch ? invBizMatch[1] : 'PulseChat Business'}
+              </div>
+            </div>
+            <span className="px-1.5 py-0.5 rounded bg-white/20 text-[9px] font-bold uppercase shrink-0">
+              {invStatusMatch ? invStatusMatch[1] : 'INVOICE'}
+            </span>
+          </div>
 
-          return <span key={i}>{part}</span>;
-        })}
-      </div>
+          {/* Mini Invoice Body (Paper Receipt Look) */}
+          <div className="p-3 space-y-2 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono font-bold text-slate-800 truncate">
+                {invNumberMatch ? invNumberMatch[1].replace(/^Payment Reminder:\s*/i, '') : 'Invoice'}
+              </span>
+              {invTotalMatch && (
+                <span className="font-extrabold text-xs text-emerald-700 shrink-0">
+                  {invTotalMatch[1]}
+                </span>
+              )}
+            </div>
+            {invCustomerMatch && (
+              <div className="text-[10px] text-slate-500 truncate">
+                Bill To: <span className="text-slate-700 font-semibold">{invCustomerMatch[1]}</span>
+              </div>
+            )}
+            {invBalanceMatch && (
+              <div className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 inline-block">
+                Due: {invBalanceMatch[1]}
+              </div>
+            )}
+            <div className="pt-2 border-t border-dashed border-slate-300 flex items-center justify-between text-[10px] font-bold text-indigo-600 group-hover/inv:text-indigo-700">
+              <span className="flex items-center gap-1">
+                <Printer className="w-3 h-3" />
+                <span>Tap to View · Print / Share</span>
+              </span>
+              <ArrowRight className="w-3 h-3 shrink-0" />
+            </div>
+          </div>
+        </button>
+      )}
 
       {/* If this message contains a group invite link, render interactive card */}
       {groupInviteCode && (
@@ -172,9 +260,64 @@ export const MessageBubble = ({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [imgZoom, setImgZoom] = useState(1);
+  const [imgRotate, setImgRotate] = useState(0);
+  const [filePreviewOpen, setFilePreviewOpen] = useState(false);
   const [imgBroken, setImgBroken] = useState(false);
   const [joinModalCode, setJoinModalCode] = useState(null);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
+  const [swipeX, setSwipeX] = useState(0);
+  const holdTimerRef = useRef(null);
+  const swipeStartRef = useRef(null);
+
+  useEffect(() => {
+    if (!mobileActionsOpen) return undefined;
+    const closeMenu = () => setMobileActionsOpen(false);
+    window.addEventListener('click', closeMenu);
+    return () => window.removeEventListener('click', closeMenu);
+  }, [mobileActionsOpen]);
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  const handleBubblePointerDown = (e) => {
+    if (selectionMode || isDeleted) return;
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    swipeStartRef.current = { x: clientX, y: clientY };
+    clearHoldTimer();
+    holdTimerRef.current = setTimeout(() => {
+      setMobileActionsOpen(true);
+      holdTimerRef.current = null;
+    }, 420);
+  };
+
+  const handleBubblePointerMove = (e) => {
+    if (!swipeStartRef.current || selectionMode || isDeleted) return;
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    const dx = clientX - swipeStartRef.current.x;
+    const dy = Math.abs(clientY - swipeStartRef.current.y);
+    if (Math.abs(dx) > 8 || dy > 8) {
+      clearHoldTimer();
+    }
+    if (dx > 8 && dy < 40) {
+      setSwipeX(Math.min(72, dx));
+    }
+  };
+
+  const handleBubblePointerEnd = () => {
+    clearHoldTimer();
+    if (swipeX >= 48 && !selectionMode && !isDeleted) {
+      setReplyMessage(message);
+    }
+    setSwipeX(0);
+    swipeStartRef.current = null;
+  };
 
   const handleTogglePin = async () => {
     try {
@@ -537,15 +680,43 @@ export const MessageBubble = ({
             </div>
           )}
 
-          {/* Bubble content */}
-          <div
-            onClick={() => setMobileActionsOpen((prev) => !prev)}
-            className={`relative max-w-full min-w-0 px-3.5 sm:px-4 py-2.5 rounded-2xl shadow-sm text-sm break-words [overflow-wrap:anywhere] cursor-pointer md:cursor-auto ${
-              isMe
-                ? 'bg-accent text-white rounded-br-xs'
-                : 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-100 dark:border-slate-700/60 rounded-bl-xs'
-            }`}
-          >
+          {/* Bubble content (Hold for menu, Swipe right to reply) */}
+          <div className="relative flex items-center max-w-full">
+            {swipeX > 10 && (
+              <div
+                className="absolute -left-8 flex items-center justify-center w-6 h-6 rounded-full bg-indigo-500/20 text-indigo-400 transition-opacity"
+                style={{ opacity: Math.min(1, swipeX / 48) }}
+              >
+                <Reply className="w-3.5 h-3.5" />
+              </div>
+            )}
+            <div
+              onTouchStart={handleBubblePointerDown}
+              onTouchMove={handleBubblePointerMove}
+              onTouchEnd={handleBubblePointerEnd}
+              onTouchCancel={handleBubblePointerEnd}
+              onMouseDown={handleBubblePointerDown}
+              onMouseMove={handleBubblePointerMove}
+              onMouseUp={handleBubblePointerEnd}
+              onMouseLeave={handleBubblePointerEnd}
+              onContextMenu={(e) => {
+                if (selectionMode || isDeleted) return;
+                e.preventDefault();
+                setMobileActionsOpen(true);
+              }}
+              onClick={(e) => {
+                if (mobileActionsOpen) e.stopPropagation();
+              }}
+              style={{
+                transform: swipeX > 0 ? `translateX(${swipeX}px)` : undefined,
+                transition: swipeX === 0 ? 'transform 160ms ease-out' : 'none'
+              }}
+              className={`relative max-w-full min-w-0 px-3.5 sm:px-4 py-2.5 rounded-2xl shadow-sm text-sm break-words [overflow-wrap:anywhere] select-none sm:select-text ${
+                isMe
+                  ? 'bg-accent text-white rounded-br-xs'
+                  : 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-100 dark:border-slate-700/60 rounded-bl-xs'
+              }`}
+            >
             {isDeleted ? (
               <span className="italic text-xs opacity-75">This message was deleted</span>
             ) : isEditing ? (
@@ -615,9 +786,77 @@ export const MessageBubble = ({
                         {lightboxOpen && !imgBroken && (
                           <div
                             onClick={() => setLightboxOpen(false)}
-                            className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 backdrop-blur-sm cursor-zoom-out"
+                            className="fixed inset-0 z-50 bg-black/92 flex flex-col items-center justify-center p-3 sm:p-6 backdrop-blur-md animate-fadeIn"
                           >
-                            <img src={message.fileUrl} alt="Zoomed" className="max-h-[90vh] max-w-[90vw] object-contain rounded-xl" />
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="mb-3 flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-slate-900/90 border border-slate-700 text-xs text-slate-200 shadow-xl"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setImgZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}
+                                className="p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer"
+                                title="Zoom Out"
+                              >
+                                <ZoomOut className="w-4 h-4" />
+                              </button>
+                              <span className="px-2 font-mono font-semibold">{Math.round(imgZoom * 100)}%</span>
+                              <button
+                                type="button"
+                                onClick={() => setImgZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))}
+                                className="p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer"
+                                title="Zoom In"
+                              >
+                                <ZoomIn className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setImgRotate((r) => (r + 90) % 360)}
+                                className="p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer"
+                                title="Rotate 90°"
+                              >
+                                <RotateCw className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { setImgZoom(1); setImgRotate(0); }}
+                                className="px-2 py-1 rounded-lg hover:bg-slate-800 text-[11px] font-semibold cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                              <a
+                                href={message.fileUrl}
+                                download={message.fileName || 'image'}
+                                className="p-1.5 rounded-lg hover:bg-slate-800 text-emerald-400 cursor-pointer"
+                                title="Download"
+                              >
+                                <Download className="w-4 h-4" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => setLightboxOpen(false)}
+                                className="p-1.5 rounded-lg hover:bg-slate-800 text-rose-400 cursor-pointer"
+                                title="Close"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              onWheel={(e) => {
+                                e.preventDefault();
+                                const delta = e.deltaY < 0 ? 0.15 : -0.15;
+                                setImgZoom((z) => Math.min(4, Math.max(0.5, +(z + delta).toFixed(2))));
+                              }}
+                              className="flex-1 w-full flex items-center justify-center overflow-auto"
+                            >
+                              <img
+                                src={message.fileUrl}
+                                alt="Zoomed"
+                                className="max-h-[82vh] max-w-[92vw] object-contain rounded-xl transition-transform duration-150"
+                                style={{ transform: `scale(${imgZoom}) rotate(${imgRotate}deg)` }}
+                              />
+                            </div>
                           </div>
                         )}
                       </>
@@ -626,26 +865,90 @@ export const MessageBubble = ({
                     ) : message.fileMimeType?.startsWith('audio/') || message.messageType === 'audio' ? (
                       <VoiceMessagePlayer src={message.fileUrl} isMe={isMe} />
                     ) : (
-                      <a
-                        href={message.fileUrl}
-                        download={message.fileName || 'file'}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={`flex items-center space-x-2 p-2.5 rounded-xl transition ${
-                          isMe
-                            ? 'bg-indigo-700/80 hover:bg-indigo-700 text-white'
-                            : 'bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-800 dark:text-white'
-                        }`}
-                      >
-                        <File className="w-5 h-5 flex-shrink-0" />
-                        <div className="text-left overflow-hidden min-w-0">
-                          <div className="font-semibold text-xs truncate">{message.fileName || 'Document'}</div>
-                          <div className="text-[10px] opacity-75">
-                            {message.fileSize ? `${Math.round(message.fileSize / 1024)} KB` : 'Download'}
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setFilePreviewOpen(true);
+                          }}
+                          className={`w-full flex items-center space-x-2 p-2.5 rounded-xl transition cursor-pointer ${
+                            isMe
+                              ? 'bg-indigo-700/80 hover:bg-indigo-700 text-white'
+                              : 'bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-800 dark:text-white'
+                          }`}
+                        >
+                          <File className="w-5 h-5 flex-shrink-0" />
+                          <div className="text-left overflow-hidden min-w-0 flex-1">
+                            <div className="font-semibold text-xs truncate">{message.fileName || 'Document'}</div>
+                            <div className="text-[10px] opacity-75">
+                              {message.fileSize ? `${Math.round(message.fileSize / 1024)} KB · ` : ''}Tap to preview
+                            </div>
                           </div>
-                        </div>
-                        <Download className="w-4 h-4 ml-auto flex-shrink-0" />
-                      </a>
+                          <Eye className="w-4 h-4 ml-auto flex-shrink-0 opacity-85" />
+                        </button>
+
+                        {filePreviewOpen && (
+                          <div
+                            onClick={() => setFilePreviewOpen(false)}
+                            className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-6 animate-fadeIn"
+                          >
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="w-full max-w-4xl h-[86dvh] bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-100"
+                            >
+                              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-950/80">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <File className="w-4 h-4 text-indigo-400 shrink-0" />
+                                  <span className="font-bold text-xs sm:text-sm truncate">{message.fileName || 'File Preview'}</span>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <a
+                                    href={message.fileUrl}
+                                    download={message.fileName || 'file'}
+                                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>Download</span>
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => setFilePreviewOpen(false)}
+                                    className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="flex-1 bg-slate-950 flex items-center justify-center overflow-auto p-2">
+                                {/pdf|text|json|csv|xml|html/i.test(message.fileMimeType || message.fileName || '') ? (
+                                  <iframe
+                                    src={message.fileUrl}
+                                    title={message.fileName || 'File Preview'}
+                                    className="w-full h-full rounded-xl bg-white"
+                                  />
+                                ) : (
+                                  <div className="text-center space-y-3 p-6">
+                                    <File className="w-12 h-12 mx-auto text-indigo-400 opacity-80" />
+                                    <div className="text-sm font-bold text-white">{message.fileName || 'Attachment'}</div>
+                                    <div className="text-xs text-slate-400">
+                                      {message.fileMimeType || 'Binary file'} {message.fileSize ? `· ${Math.round(message.fileSize / 1024)} KB` : ''}
+                                    </div>
+                                    <a
+                                      href={message.fileUrl}
+                                      download={message.fileName || 'file'}
+                                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
+                                    >
+                                      <Download className="w-4 h-4" />
+                                      <span>Download File</span>
+                                    </a>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 )}
@@ -691,6 +994,7 @@ export const MessageBubble = ({
                 </span>
               )}
             </div>
+            </div>
           </div>
 
           {/* Reactions Pill Display with user active state */}
@@ -722,19 +1026,17 @@ export const MessageBubble = ({
           )}
         </div>
 
-        {/* Micro-Actions Toolbar (Floating overlay on mobile tap, inline hover on desktop) */}
+        {/* Micro-Actions Toolbar (Opens ONLY on Hold / Long-Press / Right-Click for both PC and Mobile) */}
         {!selectionMode && !isDeleted && (
           <div
             onClick={(e) => e.stopPropagation()}
             className={`${
               mobileActionsOpen
-                ? `flex opacity-100 scale-100 z-30 shadow-lg max-md:absolute max-md:bottom-full max-md:mb-1.5 ${
-                    isMe ? 'max-md:right-0' : 'max-md:left-0'
-                  } max-md:max-w-[calc(100vw-2rem)]`
-                : 'hidden md:flex opacity-0 group-hover:opacity-100'
-            } transition-all duration-150 items-center space-x-0.5 p-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-md md:static ${
-              isMe ? 'md:order-first' : 'md:order-last'
-            }`}
+                ? `flex opacity-100 scale-100 z-30 shadow-lg absolute bottom-full mb-1.5 ${
+                    isMe ? 'right-0' : 'left-0'
+                  } max-w-[calc(100vw-2rem)]`
+                : 'hidden'
+            } transition-all duration-150 items-center space-x-0.5 p-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-md`}
           >
             {/* Quick Emoji Reaction popup */}
             <div className="relative">

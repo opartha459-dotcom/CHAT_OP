@@ -443,7 +443,10 @@ const createCustomer = async (req, res) => {
     let linkedUser = null;
 
     if (linkedUserId && mongoose.Types.ObjectId.isValid(linkedUserId)) {
-      linkedUser = await User.findById(linkedUserId).select('_id username nickname email phone').lean();
+      linkedUser = await User.findById(linkedUserId).select('_id username nickname email phone isOfficial').lean();
+      if (linkedUser?.isOfficial) {
+        return res.status(400).json({ success: false, message: 'PulseChat Official account cannot be added to a business.' });
+      }
       if (linkedUser) {
         const dup = await BusinessCustomer.findOne({ business: businessId, linkedUser: linkedUser._id, membershipStatus: 'active' });
         if (dup) {
@@ -750,8 +753,11 @@ const addBusinessStaff = async (req, res) => {
     if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({ success: false, message: 'Valid PulseChat user is required.' });
     }
-    const targetUser = await User.findById(userId).select('_id username nickname').lean();
+    const targetUser = await User.findById(userId).select('_id username nickname isOfficial').lean();
     if (!targetUser) return res.status(404).json({ success: false, message: 'User not found.' });
+    if (targetUser.isOfficial) {
+      return res.status(400).json({ success: false, message: 'PulseChat Official account cannot be added as business staff.' });
+    }
 
     const member = await BusinessMember.findOneAndUpdate(
       { business: req.business._id, user: userId },

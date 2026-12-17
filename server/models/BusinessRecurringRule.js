@@ -62,6 +62,16 @@ const businessRecurringRuleSchema = new mongoose.Schema(
       type: Number,
       default: 0
     },
+    actionMode: {
+      type: String,
+      enum: ['create_invoice', 'notify_only'],
+      default: 'create_invoice'
+    },
+    targetInvoice: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'BusinessInvoice',
+      default: null
+    },
     customers: [
       {
         type: mongoose.Schema.Types.ObjectId,

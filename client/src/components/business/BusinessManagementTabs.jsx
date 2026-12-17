@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   FileText, Printer, CreditCard, XCircle, Megaphone, CircleDashed,
   Users, Download, Settings, Plus, Trash2, Pin, Eye, Loader2, Search, CheckCircle2,
-  Upload, QrCode, Crop
+  Upload, QrCode, Crop, RotateCcw, Bell
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
@@ -59,6 +59,27 @@ export const BusinessInvoicesTab = ({ business }) => {
     } else {
       alert(data.message || 'Payment failed');
     }
+  };
+
+  const handleSendReminder = async (inv) => {
+    const res = await fetch(`/api/business/${business._id}/invoices/${inv._id}/send-reminder`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const d = await res.json();
+    alert(d.message || (d.success ? 'Reminder sent.' : 'Failed to send reminder.'));
+  };
+
+  const handleRevokePayment = async (inv) => {
+    if (!window.confirm(`Revoke recorded payment (₹${inv.amountPaid}) on ${inv.invoiceNumber}?`)) return;
+    const res = await fetch(`/api/business/${business._id}/invoices/${inv._id}/revoke-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ mode: 'last', reason: 'Revoked via invoice list' })
+    });
+    const d = await res.json();
+    if (d.success) loadInvoices();
+    else alert(d.message || 'Failed to revoke payment');
   };
 
   const handleCancel = async (inv) => {
@@ -134,13 +155,35 @@ export const BusinessInvoicesTab = ({ business }) => {
                   <span>View / PDF</span>
                 </button>
                 {inv.balanceDue > 0 && inv.status !== 'cancelled' && inv.status !== 'draft' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleSendReminder(inv)}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-indigo-300 hover:text-white font-semibold flex items-center gap-1 cursor-pointer"
+                      title="Send payment reminder for this invoice without creating a new one"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                      <span>Notify</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setPayInvoice(inv); setPayForm({ amount: inv.balanceDue, method: 'upi', referenceNumber: '' }); }}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>Pay</span>
+                    </button>
+                  </>
+                )}
+                {Number(inv.amountPaid) > 0 && inv.status !== 'cancelled' && (
                   <button
                     type="button"
-                    onClick={() => { setPayInvoice(inv); setPayForm({ amount: inv.balanceDue, method: 'upi', referenceNumber: '' }); }}
-                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 cursor-pointer"
+                    onClick={() => handleRevokePayment(inv)}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold flex items-center gap-1 cursor-pointer"
+                    title="Undo / revoke mistaken payment"
                   >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    <span>Pay</span>
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Revoke Pay</span>
                   </button>
                 )}
                 {inv.status !== 'cancelled' && (
@@ -416,7 +459,7 @@ export const BusinessStaffTab = ({ business }) => {
   useEffect(() => {
     if (userSearch.trim().length < 2) { setMatches([]); return; }
     const t = setTimeout(async () => {
-      const res = await fetch(`/api/users/search?query=${encodeURIComponent(userSearch.trim())}`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`/api/users/search?query=${encodeURIComponent(userSearch.trim())}&businessId=${encodeURIComponent(business._id)}`, { headers: { Authorization: `Bearer ${token}` } });
       const d = await res.json();
       if (d.success) setMatches(d.users || []);
     }, 250);
@@ -503,8 +546,11 @@ export const BusinessStaffTab = ({ business }) => {
         {matches.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {matches.map((u) => (
-              <button key={u._id} type="button" onClick={() => addStaff(u._id)} className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer">
-                + Add @{u.username}
+              <button key={u._id} type="button" onClick={() => addStaff(u._id)} className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer">
+                <span>+ Add @{u.username}</span>
+                <span className="px-1.5 py-0.5 rounded bg-black/25 text-[10px] uppercase">
+                  {u.businessRole || u.role || 'user'}
+                </span>
               </button>
             ))}
           </div>
