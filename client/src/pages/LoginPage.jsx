@@ -43,6 +43,15 @@ export const LoginPage = () => {
   const from = '/chat';
 
   const [identifier, setIdentifier] = useState('');
+  const [pendingVerifyEmail, setPendingVerifyEmail] = useState(() => {
+    try {
+      const raw = localStorage.getItem('pulse_pending_email_verification');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed?.email || '';
+    } catch {
+      return '';
+    }
+  });
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -108,7 +117,15 @@ export const LoginPage = () => {
       }
       // Email not verified
       if (err.requiresEmailVerification) {
-        setUnverifiedEmail(err.email || identifier);
+        const targetEmail = (err.email || identifier).trim().toLowerCase();
+        setUnverifiedEmail(targetEmail);
+        setPendingVerifyEmail(targetEmail);
+        try {
+          localStorage.setItem(
+            'pulse_pending_email_verification',
+            JSON.stringify({ email: targetEmail, status: 'pending', code: '', updatedAt: Date.now() })
+          );
+        } catch {}
         setError(err.message || 'Email verification is mandatory before logging in.');
         setErrorType('verify');
         return;
@@ -179,6 +196,40 @@ export const LoginPage = () => {
           <h2 className="text-xl font-bold text-white tracking-tight">Welcome Back</h2>
           <p className="text-xs text-slate-400 mt-1">Sign in to your encrypted chat workspace</p>
         </div>
+
+        {/* ── Pending Email Verification Resume Banner ── */}
+        {pendingVerifyEmail && !adminDeletionNotice && (
+          <div className="mb-4 p-3.5 bg-indigo-950/70 border border-indigo-500/40 rounded-2xl text-xs space-y-2.5">
+            <div className="flex items-center space-x-2 text-indigo-200 font-bold">
+              <KeyRound className="w-4 h-4 text-indigo-400 shrink-0" />
+              <span>Email Verification Pending</span>
+            </div>
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              Your account (<strong className="text-white">{pendingVerifyEmail}</strong>) is waiting for verification code.
+            </p>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    localStorage.removeItem('pulse_pending_email_verification');
+                  } catch {}
+                  setPendingVerifyEmail('');
+                }}
+                className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+              >
+                Dismiss
+              </button>
+              <Link
+                to={`/verify-email?email=${encodeURIComponent(pendingVerifyEmail)}`}
+                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-[11px] flex items-center gap-1.5"
+              >
+                <KeyRound className="w-3 h-3" />
+                <span>Resume Verification</span>
+              </Link>
+            </div>
+          </div>
+        )}
 
         {/* ── Admin-deleted account notice ── */}
         {adminDeletionNotice && (

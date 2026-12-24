@@ -3772,6 +3772,65 @@ const resolveEntityDataRequest = async (req, res) => {
   }
 };
 
+// GET /api/admin/verification-codes/automation
+const getVerificationAutomationRules = async (req, res) => {
+  try {
+    const { getVerificationAutomationConfig } = require('../utils/verificationAutomation');
+    const automation = await getVerificationAutomationConfig();
+    return res.json({ success: true, automation });
+  } catch (err) {
+    console.error('[admin] getVerificationAutomationRules:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load verification automation rules.' });
+  }
+};
+
+// PUT /api/admin/verification-codes/automation
+const updateVerificationAutomationRules = async (req, res) => {
+  try {
+    const SystemConfig = require('../models/SystemConfig');
+    const { DEFAULT_AUTOMATION_CONFIG } = require('../utils/verificationAutomation');
+    const body = req.body || {};
+
+    const cleanDomains = (arr) =>
+      (Array.isArray(arr) ? arr : [])
+        .map((d) => String(d || '').trim().toLowerCase())
+        .filter(Boolean);
+
+    const next = {
+      enabled: Boolean(body.enabled),
+      delaySeconds: Math.max(0, Math.min(60, Number(body.delaySeconds) || 0)),
+      codeExpiryMinutes: Math.max(1, Math.min(1440, Number(body.codeExpiryMinutes) || 15)),
+      maxAutoCodesPerEmailPerDay: Math.max(1, Math.min(50, Number(body.maxAutoCodesPerEmailPerDay) || 3)),
+      maxAutoCodesPerIpPerHour: Math.max(1, Math.min(100, Number(body.maxAutoCodesPerIpPerHour) || 5)),
+      cooldownSeconds: Math.max(0, Math.min(3600, Number(body.cooldownSeconds) || 60)),
+      allowedDomains: body.allowedDomains !== undefined ? cleanDomains(body.allowedDomains) : DEFAULT_AUTOMATION_CONFIG.allowedDomains,
+      blockedDomains: body.blockedDomains !== undefined ? cleanDomains(body.blockedDomains) : DEFAULT_AUTOMATION_CONFIG.blockedDomains,
+      requireValidUsername: body.requireValidUsername !== false,
+      minUsernameLength: Math.max(2, Math.min(20, Number(body.minUsernameLength) || 3)),
+      blockSuspiciousUserAgents: body.blockSuspiciousUserAgents !== false,
+      requireEmailPattern: body.requireEmailPattern !== false
+    };
+
+    await SystemConfig.findOneAndUpdate(
+      { key: 'system_settings' },
+      { $set: { verificationAutomation: next, lastUpdatedBy: req.user._id } },
+      { upsert: true, new: true }
+    );
+
+    await AuditLog.create({
+      actor: req.user._id,
+      action: 'UPDATE_VERIFICATION_AUTOMATION',
+      details: { enabled: next.enabled, delaySeconds: next.delaySeconds, maxPerIpHour: next.maxAutoCodesPerIpPerHour },
+      ipAddress: req.ip
+    }).catch(() => {});
+
+    return res.json({ success: true, automation: next });
+  } catch (err) {
+    console.error('[admin] updateVerificationAutomationRules:', err);
+    return res.status(500).json({ success: false, message: 'Failed to save verification automation rules.' });
+  }
+};
+
 module.exports = {
   getAdminStories,
   getAdminStoryReplies,
@@ -3843,5 +3902,7 @@ module.exports = {
   restoreTrashEntity,
   purgeTrashEntity,
   getEntityDataRequests,
-  resolveEntityDataRequest
+  resolveEntityDataRequest,
+  getVerificationAutomationRules,
+  updateVerificationAutomationRules
 };

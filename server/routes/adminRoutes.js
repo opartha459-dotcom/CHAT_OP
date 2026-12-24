@@ -59,6 +59,8 @@ const {
   purgeTrashEntity,
   getEntityDataRequests,
   resolveEntityDataRequest,
+  getVerificationAutomationRules,
+  updateVerificationAutomationRules,
   getAdminStoryReplies,
   createAdminStory,
   updateAdminStory,
@@ -206,6 +208,8 @@ router.delete('/recoveries', requirePermission('recoveries.resolve'), deleteReco
 
 // Verification Codes (Manual Admin Dispatch & Generation)
 router.get('/verification-codes', requirePermission('codes.view'), getVerificationCodes);
+router.get('/verification-codes/automation', requirePermission('codes.view'), getVerificationAutomationRules);
+router.put('/verification-codes/automation', requirePermission('codes.generate'), updateVerificationAutomationRules);
 router.post('/verification-codes/generate', requirePermission('codes.generate'), generateVerificationCode);
 router.post('/verification-codes/:id/send', requirePermission('codes.generate'), sendVerificationCode);
 router.post('/verification-codes/:id/revoke', requirePermission('codes.revoke'), revokeVerificationCode);

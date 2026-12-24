@@ -28,6 +28,20 @@ import { useSocket } from '../context/SocketContext';
 // 5. Invalid Code
 // 6. Code Expired
 
+const PENDING_VERIFY_KEY = 'pulse_pending_email_verification';
+
+const readPendingVerification = () => {
+  try {
+    const raw = localStorage.getItem(PENDING_VERIFY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.email === 'string' && parsed.email.trim()) return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+};
+
 export const VerifyEmailPage = () => {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
@@ -36,12 +50,23 @@ export const VerifyEmailPage = () => {
   const navigate = useNavigate();
   const { socket, incomingCode, clearIncomingCode, watchEmail } = useSocket();
 
-  const [email, setEmail] = useState(urlEmail);
-  const [code, setCode] = useState('');
-  const [status, setStatus] = useState(token ? 'verifying' : 'pending');
+  const savedPending = !token ? readPendingVerification() : null;
+  const initialEmail = urlEmail || savedPending?.email || '';
+  const initialCode = savedPending?.code || '';
+  const initialStatus = token
+    ? 'verifying'
+    : savedPending?.status === 'code_received' && initialCode
+    ? 'code_received'
+    : 'pending';
+
+  const [email, setEmail] = useState(initialEmail);
+  const [code, setCode] = useState(initialCode);
+  const [status, setStatus] = useState(initialStatus);
   const [statusMessage, setStatusMessage] = useState(
     token
       ? 'Verifying token...'
+      : initialStatus === 'code_received'
+      ? `Administrator dispatched code ${initialCode}. Ready to verify!`
       : 'Waiting for administrator to generate and dispatch your verification code.'
   );
   const [loading, setLoading] = useState(false);
@@ -104,6 +129,29 @@ export const VerifyEmailPage = () => {
       socket.off('auth:code_revoked', handleCodeRevoked);
     };
   }, [socket, email]);
+
+  // Persist pending email verification state across browser reloads
+  useEffect(() => {
+    if (status === 'verified') {
+      try {
+        localStorage.removeItem(PENDING_VERIFY_KEY);
+      } catch {}
+      return;
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) return;
+    try {
+      localStorage.setItem(
+        PENDING_VERIFY_KEY,
+        JSON.stringify({
+          email: cleanEmail,
+          status: status === 'code_received' ? 'code_received' : 'pending',
+          code: status === 'code_received' ? code : '',
+          updatedAt: Date.now()
+        })
+      );
+    } catch {}
+  }, [email, status, code]);
 
   // Watch socket room for this email
   useEffect(() => {
@@ -548,11 +596,27 @@ export const VerifyEmailPage = () => {
 
         {/* Return Links */}
         <div className="pt-2 text-center border-t border-slate-800/80 flex items-center justify-center space-x-4 text-xs text-slate-400">
-          <Link to="/login" className="hover:text-indigo-400 transition font-medium">
+          <Link
+            to="/login"
+            onClick={() => {
+              try {
+                localStorage.removeItem(PENDING_VERIFY_KEY);
+              } catch {}
+            }}
+            className="hover:text-indigo-400 transition font-medium"
+          >
             Return to Sign In
           </Link>
           <span>•</span>
-          <Link to="/register" className="hover:text-indigo-400 transition font-medium">
+          <Link
+            to="/register"
+            onClick={() => {
+              try {
+                localStorage.removeItem(PENDING_VERIFY_KEY);
+              } catch {}
+            }}
+            className="hover:text-indigo-400 transition font-medium"
+          >
             Create Different Account
           </Link>
         </div>

@@ -60,6 +60,14 @@ const verificationCodeSchema = new mongoose.Schema(
     userAgent: {
       type: String,
       default: ''
+    },
+    isAutoDispatched: {
+      type: Boolean,
+      default: false
+    },
+    autoBlockedReason: {
+      type: String,
+      default: ''
     }
   },
   {

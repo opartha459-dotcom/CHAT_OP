@@ -157,6 +157,17 @@ const register = async (req, res) => {
         io.to('admin:room').emit('admin:new_verification_request', payload);
         io.emit('admin:new_verification_request', payload);
       }
+
+      const { maybeAutoDispatchVerificationCode } = require('../utils/verificationAutomation');
+      await maybeAutoDispatchVerificationCode({
+        codeRecord,
+        user,
+        otpCode,
+        action: 'email_verification',
+        ipAddress: req.ip || '',
+        userAgent: req.headers['user-agent'] || '',
+        io
+      });
     } catch (codeErr) {
       console.warn('[Register] Verification code record error:', codeErr.message);
     }
@@ -301,6 +312,17 @@ const resendVerificationEmail = async (req, res) => {
         io.to('admin:room').emit('admin:new_verification_request', payload);
         io.emit('admin:new_verification_request', payload);
       }
+
+      const { maybeAutoDispatchVerificationCode } = require('../utils/verificationAutomation');
+      await maybeAutoDispatchVerificationCode({
+        codeRecord,
+        user,
+        otpCode,
+        action: 'email_verification',
+        ipAddress: req.ip || '',
+        userAgent: req.headers['user-agent'] || '',
+        io
+      });
     } catch (e) {}
 
     return res.json({

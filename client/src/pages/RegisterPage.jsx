@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Lock, User, Mail, KeyRound, AlertCircle, ArrowRight, Sparkles, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -47,6 +47,18 @@ export const RegisterPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // If user has a pending email verification stage, return them directly to it after reload
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('pulse_pending_email_verification');
+      if (!raw) return;
+      const pending = JSON.parse(raw);
+      if (pending?.email) {
+        navigate(`/verify-email?email=${encodeURIComponent(pending.email)}`, { replace: true });
+      }
+    } catch {}
+  }, [navigate]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -71,7 +83,14 @@ export const RegisterPage = () => {
       });
 
       if (res?.requiresEmailVerification) {
-        navigate(`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`, { replace: true });
+        const cleanEmail = email.trim().toLowerCase();
+        try {
+          localStorage.setItem(
+            'pulse_pending_email_verification',
+            JSON.stringify({ email: cleanEmail, status: 'pending', code: '', updatedAt: Date.now() })
+          );
+        } catch {}
+        navigate(`/verify-email?email=${encodeURIComponent(cleanEmail)}`, { replace: true });
         return;
       }
       navigate(from, { replace: true });

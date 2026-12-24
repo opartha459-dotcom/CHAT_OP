@@ -33,7 +33,7 @@ const sendInvoiceToCustomerChat = async ({ business, invoice, customer, actorUse
       const matchedUser = await User.findOne({ $or: orConds }).select('_id').lean();
       if (matchedUser?._id) {
         customer.linkedUser = matchedUser._id;
-        await BusinessCustomer.findByIdAndUpdate(customer._id, { linkedUser: matchedUser._id }).catch(() => {});
+        await BusinessCustomer.findByIdAndUpdate(customer._id, { linkedUser: matchedUser._id }).catch(() => { });
       }
     }
   }
@@ -125,7 +125,7 @@ const sendInvoiceToCustomerChat = async ({ business, invoice, customer, actorUse
   } catch (err) {
     invoice.chatDeliveryStatus = 'failed';
     invoice.chatDeliveryError = err.message || 'Chat delivery failed';
-    await invoice.save().catch(() => {});
+    await invoice.save().catch(() => { });
     return { status: 'failed', error: invoice.chatDeliveryError };
   }
 };
@@ -150,49 +150,81 @@ const executeRecurringRule = async (ruleId, actorUserId = null, io = null) => {
     return { generatedCount: 0, remindedCount: 0, invoices: [] };
   }
 
-  // Notify-Only mode: send reminder for existing unpaid/partial/issued invoice without creating a new invoice
+  // Notify-Only mode: send reminder strictly for each customer's own matching invoice(s) without creating a new invoice
   if (rule.actionMode === 'notify_only') {
     const reminded = [];
+    let dateRangeFilter = null;
+    if (rule.targetInvoiceDate && /^\d{4}-\d{2}-\d{2}$/.test(rule.targetInvoiceDate)) {
+      const dayStart = new Date(`${rule.targetInvoiceDate}T00:00:00.000`);
+      const dayEnd = new Date(`${rule.targetInvoiceDate}T23:59:59.999`);
+      if (!Number.isNaN(dayStart.getTime()) && !Number.isNaN(dayEnd.getTime())) {
+        dateRangeFilter = {
+          $or: [
+            { invoiceDate: { $gte: dayStart, $lte: dayEnd } },
+            { createdAt: { $gte: dayStart, $lte: dayEnd } }
+          ]
+        };
+      }
+    }
+
+    const explicitMappings = Array.isArray(rule.customerInvoices) ? rule.customerInvoices : [];
+
     for (const cust of targetCustomers) {
-      let existingInvoice = null;
-      if (rule.targetInvoice) {
-        existingInvoice = await BusinessInvoice.findOne({
-          _id: rule.targetInvoice,
-          business: business._id,
-          status: { $ne: 'cancelled' }
+      const custIdStr = cust._id.toString();
+      const mappedIds = explicitMappings
+        .filter((m) => m?.customer?.toString() === custIdStr && m?.invoice)
+        .map((m) => m.invoice);
+
+      const invFilter = {
+        business: business._id,
+        customer: cust._id,
+        status: { $in: ['unpaid', 'partially_paid', 'issued'] }
+      };
+
+      if (mappedIds.length > 0) {
+        invFilter._id = { $in: mappedIds };
+      } else if (rule.targetInvoice) {
+        // Only allow targetInvoice if it actually belongs to this exact customer
+        invFilter._id = rule.targetInvoice;
+      }
+
+      if (dateRangeFilter) {
+        Object.assign(invFilter, dateRangeFilter);
+      }
+
+      const matchingInvoices = mappedIds.length > 0 || dateRangeFilter
+        ? await BusinessInvoice.find(invFilter).sort({ invoiceDate: -1, createdAt: -1 })
+        : await BusinessInvoice.find(invFilter).sort({ invoiceDate: -1, createdAt: -1 }).limit(1);
+
+      if (!matchingInvoices || matchingInvoices.length === 0) continue;
+
+      for (const existingInvoice of matchingInvoices) {
+        // Double-check strict customer ownership isolation
+        if (existingInvoice.customer?.toString() !== custIdStr) continue;
+
+        if (cust.linkedUser) {
+          await Notification.create({
+            recipient: cust.linkedUser,
+            sender: actorUserId || business.owner,
+            type: 'announcement',
+            title: `${business.name}: Payment Reminder ${existingInvoice.invoiceNumber}`,
+            body: `Balance Due: ₹${round2(existingInvoice.balanceDue ?? existingInvoice.grandTotal).toFixed(2)} (${rule.title})`,
+            link: `/chat?businessId=${business._id}&invoiceId=${existingInvoice._id}`
+          }).catch(() => { });
+        }
+
+        await sendInvoiceToCustomerChat({
+          business,
+          invoice: existingInvoice,
+          customer: cust,
+          actorUserId: actorUserId || business.owner,
+          io,
+          ruleTitle: rule.title,
+          isReminder: true
         });
-      }
-      if (!existingInvoice) {
-        existingInvoice = await BusinessInvoice.findOne({
-          business: business._id,
-          customer: cust._id,
-          status: { $in: ['unpaid', 'partially_paid', 'issued'] }
-        }).sort({ invoiceDate: -1, createdAt: -1 });
-      }
-      if (!existingInvoice) continue;
 
-      if (cust.linkedUser) {
-        await Notification.create({
-          recipient: cust.linkedUser,
-          sender: actorUserId || business.owner,
-          type: 'announcement',
-          title: `${business.name}: Payment Reminder ${existingInvoice.invoiceNumber}`,
-          body: `Balance Due: ₹${round2(existingInvoice.balanceDue ?? existingInvoice.grandTotal).toFixed(2)} (${rule.title})`,
-          link: `/chat?businessId=${business._id}&invoiceId=${existingInvoice._id}`
-        }).catch(() => {});
+        reminded.push(existingInvoice);
       }
-
-      await sendInvoiceToCustomerChat({
-        business,
-        invoice: existingInvoice,
-        customer: cust,
-        actorUserId: actorUserId || business.owner,
-        io,
-        ruleTitle: rule.title,
-        isReminder: true
-      });
-
-      reminded.push(existingInvoice);
     }
 
     rule.lastRunAt = new Date();
@@ -311,7 +343,7 @@ const executeRecurringRule = async (ruleId, actorUserId = null, io = null) => {
           title: `${business.name}: New Bill ${invoiceNumber}`,
           body: `Amount Due: ₹${round2(calc.grandTotal).toFixed(2)} (${rule.title})`,
           link: `/chat?businessId=${business._id}&invoiceId=${invoice._id}`
-        }).catch(() => {});
+        }).catch(() => { });
       }
       await sendInvoiceToCustomerChat({
         business,
@@ -367,6 +399,8 @@ const createAutomationRule = async (req, res) => {
       nextRunAt,
       actionMode = 'create_invoice',
       targetInvoice = null,
+      targetInvoiceDate = '',
+      customerInvoices = [],
       customers = [],
       items = [],
       invoiceType,
@@ -411,6 +445,10 @@ const createAutomationRule = async (req, res) => {
       isActive: Boolean(isActive),
       actionMode: resolvedMode,
       targetInvoice: targetInvoice || null,
+      targetInvoiceDate: typeof targetInvoiceDate === 'string' ? targetInvoiceDate.trim() : '',
+      customerInvoices: Array.isArray(customerInvoices)
+        ? customerInvoices.filter((m) => m?.customer && m?.invoice)
+        : [],
       frequency,
       intervalDays: Math.max(1, Number(intervalDays) || 30),
       nextRunAt: Number.isNaN(parsedNext.getTime()) ? new Date() : parsedNext,
@@ -440,12 +478,16 @@ const updateAutomationRule = async (req, res) => {
     const rule = await BusinessRecurringRule.findOne({ _id: req.params.ruleId, business: req.business._id });
     if (!rule) return res.status(404).json({ success: false, message: 'Automation rule not found.' });
 
-    const { title, description, isActive, actionMode, targetInvoice, frequency, intervalDays, nextRunAt, customers, items, autoNotifyCustomer, notes } = req.body;
+    const { title, description, isActive, actionMode, targetInvoice, targetInvoiceDate, customerInvoices, frequency, intervalDays, nextRunAt, customers, items, autoNotifyCustomer, notes } = req.body;
     if (title !== undefined) rule.title = String(title).trim();
     if (description !== undefined) rule.description = String(description).trim();
     if (typeof isActive === 'boolean') rule.isActive = isActive;
     if (actionMode !== undefined) rule.actionMode = actionMode === 'notify_only' ? 'notify_only' : 'create_invoice';
     if (targetInvoice !== undefined) rule.targetInvoice = targetInvoice || null;
+    if (targetInvoiceDate !== undefined) rule.targetInvoiceDate = String(targetInvoiceDate || '').trim();
+    if (Array.isArray(customerInvoices)) {
+      rule.customerInvoices = customerInvoices.filter((m) => m?.customer && m?.invoice);
+    }
     if (frequency !== undefined) rule.frequency = frequency;
     if (intervalDays !== undefined) rule.intervalDays = Math.max(1, Number(intervalDays) || 30);
     if (nextRunAt !== undefined) {
@@ -651,7 +693,7 @@ const sendManualInvoiceReminder = async (req, res) => {
         title: `${req.business.name}: Payment Reminder ${invoice.invoiceNumber}`,
         body: `Balance Due: ₹${round2(invoice.balanceDue ?? invoice.grandTotal).toFixed(2)}`,
         link: `/chat?businessId=${req.business._id}&invoiceId=${invoice._id}`
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     const io = req.app.get('io');
@@ -679,8 +721,8 @@ const sendManualInvoiceReminder = async (req, res) => {
       message: result.status === 'sent'
         ? `Reminder sent for ${invoice.invoiceNumber}.`
         : result.status === 'not_linked'
-        ? 'Customer is not linked to a PulseChat user.'
-        : 'Reminder failed to send.',
+          ? 'Customer is not linked to a PulseChat user.'
+          : 'Reminder failed to send.',
       invoice
     });
   } catch (err) {
@@ -689,11 +731,73 @@ const sendManualInvoiceReminder = async (req, res) => {
   }
 };
 
+// GET /api/business/:businessId/automation/eligible-invoices?date=YYYY-MM-DD
+const getEligibleInvoicesForDate = async (req, res) => {
+  try {
+    const { date = '' } = req.query;
+    const invFilter = {
+      business: req.business._id,
+      customer: { $ne: null },
+      status: { $in: ['unpaid', 'partially_paid', 'issued'] }
+    };
+
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+      const dayStart = new Date(`${date.trim()}T00:00:00.000`);
+      const dayEnd = new Date(`${date.trim()}T23:59:59.999`);
+      if (!Number.isNaN(dayStart.getTime()) && !Number.isNaN(dayEnd.getTime())) {
+        invFilter.$or = [
+          { invoiceDate: { $gte: dayStart, $lte: dayEnd } },
+          { createdAt: { $gte: dayStart, $lte: dayEnd } }
+        ];
+      }
+    }
+
+    const invoices = await BusinessInvoice.find(invFilter)
+      .populate('customer', 'name mobile email customerType linkedUser')
+      .sort({ invoiceDate: -1, createdAt: -1 })
+      .limit(200)
+      .lean();
+
+    const byCustomer = new Map();
+    for (const inv of invoices) {
+      const cust = inv.customer;
+      if (!cust?._id) continue;
+      const cid = cust._id.toString();
+      if (!byCustomer.has(cid)) {
+        byCustomer.set(cid, {
+          customer: cust,
+          invoices: []
+        });
+      }
+      byCustomer.get(cid).invoices.push({
+        _id: inv._id,
+        invoiceNumber: inv.invoiceNumber,
+        invoiceDate: inv.invoiceDate,
+        createdAt: inv.createdAt,
+        grandTotal: inv.grandTotal,
+        balanceDue: inv.balanceDue,
+        status: inv.status,
+        itemsSummary: (inv.items || []).map((it) => `${it.name} × ${it.quantity}`).join(', ')
+      });
+    }
+
+    return res.json({
+      success: true,
+      date: date || '',
+      groups: Array.from(byCustomer.values())
+    });
+  } catch (err) {
+    console.error('[business] getEligibleInvoicesForDate:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load eligible invoices.' });
+  }
+};
+
 module.exports = {
   executeRecurringRule,
   sendInvoiceToCustomerChat,
   retryInvoiceChatDelivery,
   sendManualInvoiceReminder,
+  getEligibleInvoicesForDate,
   getAutomationRules,
   createAutomationRule,
   updateAutomationRule,

@@ -99,6 +99,7 @@ import { OnboardingAdminTab } from '../components/admin/OnboardingAdminTab';
 import { FeatureManagementTab } from '../components/admin/FeatureManagementTab';
 import { AdminThemeCustomizer, getSavedAdminTheme } from '../components/admin/AdminThemeCustomizer';
 import { AdminTrashEntitiesSection, AdminEntityDataRequestsSection } from '../components/admin/AdminEntityTrashAndDataPanel';
+import { VerificationAutomationCard } from '../components/admin/VerificationAutomationCard';
 import { RoleAssignmentModal } from '../components/admin/RoleAssignmentModal';
 import { AccessDenied } from '../components/admin/AdminSharedUI';
 import {
@@ -3323,6 +3324,8 @@ export const AdminDashboard = () => {
                   )}
                 </div>
               </div>
+
+              <VerificationAutomationCard authHeaders={authHeaders} showMsg={showMsg} />
 
               {/* Filters Bar */}
               {(() => {

@@ -41,6 +41,8 @@ export const BusinessAutomationTab = ({ business }) => {
   const [ruleForm, setRuleForm] = useState({
     title: '',
     actionMode: 'create_invoice',
+    targetInvoiceDate: new Date().toISOString().slice(0, 10),
+    customerInvoices: [],
     frequency: 'monthly',
     intervalDays: 30,
     nextRunAt: '',
@@ -50,6 +52,8 @@ export const BusinessAutomationTab = ({ business }) => {
     customers: [],
     items: [{ name: 'Monthly Electricity Share', quantity: 1, unit: 'MONTH', unitPrice: '', gstRate: 0 }]
   });
+  const [eligibleGroups, setEligibleGroups] = useState([]);
+  const [loadingEligible, setLoadingEligible] = useState(false);
 
   const showNotice = (text, type = 'success') => {
     setFeedback({ text, type });
@@ -108,6 +112,61 @@ export const BusinessAutomationTab = ({ business }) => {
     return () => clearTimeout(t);
   }, [custSearch, loadCustomers]);
 
+  const loadEligibleInvoices = useCallback(async (dateStr) => {
+    setLoadingEligible(true);
+    try {
+      const qs = dateStr ? `?date=${encodeURIComponent(dateStr)}` : '';
+      const res = await fetch(`/api/business/${business._id}/automation/eligible-invoices${qs}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (data.success) {
+        setEligibleGroups(data.groups || []);
+      } else {
+        setEligibleGroups([]);
+      }
+    } catch {
+      setEligibleGroups([]);
+    } finally {
+      setLoadingEligible(false);
+    }
+  }, [business._id, token]);
+
+  useEffect(() => {
+    if (ruleForm.actionMode === 'notify_only') {
+      loadEligibleInvoices(ruleForm.targetInvoiceDate);
+    }
+  }, [ruleForm.actionMode, ruleForm.targetInvoiceDate, loadEligibleInvoices]);
+
+  const toggleEligibleInvoice = (customerId, invoiceId, checked) => {
+    setRuleForm((f) => {
+      const prevMappings = Array.isArray(f.customerInvoices) ? f.customerInvoices : [];
+      const nextMappings = checked
+        ? [...prevMappings.filter((m) => !(m.customer === customerId && m.invoice === invoiceId)), { customer: customerId, invoice: invoiceId }]
+        : prevMappings.filter((m) => !(m.customer === customerId && m.invoice === invoiceId));
+      const nextCustomers = Array.from(new Set(nextMappings.map((m) => m.customer)));
+      return { ...f, customerInvoices: nextMappings, customers: nextCustomers };
+    });
+  };
+
+  const selectAllEligible = () => {
+    const allMappings = [];
+    const allCustomerIds = [];
+    for (const grp of eligibleGroups) {
+      const cid = grp.customer?._id;
+      if (!cid) continue;
+      allCustomerIds.push(cid);
+      for (const inv of grp.invoices || []) {
+        allMappings.push({ customer: cid, invoice: inv._id });
+      }
+    }
+    setRuleForm((f) => ({
+      ...f,
+      customers: Array.from(new Set(allCustomerIds)),
+      customerInvoices: allMappings
+    }));
+  };
+
   const handleRecordQuickPayment = async (e) => {
     e.preventDefault();
     if (!payModalRow?.latestInvoice?._id) return;
@@ -163,6 +222,8 @@ export const BusinessAutomationTab = ({ business }) => {
         setRuleForm({
           title: '',
           actionMode: 'create_invoice',
+          targetInvoiceDate: new Date().toISOString().slice(0, 10),
+          customerInvoices: [],
           frequency: 'monthly',
           intervalDays: 30,
           nextRunAt: '',
@@ -640,7 +701,117 @@ export const BusinessAutomationTab = ({ business }) => {
             </div>
             )}
 
-            {/* Individual Customer Multi-Select */}
+            {/* Target Individuals / Date-Matched Invoices */}
+            {ruleForm.actionMode === 'notify_only' ? (
+              <div className="space-y-2 p-3 rounded-xl bg-indigo-950/20 border border-indigo-500/30">
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div className="flex-1 min-w-[160px]">
+                    <label htmlFor="auto-target-date" className="block text-indigo-200 font-semibold mb-1">
+                      Invoice Creation Date (Only matching customers)
+                    </label>
+                    <input
+                      id="auto-target-date"
+                      type="date"
+                      value={ruleForm.targetInvoiceDate}
+                      onChange={(e) => {
+                        setRuleForm((f) => ({
+                          ...f,
+                          targetInvoiceDate: e.target.value,
+                          customers: [],
+                          customerInvoices: []
+                        }));
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-indigo-500/40 text-white"
+                    />
+                  </div>
+                  <div className="flex gap-2 pb-1">
+                    <button
+                      type="button"
+                      onClick={selectAllEligible}
+                      className="text-indigo-300 hover:underline cursor-pointer text-[11px] font-semibold"
+                    >
+                      Select All Matched
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRuleForm((f) => ({ ...f, customers: [], customerInvoices: [] }))}
+                      className="text-slate-400 hover:underline cursor-pointer text-[11px]"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Selected: <strong className="text-white">{ruleForm.customers.length}</strong> customer(s) ·{' '}
+                  <strong className="text-white">{ruleForm.customerInvoices.length}</strong> invoice(s). Each customer receives only their own matching invoice(s).
+                </div>
+                <div className="max-h-56 overflow-y-auto border border-slate-800 rounded-xl p-2 space-y-2 bg-slate-950/70">
+                  {loadingEligible ? (
+                    <div className="py-4 flex items-center justify-center gap-2 text-slate-400">
+                      <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
+                      <span>Matching invoices for {ruleForm.targetInvoiceDate}...</span>
+                    </div>
+                  ) : eligibleGroups.length === 0 ? (
+                    <div className="py-4 text-center text-slate-500">
+                      No unpaid/issued invoices found for {ruleForm.targetInvoiceDate || 'this date'}.
+                    </div>
+                  ) : (
+                    eligibleGroups.map((grp) => {
+                      const cust = grp.customer;
+                      if (!cust?._id) return null;
+                      return (
+                        <div key={cust._id} className="p-2 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-white truncate">{cust.name}</span>
+                            <span className="text-[10px] text-slate-400 shrink-0">
+                              {cust.mobile || cust.email || ''} · {grp.invoices.length} invoice(s)
+                            </span>
+                          </div>
+                          <div className="space-y-1">
+                            {grp.invoices.map((inv) => {
+                              const checked = ruleForm.customerInvoices.some(
+                                (m) => m.customer === cust._id && m.invoice === inv._id
+                              );
+                              return (
+                                <label
+                                  key={inv._id}
+                                  className={`flex items-start justify-between gap-2 px-2 py-1.5 rounded-lg border cursor-pointer transition ${
+                                    checked
+                                      ? 'bg-indigo-600/20 border-indigo-500/50 text-white'
+                                      : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700'
+                                  }`}
+                                >
+                                  <span className="flex items-start gap-2 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      className="mt-0.5"
+                                      checked={checked}
+                                      onChange={(e) => toggleEligibleInvoice(cust._id, inv._id, e.target.checked)}
+                                    />
+                                    <span className="min-w-0">
+                                      <span className="font-mono font-bold text-[11px] block">{inv.invoiceNumber}</span>
+                                      {inv.itemsSummary && (
+                                        <span className="text-[10px] text-slate-400 block truncate max-w-[230px]">
+                                          {inv.itemsSummary}
+                                        </span>
+                                      )}
+                                    </span>
+                                  </span>
+                                  <span className="text-right shrink-0 text-[10px]">
+                                    <span className="font-bold text-emerald-400 block">{fmtINR(inv.balanceDue ?? inv.grandTotal)} due</span>
+                                    <span className="text-slate-500 uppercase">{String(inv.status).replace('_', ' ')}</span>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            ) : (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-slate-300">
@@ -695,6 +866,7 @@ export const BusinessAutomationTab = ({ business }) => {
                 })}
               </div>
             </div>
+            )}
 
             <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
               <input
@@ -775,6 +947,9 @@ export const BusinessAutomationTab = ({ business }) => {
                             <Calendar className="w-3 h-3" /> Next: {new Date(r.nextRunAt).toLocaleString()}
                           </span>
                           <span>Targets: {r.customers?.length || 0} customer(s)</span>
+                          {r.actionMode === 'notify_only' && r.targetInvoiceDate && (
+                            <span className="text-indigo-300 font-semibold">Invoice Date: {r.targetInvoiceDate}</span>
+                          )}
                           <span>Runs: {r.totalRuns || 0}</span>
                         </div>
                       </div>

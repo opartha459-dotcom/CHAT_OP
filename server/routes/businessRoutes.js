@@ -64,7 +64,8 @@ const {
   deleteAutomationRule,
   getMonthlyPaymentTracker,
   retryInvoiceChatDelivery,
-  sendManualInvoiceReminder
+  sendManualInvoiceReminder,
+  getEligibleInvoicesForDate
 } = require('../controllers/businessAutomationController');
 
 router.use(protect, enforceMaintenance(), requireBusinessFeature());
@@ -296,6 +297,12 @@ router.get(
   requireBusinessFeature('businessBillingEnabled', 'Billing & Automation'),
   requireBusinessAccess('billing'),
   getAutomationRules
+);
+router.get(
+  '/:businessId/automation/eligible-invoices',
+  requireBusinessFeature('businessBillingEnabled', 'Billing & Automation'),
+  requireBusinessAccess('billing'),
+  getEligibleInvoicesForDate
 );
 router.post(
   '/:businessId/automation',

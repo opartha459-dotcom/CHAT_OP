@@ -394,6 +394,23 @@ const systemConfigSchema = new mongoose.Schema(
       instructions: { type: String, default: 'Contact the administrator directly to receive your 6-digit verification code.' },
       enabled: { type: Boolean, default: true }
     },
+    verificationAutomation: {
+      enabled: { type: Boolean, default: false },
+      delaySeconds: { type: Number, default: 5 },
+      codeExpiryMinutes: { type: Number, default: 15 },
+      maxAutoCodesPerEmailPerDay: { type: Number, default: 3 },
+      maxAutoCodesPerIpPerHour: { type: Number, default: 5 },
+      cooldownSeconds: { type: Number, default: 60 },
+      allowedDomains: { type: [String], default: [] },
+      blockedDomains: {
+        type: [String],
+        default: ['tempmail.com', 'mailinator.com', '10minutemail.com', 'guerrillamail.com', 'yopmail.com']
+      },
+      requireValidUsername: { type: Boolean, default: true },
+      minUsernameLength: { type: Number, default: 3 },
+      blockSuspiciousUserAgents: { type: Boolean, default: true },
+      requireEmailPattern: { type: Boolean, default: true }
+    },
     lastUpdatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User'

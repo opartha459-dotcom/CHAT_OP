@@ -72,6 +72,17 @@ const businessRecurringRuleSchema = new mongoose.Schema(
       ref: 'BusinessInvoice',
       default: null
     },
+    targetInvoiceDate: {
+      type: String,
+      default: ''
+    },
+    customerInvoices: [
+      {
+        customer: { type: mongoose.Schema.Types.ObjectId, ref: 'BusinessCustomer', required: true },
+        invoice: { type: mongoose.Schema.Types.ObjectId, ref: 'BusinessInvoice', required: true },
+        _id: false
+      }
+    ],
     customers: [
       {
         type: mongoose.Schema.Types.ObjectId,
