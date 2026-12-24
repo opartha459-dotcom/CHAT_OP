@@ -18,12 +18,57 @@ import { CreatePollModal } from './CreatePollModal';
 import { VoiceRecorder } from './VoiceRecorder';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useMaintenance } from '../../context/MaintenanceContext';
+import { packImagesIntoSprite } from '../../utils/imageSpritePacker';
 
 const EMOJI_LIST = [
   '😀', '😂', '😍', '🥳', '😎', '👍', '🔥', '🎉',
   '❤️', '🙏', '💯', '✨', '🚀', '👏', '🤔', '🤝',
   '💡', '⚡', '🌟', '💪', '🙌', '🤩', '🎯', '🌈'
 ];
+
+// Client-side mirror of server upload security policy (blocks scripts, HTML, SVG, executables)
+const BLOCKED_UPLOAD_EXTENSIONS = new Set([
+  '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx',
+  '.html', '.htm', '.xhtml', '.svg', '.svgz', '.xml', '.xslt',
+  '.php', '.php3', '.php4', '.php5', '.phtml', '.phar',
+  '.py', '.pyc', '.pyo', '.rb', '.pl', '.cgi',
+  '.sh', '.bash', '.zsh', '.bat', '.cmd', '.ps1', '.psm1',
+  '.vbs', '.vbe', '.wsf', '.wsh', '.hta',
+  '.exe', '.dll', '.sys', '.msi', '.com', '.scr', '.pif', '.lnk', '.reg',
+  '.jar', '.war', '.class', '.apk', '.ipa', '.jsp', '.asp', '.aspx',
+  '.iso', '.dmg', '.app', '.deb', '.rpm', '.run', '.bin', '.env'
+]);
+
+const ALLOWED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.avif']);
+const ALLOWED_FILE_EXTENSIONS = new Set([
+  '.mp4', '.webm', '.mov', '.m4v', '.ogv',
+  '.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+  '.csv', '.txt', '.rtf', '.zip'
+]);
+
+const getFileExt = (name = '') => {
+  const lower = String(name).trim().toLowerCase();
+  const idx = lower.lastIndexOf('.');
+  return idx >= 0 ? lower.slice(idx) : '';
+};
+
+const isDangerousFile = (file) => {
+  const name = String(file?.name || '').trim().toLowerCase();
+  const mime = String(file?.type || '').trim().toLowerCase();
+  const ext = getFileExt(name);
+  if (!ext || BLOCKED_UPLOAD_EXTENSIONS.has(ext)) return true;
+  if (mime === 'image/svg+xml' || mime === 'text/html' || mime.includes('javascript') || mime.includes('php') || mime.includes('msdownload')) {
+    return true;
+  }
+  const parts = name.split('.');
+  if (parts.length > 2) {
+    for (let i = 1; i < parts.length - 1; i++) {
+      if (BLOCKED_UPLOAD_EXTENSIONS.has(`.${parts[i]}`)) return true;
+    }
+  }
+  return false;
+};
 
 // ─── Image compression via Canvas ───────────────────────────────────────────
 // Resizes to max 1600px on the longest side and re-encodes as JPEG at 82%
@@ -128,6 +173,7 @@ export const MessageInput = () => {
   const [pollModalOpen, setPollModalOpen] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
 
+  const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
   const typingTimeoutRef = useRef(null);
@@ -136,6 +182,11 @@ export const MessageInput = () => {
   const revokePending = useCallback(() => {
     if (pendingFile?.previewUrl?.startsWith('blob:')) {
       URL.revokeObjectURL(pendingFile.previewUrl);
+    }
+    if (Array.isArray(pendingFile?.previewUrls)) {
+      pendingFile.previewUrls.forEach((u) => {
+        if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
+      });
     }
   }, [pendingFile]);
 
@@ -174,19 +225,63 @@ export const MessageInput = () => {
     }, 2000);
   };
 
-  // ── File selected → local preview only (no upload yet) ────────────────────
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    e.target.value = ''; // allow re-selecting same file
-    if (!file) return;
+  // ── Image(s) selected → multi-image grid preview (no upload yet) ──────────
+  const handleImageChange = (e) => {
+    const selected = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (selected.length === 0) return;
 
-    revokePending(); // discard previous blob URL
+    const validImages = [];
+    for (const f of selected) {
+      const ext = getFileExt(f.name);
+      if (isDangerousFile(f) || !ALLOWED_IMAGE_EXTENSIONS.has(ext) || (f.type && !f.type.startsWith('image/'))) {
+        setSendError('Security block: only safe raster images (JPG, PNG, WEBP, GIF) are allowed. Scripts and SVGs are blocked.');
+        return;
+      }
+      validImages.push(f);
+    }
+
+    revokePending();
     setSendError('');
 
-    const previewUrl = URL.createObjectURL(file);
-    const type = mimeToType(file.type);
+    if (validImages.length >= 2) {
+      const capped = validImages.slice(0, 12);
+      const previewUrls = capped.map((f) => URL.createObjectURL(f));
+      setPendingFile({
+        files: capped,
+        previewUrls,
+        previewUrl: previewUrls[0],
+        name: `${capped.length} photos (1 grid upload)`,
+        type: 'image-grid',
+        count: capped.length
+      });
+      return;
+    }
 
-    setPendingFile({ file, previewUrl, name: file.name, type });
+    const file = validImages[0];
+    setPendingFile({ file, previewUrl: URL.createObjectURL(file), name: file.name, type: 'image' });
+  };
+
+  // ── File selected → safe documents / audio / video only ───────────────────
+  const handleFileChange = (e) => {
+    const file = (e.target.files || [])[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const ext = getFileExt(file.name);
+    if (isDangerousFile(file) || !ALLOWED_FILE_EXTENSIONS.has(ext)) {
+      setSendError('Security block: scripts, HTML, SVG, and executable files cannot be uploaded. Use PDF, Office docs, TXT, CSV, ZIP, audio, or video.');
+      return;
+    }
+
+    revokePending();
+    setSendError('');
+    setPendingFile({
+      file,
+      previewUrl: URL.createObjectURL(file),
+      name: file.name,
+      type: mimeToType(file.type)
+    });
   };
 
   // ── Voice sent callback (VoiceRecorder already uploaded) ──────────────────
@@ -234,13 +329,21 @@ export const MessageInput = () => {
       return;
     }
 
-    // File path: compress → upload → send
+    // File path: pack multi-image grid OR compress single image → 1 upload → send
     setSending(true);
     try {
       let fileToUpload = capturedFile.file;
+      let spriteGrid = null;
 
-      // Compress images client-side before upload
-      if (capturedFile.type === 'image') {
+      if (capturedFile.type === 'image-grid' && Array.isArray(capturedFile.files)) {
+        const packed = await packImagesIntoSprite(capturedFile.files);
+        fileToUpload = packed.file;
+        spriteGrid = packed.spriteGrid;
+        console.log(
+          `[SpritePack] Packed ${capturedFile.files.length} images into 1 upload (${Math.round(fileToUpload.size / 1024)}KB)`
+        );
+      } else if (capturedFile.type === 'image') {
+        // Compress single image client-side before upload
         fileToUpload = await compressImage(capturedFile.file);
         console.log(
           `[Compress] ${capturedFile.file.name}: ${Math.round(capturedFile.file.size / 1024)}KB → ${Math.round(fileToUpload.size / 1024)}KB`
@@ -255,7 +358,8 @@ export const MessageInput = () => {
         fileName: uploadResult.fileName,
         fileSize: uploadResult.fileSize,
         fileMimeType: uploadResult.fileMimeType,
-        messageType: mimeToType(uploadResult.fileMimeType)
+        spriteGrid,
+        messageType: spriteGrid ? 'image' : mimeToType(uploadResult.fileMimeType)
       });
     } catch (err) {
       console.error('Upload/send error:', err);
@@ -300,20 +404,25 @@ export const MessageInput = () => {
   const hasPendingContent = text.trim() || pendingFile;
 
   return (
-    <div className="p-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 select-none">
+    <div className="p-2 sm:p-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 select-none w-full min-w-0">
 
       {/* Reply banner */}
       {replyMessage && (
-        <div className="flex items-center justify-between p-2 mb-2 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 text-xs animate-in slide-in-from-bottom-2">
-          <div className="truncate">
+        <div className="flex items-center justify-between gap-2 p-2 mb-2 bg-indigo-50/60 dark:bg-indigo-950/30 rounded-xl border border-indigo-200/70 dark:border-indigo-900/60 text-xs animate-card-in min-w-0">
+          <div className="truncate min-w-0 flex-1">
             <span className="font-semibold text-indigo-600 dark:text-indigo-400">
               Replying to {replyMessage.sender?.nickname || replyMessage.sender?.username}:{' '}
             </span>
-            <span className="text-slate-500 dark:text-slate-400">
+            <span className="text-slate-600 dark:text-slate-300">
               {replyMessage.content || 'Attachment'}
             </span>
           </div>
-          <button onClick={() => setReplyMessage(null)} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+          <button
+            type="button"
+            onClick={() => setReplyMessage(null)}
+            className="p-1 text-slate-400 hover:text-rose-500 rounded-lg shrink-0 cursor-pointer"
+            aria-label="Cancel reply"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -321,12 +430,12 @@ export const MessageInput = () => {
 
       {/* Send error banner */}
       {sendError && (
-        <div className="flex items-center justify-between p-2 mb-2 bg-rose-50 dark:bg-rose-950/40 rounded-xl border border-rose-200 dark:border-rose-900 text-xs animate-in slide-in-from-bottom-2">
-          <div className="flex items-center space-x-1.5 text-rose-600 dark:text-rose-400">
+        <div className="flex items-center justify-between gap-2 p-2 mb-2 bg-rose-50 dark:bg-rose-950/40 rounded-xl border border-rose-200 dark:border-rose-900 text-xs animate-card-in min-w-0">
+          <div className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400 min-w-0">
             <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
-            <span>{sendError}</span>
+            <span className="truncate">{sendError}</span>
           </div>
-          <button type="button" onClick={() => setSendError('')} className="p-0.5 text-rose-400 hover:text-rose-600">
+          <button type="button" onClick={() => setSendError('')} className="p-0.5 text-rose-400 hover:text-rose-600 shrink-0 cursor-pointer">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -334,7 +443,7 @@ export const MessageInput = () => {
 
       {/* Uploading / compressing indicator */}
       {sending && (
-        <div className="flex items-center space-x-2 p-2 mb-2 bg-indigo-50 dark:bg-indigo-950/30 rounded-xl border border-indigo-200 dark:border-indigo-900/60 text-xs text-indigo-600 dark:text-indigo-400 animate-in slide-in-from-bottom-2">
+        <div className="flex items-center gap-2 p-2 mb-2 bg-indigo-50 dark:bg-indigo-950/30 rounded-xl border border-indigo-200 dark:border-indigo-900/60 text-xs text-indigo-600 dark:text-indigo-400 animate-card-in">
           <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
           <span>Compressing &amp; uploading…</span>
         </div>
@@ -342,8 +451,14 @@ export const MessageInput = () => {
 
       {/* File preview chip (local blob — not yet uploaded) */}
       {pendingFile && (
-        <div className="flex items-center space-x-2 p-2 mb-2 bg-indigo-50 dark:bg-indigo-950/40 rounded-xl border border-indigo-200 dark:border-indigo-900 text-xs w-max max-w-sm animate-in slide-in-from-bottom-2">
-          {pendingFile.type === 'image' ? (
+        <div className="flex items-center gap-2 p-2 mb-2 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-900/60 text-xs w-fit max-w-full sm:max-w-sm animate-card-in min-w-0">
+          {pendingFile.type === 'image-grid' ? (
+            <div className="grid grid-cols-2 gap-0.5 w-10 h-10 rounded-lg overflow-hidden flex-shrink-0 bg-slate-900">
+              {pendingFile.previewUrls.slice(0, 4).map((url, idx) => (
+                <img key={idx} src={url} alt="" className="w-full h-full object-cover" />
+              ))}
+            </div>
+          ) : pendingFile.type === 'image' ? (
             <img
               src={pendingFile.previewUrl}
               alt="preview"
@@ -356,21 +471,22 @@ export const MessageInput = () => {
               muted
             />
           ) : (
-            <File className="w-5 h-5 text-indigo-500 flex-shrink-0" />
+            <File className="w-5 h-5 text-emerald-500 flex-shrink-0" />
           )}
-          <div className="flex flex-col min-w-0">
-            <span className="truncate max-w-[160px] font-medium text-slate-800 dark:text-slate-200">
+          <div className="flex flex-col min-w-0 flex-1">
+            <span className="truncate max-w-[180px] font-medium text-slate-800 dark:text-slate-200">
               {pendingFile.name}
             </span>
             <span className="text-[10px] text-slate-400">
-              {Math.round(pendingFile.file.size / 1024)} KB
-              {pendingFile.type === 'image' && ' · will be compressed'}
+              {pendingFile.type === 'image-grid'
+                ? `${pendingFile.count} photos packed into 1 single upload`
+                : `${Math.round(pendingFile.file.size / 1024)} KB${pendingFile.type === 'image' ? ' · will be compressed' : ''}`}
             </span>
           </div>
           <button
             type="button"
             onClick={() => { revokePending(); setPendingFile(null); }}
-            className="p-1 hover:bg-indigo-100 dark:hover:bg-indigo-900 rounded-full flex-shrink-0"
+            className="p-1 text-slate-400 hover:text-rose-500 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-full flex-shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -384,102 +500,132 @@ export const MessageInput = () => {
           onCancel={() => setIsRecordingVoice(false)}
         />
       ) : (
-        <div className="flex items-end space-x-2">
+        <div className="flex items-end gap-1.5 sm:gap-2 min-w-0 w-full">
 
-          {/* Attach button */}
-          {featureFlags.fileSharingEnabled !== false && (
-            <>
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileChange}
-                className="hidden"
-                accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={sending}
-                className="p-2.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition cursor-pointer disabled:opacity-50"
-                title="Attach file or photo"
-              >
-                <Paperclip className="w-5 h-5" />
-              </button>
-            </>
+          {/* Left Feature Pill Buttons: Images (Sky, multi-select grid), File (Emerald), Poll (Violet) */}
+          {(featureFlags.fileSharingEnabled !== false || featureFlags.pollsEnabled !== false) && (
+            <div className="flex items-center gap-1 shrink-0 pb-0.5">
+              {featureFlags.fileSharingEnabled !== false && (
+                <>
+                  <input
+                    type="file"
+                    ref={imageInputRef}
+                    onChange={handleImageChange}
+                    multiple
+                    className="hidden"
+                    accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.avif,image/jpeg,image/png,image/gif,image/webp"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => imageInputRef.current?.click()}
+                    disabled={sending}
+                    className="w-8 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-xl text-sky-600 dark:text-sky-400 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/20 cursor-pointer disabled:opacity-50 shrink-0"
+                    title="Upload Image(s) — select multiple for 1 grid upload"
+                    aria-label="Upload images"
+                  >
+                    <ImageIcon className="w-[17px] h-[17px] sm:w-5 sm:h-5" />
+                  </button>
+
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handleFileChange}
+                    className="hidden"
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.rtf,.zip,.mp4,.webm,.mov,.mp3,.wav,.ogg,.m4a"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={sending}
+                    className="w-8 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-xl text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 cursor-pointer disabled:opacity-50 shrink-0"
+                    title="Attach safe file (PDF, Docs, Audio, Video, ZIP)"
+                    aria-label="Attach file"
+                  >
+                    <Paperclip className="w-[17px] h-[17px] sm:w-5 sm:h-5" />
+                  </button>
+                </>
+              )}
+
+              {featureFlags.pollsEnabled !== false && (
+                <button
+                  type="button"
+                  onClick={() => setPollModalOpen(true)}
+                  className="w-8 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-xl text-violet-600 dark:text-violet-400 bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 cursor-pointer shrink-0"
+                  title="Create a Poll"
+                  aria-label="Create a Poll"
+                >
+                  <BarChart2 className="w-[17px] h-[17px] sm:w-5 sm:h-5" />
+                </button>
+              )}
+            </div>
           )}
 
-          {/* Emoji picker */}
-          <div className="relative">
+          {/* Textarea pill with embedded Emoji button (Amber) — prevents horizontal overflow on small phones */}
+          <div className="relative flex-1 min-w-0 flex items-end bg-slate-50 dark:bg-slate-800/85 border border-slate-200 dark:border-slate-700/70 rounded-2xl focus-within:ring-2 focus-within:ring-indigo-500/40 focus-within:border-indigo-500/50 transition">
             <button
               type="button"
               onClick={() => setShowEmojis(!showEmojis)}
-              className="p-2.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition"
+              className={`w-9 h-10 shrink-0 inline-flex items-center justify-center rounded-l-2xl cursor-pointer transition ${
+                showEmojis
+                  ? 'text-amber-500 bg-amber-500/15'
+                  : 'text-amber-500/90 hover:text-amber-400 hover:bg-amber-500/10'
+              }`}
               title="Emoji picker"
+              aria-label="Emoji picker"
             >
-              <Smile className="w-5 h-5" />
+              <Smile className="w-[19px] h-[19px] sm:w-5 sm:h-5" />
             </button>
 
             {showEmojis && (
-              <div className="absolute bottom-full mb-2 left-0 p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl z-30 grid grid-cols-6 gap-2 w-64 animate-in fade-in zoom-in-95">
+              <div className="absolute bottom-full mb-2 left-0 p-2.5 sm:p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl z-30 grid grid-cols-6 gap-1.5 sm:gap-2 w-64 max-w-[calc(100vw-2rem)] animate-card-in">
                 {EMOJI_LIST.map((emoji) => (
                   <button
                     key={emoji}
                     type="button"
                     onClick={() => setText((prev) => prev + emoji)}
-                    className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-lg text-center hover:scale-125 transition"
+                    className="p-1.5 hover:bg-amber-500/10 rounded-lg text-lg text-center hover:scale-125 transition cursor-pointer"
                   >
                     {emoji}
                   </button>
                 ))}
               </div>
             )}
+
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              placeholder="Message..."
+              value={text}
+              onChange={handleInputChange}
+              onKeyDown={handleKeyDown}
+              className="flex-1 min-w-0 w-full max-h-32 min-h-[40px] pr-3 pl-1 py-2 text-sm bg-transparent border-0 text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-0 resize-none leading-relaxed"
+            />
           </div>
 
-          {/* Poll button */}
-          {featureFlags.pollsEnabled !== false && (
-            <button
-              type="button"
-              onClick={() => setPollModalOpen(true)}
-              className="p-2.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition cursor-pointer"
-              title="Create a Poll"
-            >
-              <BarChart2 className="w-5 h-5" />
-            </button>
-          )}
-
-          {/* Textarea */}
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            placeholder="Type an encrypted message..."
-            value={text}
-            onChange={handleInputChange}
-            onKeyDown={handleKeyDown}
-            className="flex-1 max-h-32 min-h-[42px] px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/60 rounded-2xl text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 resize-none leading-relaxed"
-          />
-
-          {/* Send / Voice button */}
+          {/* Right Action Button: Voice (Rose/Pink) or Send (Indigo/Blue) */}
           {!hasPendingContent && featureFlags.voiceMessagesEnabled !== false ? (
             <button
               type="button"
               onClick={() => setIsRecordingVoice(true)}
-              className="p-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl shadow-md transition hover:scale-105 active:scale-95 cursor-pointer"
+              className="w-10 h-10 shrink-0 inline-flex items-center justify-center bg-gradient-to-tr from-rose-500 to-pink-500 hover:from-rose-400 hover:to-pink-400 text-white rounded-2xl shadow-md shadow-rose-500/25 cursor-pointer"
               title="Record voice note"
+              aria-label="Record voice note"
             >
-              <Mic className="w-5 h-5" />
+              <Mic className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
             </button>
           ) : (
             <button
               type="button"
               onClick={handleSend}
               disabled={sending || !hasPendingContent}
-              className="p-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-2xl shadow-md transition hover:scale-105 active:scale-95"
+              className="w-10 h-10 shrink-0 inline-flex items-center justify-center bg-gradient-to-tr from-indigo-600 to-blue-500 hover:from-indigo-500 hover:to-blue-400 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-2xl shadow-md shadow-indigo-500/25 cursor-pointer"
               title="Send"
+              aria-label="Send message"
             >
               {sending ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
+                <Loader2 className="w-[18px] h-[18px] sm:w-5 sm:h-5 animate-spin" />
               ) : (
-                <Send className="w-5 h-5" />
+                <Send className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
               )}
             </button>
           )}

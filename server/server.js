@@ -31,20 +31,7 @@ const setupSockets = require('./sockets');
 // ROUTES
 // ============================================
 
-const authRoutes = require('./routes/authRoutes');
-const userRoutes = require('./routes/userRoutes');
-const chatRoutes = require('./routes/chatRoutes');
-const groupRoutes = require('./routes/groupRoutes');
-const messageRoutes = require('./routes/messageRoutes');
-const reportRoutes = require('./routes/reportRoutes');
-const adminRoutes = require('./routes/adminRoutes');
-const exportRoutes = require('./routes/exportRoutes');
-const announcementRoutes = require('./routes/announcementRoutes');
-const statusRoutes = require('./routes/statusRoutes');
-const friendMatchRoutes = require('./routes/friendMatchRoutes');
-const friendRequestRoutes = require('./routes/friendRequestRoutes');
-const exploreAppsRoutes = require('./routes/exploreAppsRoutes');
-const businessRoutes = require('./routes/businessRoutes');
+// API routes are centralized in ./routes/index.js
 
 // ============================================
 // ENVIRONMENT
@@ -308,68 +295,17 @@ app.get('/api/system/maintenance', async (req, res) => {
 // API ROUTES
 // ============================================
 
-const { enforceMaintenance } = require('./middlewares/maintenanceGuard');
+const { registerApiRoutes } = require('./routes');
+const { notFoundHandler, errorHandler } = require('./middlewares/errorHandler');
 
-app.use('/api/auth', authLimiter, authRoutes);
-
-app.use('/api/users', enforceMaintenance(), userRoutes);
-app.use('/api/chats', enforceMaintenance('chat'), chatRoutes);
-app.use('/api/groups', enforceMaintenance('chat'), groupRoutes);
-app.use('/api/messages', enforceMaintenance('chat'), messageRoutes);
-app.use('/api/reports', enforceMaintenance(), reportRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/export', enforceMaintenance(), exportRoutes);
-app.use('/api/announcements', enforceMaintenance(), announcementRoutes);
-app.use('/api/status', enforceMaintenance('status'), statusRoutes);
-app.use('/api/friend-match', friendMatchRoutes);
-app.use('/api/friends', friendRequestRoutes);
-app.use('/api/explore-apps', exploreAppsRoutes);
-app.use('/api/business', businessRoutes);
-app.use('/api/onboarding', require('./routes/onboardingRoutes'));
+registerApiRoutes(app, { authLimiter });
 
 // ============================================
-// 404 HANDLER
+// 404 & CENTRALIZED ERROR HANDLERS
 // ============================================
 
-app.use((req, res) => {
-  res.status(404).json({
-    success: false,
-    message: 'API endpoint not found.',
-    path: req.originalUrl,
-  });
-});
-
-// ============================================
-// CENTRALIZED ERROR HANDLER
-// ============================================
-
-app.use((err, req, res, next) => {
-  console.error(
-    '[SERVER ERROR]',
-    err.stack || err
-  );
-
-  // Rejected CORS origins.
-  if (
-    err.message === 'Not allowed by CORS' ||
-    err.message === 'Invalid origin'
-  ) {
-    return res.status(403).json({
-      success: false,
-      message: 'Origin not allowed.',
-    });
-  }
-
-  const statusCode = err.statusCode || err.status || 500;
-
-  res.status(statusCode).json({
-    success: false,
-    message:
-      statusCode >= 500
-        ? 'Internal server error occurred.'
-        : err.message || 'Request failed.',
-  });
-});
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 // ============================================
 // SERVER INITIALIZATION

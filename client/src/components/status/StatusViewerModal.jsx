@@ -22,7 +22,10 @@ import {
   Send,
   MessageCircle,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Volume2,
+  VolumeX,
+  Music
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
@@ -30,6 +33,8 @@ import { Avatar } from '../common/Avatar';
 import { StoryRing } from '../common/StoryRing';
 import { getStoryTextStyle } from '../../utils/storyStyles';
 import { autolinkStoryHtml, getPlainTextFromHtml } from '../../utils/storyRichText';
+import { getSpriteTileFrameStyle } from '../../utils/imageSpritePacker';
+import { getYouTubeEmbedUrl } from '../../utils/storyAudio';
 
 const QUICK_EMOJIS = ['❤️', '😂', '🔥', '👏', '😮', '😢'];
 
@@ -61,9 +66,11 @@ export const StatusViewerModal = ({
   const [isTextExpanded, setIsTextExpanded] = useState(false);
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [mediaError, setMediaError] = useState(false);
+  const [isAudioMuted, setIsAudioMuted] = useState(false);
 
   const viewerRef = useRef(null);
   const videoRef = useRef(null);
+  const audioRef = useRef(null);
   const holdTimerRef = useRef(null);
   const gestureRef = useRef(null);
 
@@ -449,7 +456,8 @@ export const StatusViewerModal = ({
   const isVideoStatus = Boolean(
     activeStatus?.mediaUrl &&
     !mediaError &&
-    (/(\.mp4|\.webm|\.ogg|\.mov)(\?.*)?$/i.test(activeStatus.mediaUrl) ||
+    (activeStatus.mediaType === 'video' ||
+      /(\.mp4|\.webm|\.ogg|\.mov)(\?.*)?$/i.test(activeStatus.mediaUrl) ||
       activeStatus.mediaUrl.startsWith('data:video/'))
   );
 
@@ -1058,12 +1066,26 @@ export const StatusViewerModal = ({
 
   const isPollClosed = Boolean(poll?.isClosed);
 
+  const hasSpriteGrid =
+    activeStatus.mediaType === 'image-grid' &&
+    Boolean(activeStatus.spriteGrid?.tiles?.length > 1) &&
+    Number(activeStatus.spriteGrid?.atlasWidth) > 0 &&
+    Number(activeStatus.spriteGrid?.atlasHeight) > 0;
+  const activeAudio = activeStatus.audio?.url ? activeStatus.audio : null;
+  const containerBgStyle = activeStatus.backgroundImageUrl
+    ? {
+        backgroundImage: `linear-gradient(rgba(0,0,0,0.42), rgba(0,0,0,0.52)), url("${activeStatus.backgroundImageUrl}")`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center'
+      }
+    : { background: bgStyle };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/95 backdrop-blur-xl animate-in fade-in duration-200 select-none overscroll-none">
       <div
         ref={viewerRef}
         className="relative w-full sm:max-w-md h-[100dvh] sm:h-[690px] sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col justify-between pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] px-4 sm:p-5 no-scrollbar touch-pan-y select-none overscroll-none"
-        style={{ background: bgStyle }}
+        style={containerBgStyle}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -1160,8 +1182,27 @@ export const StatusViewerModal = ({
             </div>
           </div>
 
-          {/* Top-Right Controls: Auto On/Off, Delete, and Close */}
+          {/* Top-Right Controls: Audio Mute, Auto On/Off, Delete, and Close */}
           <div className="flex items-center space-x-1.5 shrink-0 z-40">
+            {activeAudio && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsAudioMuted((prev) => {
+                    const next = !prev;
+                    if (audioRef.current) audioRef.current.muted = next;
+                    return next;
+                  });
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                className="p-1.5 rounded-full bg-black/35 hover:bg-black/55 border border-white/20 text-amber-300 transition cursor-pointer"
+                title={isAudioMuted ? 'Unmute story audio' : 'Mute story audio'}
+              >
+                {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+            )}
             {/* Story Auto-Progression ON/OFF */}
             <button
               type="button"
@@ -1212,41 +1253,146 @@ export const StatusViewerModal = ({
         </div>
 
         {/* Center Display */}
+        {(() => {
+          const layout = activeStatus.storyLayout || {};
+          const layerOrder = Array.isArray(layout.layerOrder) && layout.layerOrder.length > 0
+            ? layout.layerOrder
+            : ['media', 'text', 'poll'];
+          const getViewerZ = (key) => {
+            const idx = layerOrder.indexOf(key);
+            return (idx >= 0 ? idx : 0) * 10 + 20;
+          };
+          const mediaFull = Boolean(layout.mediaFullScreen);
+          const mediaPos = layout.positions?.media || { x: 0, y: 0 };
+          const textPos = layout.positions?.text || { x: 0, y: 0 };
+
+          return (
         <div
           className="flex-1 flex flex-col items-center justify-center p-3 text-center text-white relative z-20 overflow-y-auto no-scrollbar space-y-3 max-h-[75dvh]"
         >
-          {/* Media Display (Portrait/Landscape Images & Videos without cropping) */}
+          {/* Media Display (Full-Screen or Card, Portrait/Landscape Images & Videos) */}
           {activeStatus.mediaUrl && (
-            <div className="w-full flex items-center justify-center shrink-0">
+            <div
+              className={
+                mediaFull
+                  ? 'fixed sm:absolute inset-0 w-full h-full flex items-center justify-center pointer-events-none'
+                  : 'w-full flex items-center justify-center shrink-0 relative'
+              }
+              style={{
+                zIndex: getViewerZ('media'),
+                transform: !mediaFull && (mediaPos.x || mediaPos.y)
+                  ? `translate3d(${mediaPos.x}px, ${mediaPos.y}px, 0)`
+                  : undefined
+              }}
+            >
               {mediaError ? (
                 <div className="px-4 py-3 rounded-2xl bg-black/50 border border-white/20 text-xs text-white/80 flex items-center space-x-2">
                   <AlertCircle className="w-4 h-4 text-rose-300 shrink-0" />
                   <span>Media unavailable</span>
                 </div>
               ) : isVideoStatus ? (
-                <video
-                  ref={videoRef}
-                  src={activeStatus.mediaUrl}
-                  playsInline
-                  autoPlay
-                  className="max-w-full max-h-[52dvh] sm:max-h-[420px] w-auto h-auto object-contain rounded-2xl shadow-xl pointer-events-none"
-                  onTimeUpdate={(e) => {
-                    const vid = e.currentTarget;
-                    if (vid.duration && Number.isFinite(vid.duration)) {
-                      setProgress((vid.currentTime / vid.duration) * 100);
+                <div className="overflow-hidden rounded-2xl shadow-xl max-w-full max-h-[52dvh] sm:max-h-[420px] flex items-center justify-center bg-black/30">
+                  <video
+                    ref={videoRef}
+                    src={activeStatus.mediaUrl}
+                    playsInline
+                    autoPlay
+                    className="max-w-full max-h-[52dvh] sm:max-h-[420px] w-auto h-auto object-contain rounded-2xl pointer-events-none"
+                    style={
+                      activeStatus.mediaTransform
+                        ? {
+                            transform: `translate(${activeStatus.mediaTransform.x || 0}%, ${activeStatus.mediaTransform.y || 0}%) scale(${activeStatus.mediaTransform.scale || 1}) rotate(${activeStatus.mediaTransform.rotate || 0}deg)`
+                          }
+                        : undefined
                     }
-                  }}
-                  onEnded={() => {
-                    handleNext();
-                  }}
-                  onError={() => setMediaError(true)}
+                    onTimeUpdate={(e) => {
+                      const vid = e.currentTarget;
+                      if (vid.duration && Number.isFinite(vid.duration)) {
+                        setProgress((vid.currentTime / vid.duration) * 100);
+                      }
+                    }}
+                    onEnded={() => {
+                      handleNext();
+                    }}
+                    onError={() => setMediaError(true)}
+                  />
+                </div>
+              ) : hasSpriteGrid ? (
+                <div
+                  className={`grid gap-1 w-full max-w-[340px] rounded-2xl overflow-hidden shadow-xl ${
+                    activeStatus.spriteGrid.tiles.length >= 5 ? 'grid-cols-3' : 'grid-cols-2'
+                  }`}
+                >
+                  {activeStatus.spriteGrid.tiles.map((tile, idx) => {
+                    const tAdj = tile.adjust || {};
+                    const hasAdj = tAdj.scale !== 1 || tAdj.x || tAdj.y || tAdj.rotate;
+                    return (
+                      <div
+                        key={tile.index ?? idx}
+                        className="relative overflow-hidden rounded-lg bg-black/30 w-full"
+                        style={{ aspectRatio: `${tile.sw} / ${tile.sh}` }}
+                      >
+                        <div
+                          className="w-full h-full relative"
+                          style={
+                            hasAdj
+                              ? {
+                                  transform: `translate(${tAdj.x || 0}%, ${tAdj.y || 0}%) scale(${tAdj.scale || 1}) rotate(${tAdj.rotate || 0}deg)`,
+                                  transformOrigin: 'center center'
+                                }
+                              : undefined
+                          }
+                        >
+                          <img
+                            src={activeStatus.mediaUrl}
+                            alt={tile.name || `Story photo ${idx + 1}`}
+                            draggable={false}
+                            style={getSpriteTileFrameStyle(activeStatus.mediaUrl, activeStatus.spriteGrid, tile)}
+                            onError={() => setMediaError(true)}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className={mediaFull ? 'w-full h-full overflow-hidden flex items-center justify-center' : 'overflow-hidden rounded-2xl shadow-xl max-w-full max-h-[52dvh] sm:max-h-[420px] flex items-center justify-center'}>
+                  <img
+                    src={activeStatus.mediaUrl}
+                    alt="Status media"
+                    className={mediaFull ? 'w-full h-full object-cover pointer-events-none' : 'max-w-full max-h-[52dvh] sm:max-h-[420px] w-auto h-auto object-contain rounded-2xl pointer-events-none'}
+                    style={
+                      activeStatus.mediaTransform
+                        ? {
+                            transform: `translate(${activeStatus.mediaTransform.x || 0}%, ${activeStatus.mediaTransform.y || 0}%) scale(${activeStatus.mediaTransform.scale || 1}) rotate(${activeStatus.mediaTransform.rotate || 0}deg)`
+                          }
+                        : undefined
+                    }
+                    onError={() => setMediaError(true)}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+          {activeAudio && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/20 text-[11px] font-semibold text-amber-200 max-w-[260px] shrink-0">
+              <Music className="w-3.5 h-3.5 shrink-0 animate-pulse" />
+              <span className="truncate">{activeAudio.title || 'Story Audio'}</span>
+              {activeAudio.sourceType === 'youtube' && activeAudio.youtubeId ? (
+                <iframe
+                  title={activeAudio.title || 'Story music'}
+                  src={getYouTubeEmbedUrl(activeAudio.youtubeId, isAudioMuted)}
+                  allow="autoplay; encrypted-media"
+                  className="w-0 h-0 opacity-0 pointer-events-none absolute"
                 />
               ) : (
-                <img
-                  src={activeStatus.mediaUrl}
-                  alt="Status media"
-                  className="max-w-full max-h-[52dvh] sm:max-h-[420px] w-auto h-auto object-contain rounded-2xl shadow-xl pointer-events-none"
-                  onError={() => setMediaError(true)}
+                <audio
+                  ref={audioRef}
+                  src={activeAudio.url}
+                  autoPlay
+                  loop
+                  muted={isAudioMuted}
+                  className="hidden"
                 />
               )}
             </div>
@@ -1259,7 +1405,13 @@ export const StatusViewerModal = ({
             );
 
             return (
-              <div className="w-full max-w-sm flex flex-col items-center select-text">
+              <div
+                className="w-full max-w-sm flex flex-col items-center select-text relative"
+                style={{
+                  zIndex: getViewerZ('text'),
+                  transform: textPos.x || textPos.y ? `translate3d(${textPos.x}px, ${textPos.y}px, 0)` : undefined
+                }}
+              >
                 <div
                   style={getStoryTextStyle(activeStatus.style)}
                   onClick={(e) => {
@@ -1591,6 +1743,8 @@ export const StatusViewerModal = ({
             </div>
           )}
         </div>
+          );
+        })()}
 
         {/* Floating Reaction Emojis */}
         <div className="absolute inset-0 pointer-events-none overflow-hidden z-40">

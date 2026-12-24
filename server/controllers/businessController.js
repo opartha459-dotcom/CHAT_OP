@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Business = require('../models/Business');
+const { notifyAdminPanels } = require('../utils/adminNotify');
 const BusinessMember = require('../models/BusinessMember');
 const BusinessCustomer = require('../models/BusinessCustomer');
 const BusinessProduct = require('../models/BusinessProduct');
@@ -185,6 +186,7 @@ const createBusiness = async (req, res) => {
     });
 
     await logBusinessAction(business._id, req.user._id, 'create_business', 'business', business._id, `Created business ${business.name}`);
+    notifyAdminPanels(req.app.get('io'), { area: 'businesses', message: `New business created: ${business.name}` });
 
     return res.status(201).json({
       success: true,
@@ -876,6 +878,7 @@ const requestBusinessAccess = async (req, res) => {
     const io = req.app.get('io');
     if (io) {
       io.emit('admin:business_access_updated', { userId: user._id.toString() });
+      notifyAdminPanels(io, { area: 'businesses', message: `New business access request from @${user.username}` });
     }
 
     return res.status(201).json({
@@ -998,6 +1001,7 @@ const requestBusinessOldData = async (req, res) => {
     });
 
     await logBusinessAction(req.business._id, req.user._id, 'request_old_data', 'business', doc._id, `Requested old business data (${range.durationPreset})`);
+    notifyAdminPanels(req.app.get('io'), { area: 'entity-data-requests', message: `New business data request: ${req.business.name}` });
     return res.status(201).json({ success: true, request: doc });
   } catch (err) {
     console.error('[business] requestBusinessOldData:', err);

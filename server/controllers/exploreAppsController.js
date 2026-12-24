@@ -587,6 +587,9 @@ const createDeveloperApp = async (req, res) => {
         approvalStatus: app.approvalStatus,
         createdBy: app.createdBy?.toString()
       });
+      if (app.approvalStatus === 'pending') {
+        require('../utils/adminNotify').notifyAdminPanels(io, { area: 'explore-apps', message: `New app submitted: ${app.name}` });
+      }
     }
 
     return res.status(201).json({
@@ -656,6 +659,9 @@ const updateDeveloperApp = async (req, res) => {
         approvalStatus: app.approvalStatus,
         createdBy: app.createdBy?.toString()
       });
+      if (app.approvalStatus === 'pending') {
+        require('../utils/adminNotify').notifyAdminPanels(io, { area: 'explore-apps', message: `New app submitted: ${app.name}` });
+      }
     }
     return res.json({ success: true, app });
   } catch (err) {
@@ -782,6 +788,9 @@ const reviewApp = async (req, res) => {
         approvalStatus: app.approvalStatus,
         createdBy: app.createdBy?.toString()
       });
+      if (app.approvalStatus === 'pending') {
+        require('../utils/adminNotify').notifyAdminPanels(io, { area: 'explore-apps', message: `New app submitted: ${app.name}` });
+      }
     }
     return res.json({
       success: true,

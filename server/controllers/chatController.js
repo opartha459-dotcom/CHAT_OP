@@ -336,22 +336,57 @@ const markAsRead = async (req, res) => {
       await conversation.save();
     }
 
-    // Update readBy on recent messages in this conversation
-    await Message.updateMany(
-      {
-        conversation: id,
-        sender: { $ne: currentUserId },
-        'readBy.user': { $ne: currentUserId }
-      },
-      {
-        $push: {
-          readBy: {
-            user: currentUserId,
-            readAt: new Date()
+    // Update readBy & deliveredTo on unread messages in this conversation
+    const unreadMsgs = await Message.find({
+      conversation: id,
+      sender: { $ne: currentUserId },
+      'readBy.user': { $ne: currentUserId }
+    }).select('_id').lean();
+
+    const now = new Date();
+    if (unreadMsgs.length > 0) {
+      await Message.updateMany(
+        {
+          conversation: id,
+          sender: { $ne: currentUserId },
+          'readBy.user': { $ne: currentUserId }
+        },
+        {
+          $push: {
+            readBy: {
+              user: currentUserId,
+              readAt: now
+            }
           }
         }
-      }
-    );
+      );
+
+      await Message.updateMany(
+        {
+          conversation: id,
+          sender: { $ne: currentUserId },
+          'deliveredTo.user': { $ne: currentUserId }
+        },
+        {
+          $push: {
+            deliveredTo: {
+              user: currentUserId,
+              deliveredAt: now
+            }
+          }
+        }
+      );
+    }
+
+    const io = req.app.get('io');
+    if (io && unreadMsgs.length > 0) {
+      io.to(id.toString()).emit('message:status_update', {
+        conversationId: id.toString(),
+        status: 'read',
+        userId: currentUserId.toString(),
+        markAll: true
+      });
+    }
 
     return res.json({ success: true, message: 'Conversation marked as read.' });
   } catch (error) {

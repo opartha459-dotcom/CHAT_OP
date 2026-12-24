@@ -84,6 +84,7 @@ const updateAdminBusinessStatus = async (req, res) => {
         statusReason: business.statusReason,
         ownerId: business.owner?.toString()
       });
+      require('../utils/adminNotify').notifyAdminPanels(io, { area: 'businesses' });
     }
 
     await AuditLog.create({
@@ -151,6 +152,7 @@ const reviewBusinessAccessRequest = async (req, res) => {
       io.to(target._id.toString()).emit('business:access_updated', {
         businessAccess: target.businessAccess
       });
+      require('../utils/adminNotify').notifyAdminPanels(io, { area: 'businesses' });
     }
 
     await AuditLog.create({

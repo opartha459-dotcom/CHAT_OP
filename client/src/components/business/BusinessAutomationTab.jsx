@@ -4,9 +4,7 @@ import {
   ToggleLeft, ToggleRight, Users, Calendar, CreditCard, Loader2, RefreshCw, Bell
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-
-const fmtINR = (n) =>
-  `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+import { fmtINR } from '../../utils/formatters';
 
 const getCurrentMonthStr = () => {
   const d = new Date();

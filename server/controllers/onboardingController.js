@@ -96,6 +96,7 @@ const saveMyOnboarding = async (req, res) => {
       record.completedAt = new Date();
       await record.save();
     }
+    require('../utils/adminNotify').notifyAdminPanels(req.app.get('io'), { area: 'onboarding', message: `Onboarding updated by @${req.user.username || 'user'}` });
 
     return res.json({
       success: true,

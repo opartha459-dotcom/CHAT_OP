@@ -11,8 +11,7 @@ import { CreateStatusModal } from '../status/CreateStatusModal';
 import { ImageCropModal } from '../common/ImageCropModal';
 import { FreeAvatarPresetGrid } from '../common/GroupAvatarPicker';
 import { OldDataRequestBox } from '../common/OldDataRequestBox';
-
-const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+import { fmtINR } from '../../utils/formatters';
 
 // ───────────── 4. INVOICES TAB ─────────────
 export const BusinessInvoicesTab = ({ business }) => {

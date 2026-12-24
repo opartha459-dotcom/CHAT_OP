@@ -66,17 +66,6 @@ import { Avatar } from '../common/Avatar';
 import { FreeAvatarPresetGrid } from '../common/GroupAvatarPicker';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 
-const PRESET_AVATARS = [
-  { id: 'neon-1', name: 'Cyber Neon', url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=250&q=80' },
-  { id: 'tech-2', name: 'Tech Minimalist', url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=250&q=80' },
-  { id: 'glow-3', name: 'Futuristic Glow', url: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=250&q=80' },
-  { id: 'gamer-4', name: 'Emerald Gamer', url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=250&q=80' },
-  { id: 'cyber-5', name: 'Purple Cyberpunk', url: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=250&q=80' },
-  { id: 'matrix-6', name: 'Data Matrix', url: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=250&q=80' },
-  { id: 'nomad-7', name: 'Digital Nomad', url: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=250&q=80' },
-  { id: 'pulse-8', name: 'Cosmic Pulse', url: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=250&q=80' }
-];
-
 export const SettingsPanel = ({
   isModal = false,
   onClose = () => { },

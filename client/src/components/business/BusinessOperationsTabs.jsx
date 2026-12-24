@@ -4,8 +4,7 @@ import {
   Search, Plus, Edit3, Trash2, Loader2, Eye, X, ArrowUpDown, History
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-
-const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+import { fmtINR } from '../../utils/formatters';
 
 // ───────────── 1. BUSINESS DASHBOARD TAB ─────────────
 export const BusinessDashboardTab = ({ business }) => {

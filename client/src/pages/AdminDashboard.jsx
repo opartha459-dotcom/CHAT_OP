@@ -65,7 +65,8 @@ import {
   ToggleLeft,
   History,
   Grid3x3,
-  Briefcase
+  Briefcase,
+  BadgeCheck
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useChat } from '../context/ChatContext';
@@ -87,6 +88,7 @@ import { AdminDashboardSkeleton } from '../components/common/Skeleton';
 import { LandingCmsTab } from '../components/admin/LandingCmsTab';
 import { GenerateCodeModal } from '../components/admin/GenerateCodeModal';
 import { OfficialContactSettingsCard } from '../components/admin/OfficialContactSettingsCard';
+import { OfficialDataTab } from '../components/admin/OfficialDataTab';
 import { StorageManagementTab } from '../components/admin/StorageManagementTab';
 import { AdminAnalyticsCharts } from '../components/admin/AdminAnalyticsCharts';
 import { ChatsManagementTab } from '../components/admin/ChatsManagementTab';
@@ -115,6 +117,8 @@ import {
   PRESET_TEXT_GRADIENTS,
   getStoryTextStyle
 } from '../utils/storyStyles';
+import { packImagesIntoSprite } from '../utils/imageSpritePacker';
+import { parseStoryAudioInput } from '../utils/storyAudio';
 import { StoryRichTextEditor } from '../components/status/StoryRichTextEditor';
 import { autolinkStoryHtml, isHtmlEmpty, getPlainTextFromHtml } from '../utils/storyRichText';
 import { decryptMessage, getConversationCryptoKey } from '../utils/crypto';
@@ -236,6 +240,7 @@ export const AdminDashboard = () => {
     setCollapsedNavSections((prev) => ({ ...prev, [label]: !prev[label] }));
   };
   const [stats, setStats] = useState(null);
+  const [adminBadgeCounts, setAdminBadgeCounts] = useState({});
   const [loading, setLoading] = useState(false);
 
   // Recovery requests state
@@ -429,6 +434,13 @@ export const AdminDashboard = () => {
   const [storyType, setStoryType] = useState('text'); // 'text' | 'media'
   const [storyText, setStoryText] = useState('');
   const [storyMediaUrl, setStoryMediaUrl] = useState('');
+  const [storyMediaType, setStoryMediaType] = useState('');
+  const [storySpriteGrid, setStorySpriteGrid] = useState(null);
+  const [storyBgImageUrl, setStoryBgImageUrl] = useState('');
+  const [storyAudioUrlInput, setStoryAudioUrlInput] = useState('');
+  const [storyAudioTitleInput, setStoryAudioTitleInput] = useState('');
+  const [storyAudio, setStoryAudio] = useState(null);
+  const [uploadingOfficialAsset, setUploadingOfficialAsset] = useState(false);
   const [storyBgTheme, setStoryBgTheme] = useState('royal');
   const [storyBgStyle, setStoryBgStyle] = useState(PRESET_BACKGROUNDS[0].style);
   const [storyBgTab, setStoryBgTab] = useState('presets'); // 'presets' | 'gradient' | 'solid'
@@ -819,11 +831,26 @@ export const AdminDashboard = () => {
     }
   };
 
+  const loadNotificationSummary = async () => {
+    try {
+      const res = await fetch('/api/admin/notifications/summary', {
+        headers: authHeaders(),
+        credentials: 'include'
+      });
+      if (res.ok) {
+        const d = await res.json();
+        if (d.success && d.counts) {
+          setAdminBadgeCounts(d.counts);
+        }
+      }
+    } catch {}
+  };
+
   // Progressive initial load: only fetch lightweight core + active tab immediately (non-blocking)
   const loadDashboard = async () => {
     loadedTabsRef.current.clear();
     setRefreshing(true);
-    const coreTasks = [];
+    const coreTasks = [loadNotificationSummary()];
     if (hasPermission(user, 'analytics.view')) coreTasks.push(loadStats());
     if (hasAnyPermission(user, ['database.view', 'analytics.view'])) coreTasks.push(loadDbStatus());
     if (hasAnyPermission(user, ['system.manage_settings', 'system.manage_features'])) coreTasks.push(loadSystemSettings());
@@ -857,6 +884,7 @@ export const AdminDashboard = () => {
       setVerificationCodes((prev) => [newCode, ...prev.filter((c) => c._id !== newCode._id)]);
       showMsg(`New verification request from @${newCode.username || newCode.email}`);
       loadStats();
+      loadNotificationSummary();
     };
 
     const handleMaintenanceState = (state) => {
@@ -890,6 +918,7 @@ export const AdminDashboard = () => {
     const handleRecoveriesUpdate = () => {
       loadRecoveries();
       loadStats();
+      loadNotificationSummary();
     };
 
     const handleAnnouncementsUpdate = () => {
@@ -898,6 +927,7 @@ export const AdminDashboard = () => {
 
     const handleVerificationCodesUpdate = () => {
       loadVerificationCodes(true);
+      loadNotificationSummary();
     };
 
     const handleAdminStoryViewed = (payload) => {
@@ -1103,7 +1133,26 @@ export const AdminDashboard = () => {
       }
     };
 
+    const handleAdminNotificationsUpdated = (payload) => {
+      loadNotificationSummary();
+      if (payload?.message) {
+        showMsg(payload.message);
+      }
+    };
+
+    const handleNewRecoveryReq = () => {
+      loadRecoveries();
+      loadNotificationSummary();
+      showMsg('New account recovery request received.');
+    };
+
     socket.on('admin:new_verification_request', handleNewCodeReq);
+    socket.on('admin:notifications_updated', handleAdminNotificationsUpdated);
+    socket.on('admin:new_recovery_request', handleNewRecoveryReq);
+    socket.on('admin:business_access_updated', handleAdminNotificationsUpdated);
+    socket.on('business:status_updated', handleAdminNotificationsUpdated);
+    socket.on('explore_apps:updated', handleAdminNotificationsUpdated);
+    socket.on('onboarding:updated', handleAdminNotificationsUpdated);
     socket.on('maintenance:updated', handleMaintenanceState);
     socket.on('system:features_updated', handleFeaturesState);
     socket.on('admin:settings_updated', handleSettingsState);
@@ -1125,6 +1174,12 @@ export const AdminDashboard = () => {
 
     return () => {
       socket.off('admin:new_verification_request', handleNewCodeReq);
+      socket.off('admin:notifications_updated', handleAdminNotificationsUpdated);
+      socket.off('admin:new_recovery_request', handleNewRecoveryReq);
+      socket.off('admin:business_access_updated', handleAdminNotificationsUpdated);
+      socket.off('business:status_updated', handleAdminNotificationsUpdated);
+      socket.off('explore_apps:updated', handleAdminNotificationsUpdated);
+      socket.off('onboarding:updated', handleAdminNotificationsUpdated);
       socket.off('maintenance:updated', handleMaintenanceState);
       socket.off('system:features_updated', handleFeaturesState);
       socket.off('admin:settings_updated', handleSettingsState);
@@ -1292,24 +1347,61 @@ export const AdminDashboard = () => {
     }
   };
 
+  const handleBulkUserAction = async (action) => {
+    if (!selectedUserIds?.length) return;
+    let reason = '';
+    if (action === 'ban') {
+      const input = window.prompt(`Reason for banning ${selectedUserIds.length} selected user(s):`, 'Violated community guidelines');
+      if (input === null) return;
+      reason = input.trim();
+    } else if (action === 'delete') {
+      if (!window.confirm(`Move ${selectedUserIds.length} selected user(s) to Trash DB?`)) return;
+      reason = 'Bulk removed by administrator';
+    } else if (action === 'unban') {
+      if (!window.confirm(`Unban ${selectedUserIds.length} selected user(s)?`)) return;
+    } else if (action === 'verify_email') {
+      if (!window.confirm(`Mark email as verified for ${selectedUserIds.length} selected user(s)?`)) return;
+    }
+
+    setBulkDeletingUsers(true);
+    try {
+      const res = await fetch('/api/admin/users/bulk-action', {
+        method: 'POST',
+        headers: authHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({ ids: selectedUserIds, action, reason })
+      });
+      const d = await res.json();
+      if (res.ok && d.success) {
+        setSelectedUserIds([]);
+        showMsg(d.message || 'Bulk action completed.');
+        loadUsers();
+        loadStats();
+        if (action === 'delete') loadTrashAccounts();
+      } else {
+        showMsg(d.message || 'Bulk action failed.');
+      }
+    } catch {
+      showMsg('Network error during bulk user action.');
+    } finally {
+      setBulkDeletingUsers(false);
+    }
+  };
+
   const handleBulkDeleteUsers = async (ids) => {
     if (!ids?.length) return;
     if (!window.confirm(`Permanently delete ${ids.length} selected user(s) and move them to Trash DB?`)) return;
     setBulkDeletingUsers(true);
     try {
-      const results = await Promise.allSettled(
-        ids.map((id) =>
-          fetch(`/api/admin/users/${id}`, {
-            method: 'DELETE',
-            headers: authHeaders(),
-            credentials: 'include',
-            body: JSON.stringify({ reason: 'Bulk removed by administrator' })
-          }).then((r) => r.json())
-        )
-      );
-      const deletedCount = results.filter((r) => r.status === 'fulfilled' && r.value?.success).length;
+      const res = await fetch('/api/admin/users/bulk-action', {
+        method: 'POST',
+        headers: authHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({ ids, action: 'delete', reason: 'Bulk removed by administrator' })
+      });
+      const d = await res.json();
       setSelectedUserIds([]);
-      showMsg(`Deleted ${deletedCount} of ${ids.length} selected user(s).`);
+      showMsg(d.message || `Processed ${ids.length} user(s).`);
       loadUsers();
       loadStats();
       loadTrashAccounts();
@@ -1637,6 +1729,105 @@ export const AdminDashboard = () => {
     setCreateStoryModalOpen(true);
   };
 
+  const uploadOfficialStoryAsset = async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch('/api/users/upload', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      credentials: 'include',
+      body: formData
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.message || 'Upload failed.');
+    return data.file?.url || data.fileUrl || data.url || '';
+  };
+
+  const handleOfficialStoryImages = async (e) => {
+    const selected = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
+    e.target.value = '';
+    if (!selected.length) return;
+    setUploadingOfficialAsset(true);
+    try {
+      if (selected.length >= 2) {
+        const { file: packedFile, spriteGrid } = await packImagesIntoSprite(selected);
+        const url = await uploadOfficialStoryAsset(packedFile);
+        setStoryType('media');
+        setStoryMediaUrl(url);
+        setStoryMediaType('image-grid');
+        setStorySpriteGrid(spriteGrid);
+        showMsg(`Packed ${selected.length} photos into 1 upload!`);
+      } else {
+        const url = await uploadOfficialStoryAsset(selected[0]);
+        setStoryType('media');
+        setStoryMediaUrl(url);
+        setStoryMediaType('image');
+        setStorySpriteGrid(null);
+      }
+    } catch (err) {
+      showMsg(err.message || 'Failed to upload story image(s).');
+    } finally {
+      setUploadingOfficialAsset(false);
+    }
+  };
+
+  const handleOfficialStoryVideo = async (e) => {
+    const file = (e.target.files || [])[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingOfficialAsset(true);
+    try {
+      const url = await uploadOfficialStoryAsset(file);
+      setStoryType('media');
+      setStoryMediaUrl(url);
+      setStoryMediaType('video');
+      setStorySpriteGrid(null);
+      showMsg('Video attached to official story.');
+    } catch (err) {
+      showMsg(err.message || 'Failed to upload story video.');
+    } finally {
+      setUploadingOfficialAsset(false);
+    }
+  };
+
+  const handleOfficialStoryBgImage = async (e) => {
+    const file = (e.target.files || [])[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingOfficialAsset(true);
+    try {
+      const url = await uploadOfficialStoryAsset(file);
+      setStoryBgImageUrl(url);
+      showMsg('Background image applied.');
+    } catch (err) {
+      showMsg(err.message || 'Failed to upload background image.');
+    } finally {
+      setUploadingOfficialAsset(false);
+    }
+  };
+
+  const handleOfficialStoryAudioUpload = async (e) => {
+    const file = (e.target.files || [])[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingOfficialAsset(true);
+    try {
+      const url = await uploadOfficialStoryAsset(file);
+      setStoryAudio({
+        url,
+        title: storyAudioTitleInput.trim() || file.name.replace(/\.[^/.]+$/, ''),
+        sourceType: 'upload',
+        youtubeId: '',
+        autoPlay: true
+      });
+      showMsg('Audio attached to official story.');
+    } catch (err) {
+      showMsg(err.message || 'Failed to upload audio.');
+    } finally {
+      setUploadingOfficialAsset(false);
+    }
+  };
+
   const handlePublishAdminStory = async (e) => {
     e.preventDefault();
     if (isPublishingStory) return; // Prevent double-submit
@@ -1683,6 +1874,10 @@ export const AdminDashboard = () => {
         type: storyType,
         text: cleanText,
         mediaUrl: storyMediaUrl.trim(),
+        mediaType: storyMediaType || '',
+        backgroundImageUrl: storyBgImageUrl.trim(),
+        spriteGrid: storySpriteGrid || null,
+        audio: storyAudio || null,
         style: {
           background: storyType === 'media' && !storyBgStyle ? PRESET_BACKGROUNDS[0].style : storyBgStyle,
           font: storyFont,
@@ -1712,6 +1907,13 @@ export const AdminDashboard = () => {
       if (d.success) {
         showMsg(d.message || `Story published as "${cleanAuthor}"!`);
         setCreateStoryModalOpen(false);
+        setStoryMediaUrl('');
+        setStoryMediaType('');
+        setStorySpriteGrid(null);
+        setStoryBgImageUrl('');
+        setStoryAudio(null);
+        setStoryAudioUrlInput('');
+        setStoryAudioTitleInput('');
         loadAdminStories();
       } else {
         showMsg(d.message || 'Could not publish story.');
@@ -2604,47 +2806,48 @@ export const AdminDashboard = () => {
 
   const allNavSections = [
     {
-      label: 'Overview & Insights',
+      label: 'Core',
       items: [
-        { id: 'overview', label: 'Dashboard', keywords: 'stats analytics metrics overview', icon: TrendingUp, permissions: ['analytics.view'] },
-        { id: 'audit', label: 'Admin Activity Logs', keywords: 'audit history logs actions', icon: FileText, permissions: ['audit.view'] },
+        { id: 'overview', label: 'Dashboard', keywords: 'stats analytics metrics overview home', icon: TrendingUp, permissions: ['analytics.view'] },
+        { id: 'users', label: 'Users', keywords: 'ban suspend delete trash accounts members bulk', icon: Users, permissions: ['users.view'] },
+        { id: 'businesses', label: 'Businesses', keywords: 'business room upi gst billing invoices customers', icon: Briefcase, permissions: ['system.manage_settings'] },
       ]
     },
     {
-      label: 'Users, Roles & Security',
+      label: 'Requests & Approvals',
       items: [
-        { id: 'users', label: 'Users', keywords: 'ban suspend delete trash accounts members', icon: Users, permissions: ['users.view'] },
-        { id: 'roles', label: 'Role & Permissions', keywords: 'rbac access control admin staff', icon: Shield, permissions: ['roles.manage'], superAdminOrRolesManage: true },
         { id: 'codes', label: 'Code Dispatch', keywords: 'verification otp invite codes', icon: KeyRound, permissions: ['codes.view'] },
         { id: 'recoveries', label: 'Account Recoveries', keywords: 'appeal deleted restore', icon: RotateCcw, permissions: ['recoveries.view'] },
         { id: 'entity-data-requests', label: 'Business & Group Data', keywords: 'old data request duration business group export', icon: History, permissions: ['recoveries.view'] },
+        { id: 'onboarding', label: 'Onboarding & Fields', keywords: 'mandatory profile registration fields', icon: UserCheck, permissions: ['system.manage_settings', 'users.edit'] },
       ]
     },
     {
       label: 'Communication & Apps',
       items: [
         { id: 'groups', label: 'Chats & Groups', keywords: 'messages conversations moderation', icon: MessageSquare, permissions: ['chats.view'] },
-        { id: 'stories', label: 'Official Stories', keywords: 'status story polls', icon: CircleDashed, permissions: ['statuses.view'] },
+        { id: 'stories', label: 'Official Stories', keywords: 'status story polls music video', icon: CircleDashed, permissions: ['statuses.view'] },
         { id: 'announcements', label: 'Announcements', keywords: 'broadcast notice banner', icon: Bell, permissions: ['announcements.view'] },
         { id: 'explore-apps', label: 'Explore Apps', keywords: 'developer apps marketplace', icon: Grid3x3, permissions: ['system.manage_settings'] },
-        { id: 'businesses', label: 'Businesses', keywords: 'business room upi gst billing invoices customers', icon: Briefcase, permissions: ['system.manage_settings'] },
-        { id: 'onboarding', label: 'Onboarding & Fields', keywords: 'mandatory profile registration fields', icon: UserCheck, permissions: ['system.manage_settings', 'users.edit'] },
       ]
     },
     {
-      label: 'UI, Style & Branding',
+      label: 'Official & Branding',
       items: [
-        { id: 'admin-style', label: 'Admin Panel Style', keywords: 'theme colors dark light', icon: Palette, permissions: [] },
+        { id: 'official-data', label: 'Official Data', keywords: 'official pulsechat identity avatar bio email phone contact support', icon: BadgeCheck, permissions: ['system.manage_settings'] },
         { id: 'customization', label: 'App Customization', keywords: 'branding logo story rings theme', icon: Sparkles, permissions: ['system.manage_theme'] },
         { id: 'landing', label: 'Landing Page CMS', keywords: 'hero features images cms', icon: Globe, permissions: ['system.manage_landing'] },
+        { id: 'admin-style', label: 'Admin Panel Style', keywords: 'theme colors dark light', icon: Palette, permissions: [] },
       ]
     },
     {
-      label: 'Features & Maintenance',
+      label: 'System & Security',
       items: [
+        { id: 'roles', label: 'Role & Permissions', keywords: 'rbac access control admin staff', icon: Shield, permissions: ['roles.manage'], superAdminOrRolesManage: true },
         { id: 'feature-management', label: 'Feature Management', keywords: 'toggles flags upi qr gst switches', icon: ToggleLeft, permissions: ['system.manage_settings', 'system.manage_features'] },
         { id: 'settings', label: 'Application Settings', keywords: 'global config system settings', icon: Sliders, permissions: ['system.manage_settings', 'system.manage_features'] },
         { id: 'maintenance', label: 'Maintenance Mode', keywords: 'downtime schedule banner', icon: Wrench, permissions: ['system.manage_maintenance'] },
+        { id: 'audit', label: 'Admin Activity Logs', keywords: 'audit history logs actions', icon: FileText, permissions: ['audit.view'] },
       ]
     },
     {
@@ -2689,6 +2892,41 @@ export const AdminDashboard = () => {
     .filter((sec) => sec.items.length > 0);
 
   const navItems = navSections.flatMap((s) => s.items);
+
+  const ALERT_BADGE_TABS = new Set([
+    'codes',
+    'recoveries',
+    'entity-data-requests',
+    'businesses',
+    'explore-apps',
+    'onboarding',
+    'users'
+  ]);
+
+  const getTabBadgeCount = (tabId) => {
+    const serverCount = Number(adminBadgeCounts?.[tabId] || 0);
+    if (tabId === 'codes') {
+      const localPending = verificationCodes.filter((c) => c.status === 'pending').length;
+      return Math.max(serverCount, localPending);
+    }
+    if (tabId === 'recoveries') {
+      const localPending = recoveries.filter((r) => r.status === 'pending' || r.status === 'partial').length;
+      return Math.max(serverCount, localPending);
+    }
+    if (tabId === 'groups') {
+      return allChats.length > 0 ? allChats.length : 0;
+    }
+    return serverCount;
+  };
+
+  const totalPendingAlerts = navItems.reduce(
+    (sum, item) => (ALERT_BADGE_TABS.has(item.id) ? sum + getTabBadgeCount(item.id) : sum),
+    0
+  );
+
+  const firstPendingTab = navItems.find(
+    (item) => ALERT_BADGE_TABS.has(item.id) && getTabBadgeCount(item.id) > 0
+  );
 
   // Ensure custom-role users automatically land on their first permitted tab
   useEffect(() => {
@@ -2812,7 +3050,7 @@ export const AdminDashboard = () => {
           '--admin-muted': panelStyle.mode === 'light' ? '#475569' : 'rgba(226, 232, 240, 0.72)',
           '--admin-text': panelStyle.text
         }}
-        className="pulse-admin-shell h-screen bg-[#161226] text-white flex flex-col font-sans selection:bg-purple-500 selection:text-white overflow-hidden relative"
+        className="pulse-admin-shell h-[100dvh] bg-[#0B1120] text-slate-100 flex flex-col font-sans selection:bg-indigo-500 selection:text-white overflow-hidden relative"
       >
       {Number(panelStyle.warmth) > 0 && (
         <div
@@ -2822,16 +3060,23 @@ export const AdminDashboard = () => {
         />
       )}
       {/* Top Navigation Bar — Unified Executive Slate Header */}
-      <header className="h-14 sm:h-16 bg-[#111827] border-b border-slate-800 px-3 sm:px-6 flex items-center justify-between sticky top-0 z-30">
-        <div className="flex items-center space-x-3 min-w-0">
-          {/* Active tab label */}
-          <div className="min-w-0 flex items-center space-x-2">
-            <span className="text-sm sm:text-base font-bold tracking-tight text-white capitalize truncate max-w-[200px] sm:max-w-md">
-              {navItems.find((n) => n.id === activeTab)?.label || 'Dashboard'}
+      <header className="h-14 sm:h-16 bg-[#0F172A]/95 backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-30 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="md:hidden w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-sky-500 flex items-center justify-center text-white shadow-sm shrink-0">
+            <ShieldAlert className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex flex-col">
+            <span className="hidden sm:block text-[10px] font-semibold uppercase tracking-wider text-slate-400 leading-none mb-0.5 truncate">
+              {navSections.find((s) => s.items.some((n) => n.id === activeTab || (n.id === 'groups' && activeTab === 'chats')))?.label || 'Admin Console'}
             </span>
-            <span className="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-mono bg-indigo-500/15 text-indigo-300 font-semibold border border-indigo-500/30 leading-none">
-              ADMIN
-            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-sm sm:text-base font-bold tracking-tight text-white truncate max-w-[165px] sm:max-w-md leading-tight">
+                {navItems.find((n) => n.id === activeTab || (n.id === 'groups' && activeTab === 'chats'))?.label || 'Dashboard'}
+              </span>
+              <span className="hidden sm:inline-block shrink-0 px-1.5 py-0.5 rounded-md text-[9px] font-mono bg-indigo-500/15 text-indigo-300 font-semibold border border-indigo-500/30 leading-none">
+                ADMIN
+              </span>
+            </div>
           </div>
         </div>
 
@@ -2877,13 +3122,33 @@ export const AdminDashboard = () => {
           </button>
 
           <button
+            onClick={() => {
+              if (firstPendingTab) setActiveTab(firstPendingTab.id);
+              else loadNotificationSummary();
+            }}
+            className="h-9 px-2.5 sm:px-3 bg-[#1E293B] hover:bg-slate-700/80 border border-slate-700/70 text-slate-200 hover:text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer relative"
+            title={
+              totalPendingAlerts > 0
+                ? `${totalPendingAlerts} pending request${totalPendingAlerts > 1 ? 's' : ''} — click to open ${firstPendingTab?.label || 'queue'}`
+                : 'No pending admin notifications'
+            }
+            aria-label="Admin notifications"
+          >
+            <Bell className={`w-3.5 h-3.5 ${totalPendingAlerts > 0 ? 'text-pink-400 animate-pulse' : 'text-slate-400'}`} />
+            {totalPendingAlerts > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-pink-500 text-white leading-none">
+                {totalPendingAlerts}
+              </span>
+            )}
+          </button>
+
+          <button
             onClick={() => setMobileMenuOpen(true)}
             className="md:hidden h-9 w-9 inline-flex items-center justify-center text-slate-200 bg-[#1E293B] border border-slate-700/70 rounded-xl hover:bg-slate-700/80 transition cursor-pointer relative"
             aria-label="Open Admin Menu"
           >
             <Menu className="w-4 h-4" />
-            {((hasPermission(user, 'codes.view') && verificationCodes.some((c) => c.status === 'pending')) ||
-              (hasPermission(user, 'recoveries.view') && recoveries.some((r) => r.status === 'pending'))) && (
+            {totalPendingAlerts > 0 && (
               <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-rose-500 rounded-full ring-2 ring-[#111827] animate-pulse" />
             )}
           </button>
@@ -2907,40 +3172,40 @@ export const AdminDashboard = () => {
 
       {/* Main Container */}
       <div className="flex-1 flex overflow-hidden min-h-0">
-        {/* Sidebar Nav — Craveat Modern Plum Left Column */}
-        <aside className="w-72 bg-[#1E1833] border-r border-violet-900/30 hidden md:flex flex-col h-full shrink-0 select-none">
-          {/* Craveat Brand Banner */}
-          <div className="px-4 py-3.5 flex items-center space-x-2.5 border-b border-violet-900/30 shrink-0">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-violet-600 to-fuchsia-600 flex items-center justify-center text-white shadow-md shadow-violet-900/50 shrink-0">
-              <Sparkles className="w-4 h-4" />
+        {/* Sidebar Nav — Unified Executive Slate Column */}
+        <aside className="w-[268px] bg-[#0F172A] border-r border-slate-800 hidden md:flex flex-col h-full shrink-0 select-none">
+          {/* Brand Banner */}
+          <div className="px-4 py-3.5 flex items-center gap-2.5 border-b border-slate-800 shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-sky-500 flex items-center justify-center text-white shadow-md shadow-indigo-950/50 shrink-0">
+              <ShieldAlert className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="font-bold text-sm text-white tracking-wider flex items-center space-x-1 font-mono">
-                <span>PULSE</span><span className="text-violet-400">CHAT</span>
+              <div className="font-bold text-sm text-white tracking-wider flex items-center gap-0.5 font-mono leading-tight">
+                <span>PULSE</span><span className="text-indigo-400">CHAT</span>
               </div>
-              <p className="text-[10px] text-violet-300/50 font-mono">Administration Hub</p>
+              <p className="text-[10px] text-slate-400 font-medium leading-tight">Admin Control Center</p>
             </div>
           </div>
 
           {/* Sidebar Category & Section Search */}
-          <div className="px-3 pt-3 pb-2 border-b border-violet-900/20 shrink-0">
+          <div className="px-3 pt-3 pb-2.5 border-b border-slate-800/80 shrink-0">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-violet-400/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <label htmlFor="admin-sidebar-search" className="sr-only">Search admin categories</label>
               <input
                 id="admin-sidebar-search"
                 type="text"
                 value={navSearch}
                 onChange={(e) => setNavSearch(e.target.value)}
-                placeholder="Search category or feature..."
-                className="w-full pl-8 pr-7 py-2 rounded-xl bg-[#120e24] border border-violet-900/40 text-xs text-white placeholder-violet-300/40 focus:outline-none focus:border-violet-500 transition"
+                placeholder="Search feature or section..."
+                className="w-full pl-8 pr-7 py-2 rounded-xl bg-[#0B1120] border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition"
               />
               {navSearch && (
                 <button
                   type="button"
                   onClick={() => setNavSearch('')}
                   aria-label="Clear sidebar search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-violet-300/60 hover:text-white cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-white cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -2949,14 +3214,14 @@ export const AdminDashboard = () => {
           </div>
 
           {/* Categorized Nav Sections - Smooth Full-Height Scroll */}
-          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3 scrollbar-thin scrollbar-thumb-violet-900/50 hover:scrollbar-thumb-violet-700/60 min-h-0">
+          <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-3 scrollbar-thin scrollbar-thumb-slate-700/70 min-h-0">
             {filteredNavSections.length === 0 ? (
-              <div className="px-3 py-8 text-center text-xs text-violet-300/60 space-y-2">
+              <div className="px-3 py-8 text-center text-xs text-slate-400 space-y-2">
                 <p>No matching category for "{navSearch}"</p>
                 <button
                   type="button"
                   onClick={() => setNavSearch('')}
-                  className="text-violet-400 hover:underline font-semibold cursor-pointer"
+                  className="text-indigo-400 hover:underline font-semibold cursor-pointer"
                 >
                   Clear search
                 </button>
@@ -2964,51 +3229,49 @@ export const AdminDashboard = () => {
             ) : (
               filteredNavSections.map((section) => {
                 const isCollapsed = !navQuery && Boolean(collapsedNavSections[section.label]);
+                const sectionPendingTotal = section.items.reduce(
+                  (sum, it) => (ALERT_BADGE_TABS.has(it.id) ? sum + getTabBadgeCount(it.id) : sum),
+                  0
+                );
                 return (
                   <div key={section.label} className="space-y-1">
                     <button
                       type="button"
                       onClick={() => toggleNavSection(section.label)}
-                      className="w-full flex items-center justify-between px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest text-violet-400/75 hover:text-violet-200 hover:bg-violet-900/20 font-mono transition cursor-pointer"
+                      className="w-full flex items-center justify-between px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition cursor-pointer"
                     >
                       <span className="truncate">{section.label}</span>
                       <span className="flex items-center gap-1 shrink-0">
-                        <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-violet-900/40 text-violet-300/70">
-                          {section.items.length}
-                        </span>
-                        <ChevronRight className={`w-3 h-3 transition-transform duration-150 ${isCollapsed ? '' : 'rotate-90'}`} />
+                        {sectionPendingTotal > 0 && (
+                          <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/35 font-mono font-bold">
+                            {sectionPendingTotal}
+                          </span>
+                        )}
+                        <ChevronRight className={`w-3 h-3 text-slate-500 transition-transform duration-150 ${isCollapsed ? '' : 'rotate-90'}`} />
                       </span>
                     </button>
                     {!isCollapsed && (
-                      <div className="space-y-0.5 pl-0.5">
+                      <div className="space-y-0.5">
                         {section.items.map((item) => {
                           const Icon = item.icon;
                           const isActive = activeTab === item.id || (item.id === 'groups' && activeTab === 'chats');
-                          const pendingBadge =
-                            item.id === 'codes'
-                              ? verificationCodes.filter((c) => c.status === 'pending').length
-                              : item.id === 'recoveries'
-                              ? recoveries.filter((r) => r.status === 'pending' || r.status === 'partial').length
-                              : item.id === 'groups' && allChats.length > 0
-                              ? allChats.length
-                              : 0;
-
-                          const isAlertBadge = item.id === 'codes' || item.id === 'recoveries';
+                          const pendingBadge = getTabBadgeCount(item.id);
+                          const isAlertBadge = ALERT_BADGE_TABS.has(item.id);
 
                           return (
                             <button
                               key={item.id}
                               onClick={() => setActiveTab(item.id)}
-                              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border-l-2 transition-all duration-150 cursor-pointer ${
+                              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold border-l-2 transition-all duration-150 cursor-pointer ${
                                 isActive
-                                  ? 'bg-gradient-to-r from-violet-600/30 to-purple-600/20 text-white border-violet-500 shadow-sm ring-1 ring-violet-500/20'
-                                  : 'border-transparent text-violet-200/75 hover:text-white hover:bg-violet-900/25'
+                                  ? 'bg-indigo-600/15 text-white border-indigo-500 ring-1 ring-indigo-500/25'
+                                  : 'border-transparent text-slate-300/80 hover:text-white hover:bg-slate-800/60'
                               }`}
                             >
-                              <div className="flex items-center space-x-2.5 min-w-0">
+                              <div className="flex items-center gap-2.5 min-w-0">
                                 <span
                                   className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition ${
-                                    isActive ? 'bg-violet-500/20 text-violet-300' : 'bg-violet-950/50 text-violet-400/75'
+                                    isActive ? 'bg-indigo-500/25 text-indigo-300' : 'bg-slate-800/70 text-slate-400'
                                   }`}
                                 >
                                   <Icon className="w-3.5 h-3.5" />
@@ -3017,10 +3280,10 @@ export const AdminDashboard = () => {
                               </div>
                               {pendingBadge > 0 && (
                                 <span
-                                  className={`ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded-full font-mono shrink-0 ${
+                                  className={`ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded-full font-mono shrink-0 leading-none ${
                                     isAlertBadge
-                                      ? 'bg-pink-500/20 text-pink-300 border border-pink-500/30 shadow-[0_0_8px_rgba(236,72,153,0.3)]'
-                                      : 'bg-violet-900/50 text-violet-200 border border-violet-700/30'
+                                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
+                                      : 'bg-slate-800 text-slate-300 border border-slate-700'
                                   }`}
                                 >
                                   {pendingBadge}
@@ -3038,23 +3301,23 @@ export const AdminDashboard = () => {
           </div>
 
           {/* Bottom Info Card: Database Health & Back to Messenger */}
-          <div className="p-3 border-t border-violet-900/30 bg-[#1A142C] space-y-2 shrink-0">
-            <div className="p-2.5 bg-[#241E3A] rounded-xl border border-violet-900/40 text-xs space-y-1 shadow-xs">
+          <div className="p-3 border-t border-slate-800 bg-[#0B1120]/70 space-y-2 shrink-0">
+            <div className="p-2.5 bg-[#111827] rounded-xl border border-slate-800 text-xs space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold text-violet-400/80 uppercase font-mono tracking-wider">Cluster State</span>
-                <span className="flex items-center space-x-1.5">
-                  <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_6px_#34D399]" />
+                <span className="text-[10px] font-bold text-slate-400 uppercase font-mono tracking-wider">Cluster State</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                   <span className="text-[10px] text-emerald-400 font-bold font-mono">ONLINE</span>
                 </span>
               </div>
-              <div className="font-mono text-[11px] text-violet-200 truncate">
+              <div className="font-mono text-[11px] text-slate-300 truncate">
                 {dbStatus?.name || 'pulsechat'} ({dbStatus?.latencyMs || 2}ms)
               </div>
             </div>
 
             <button
               onClick={() => navigate('/chat')}
-              className="w-full flex items-center justify-center space-x-2 py-2 text-xs font-semibold text-violet-300 hover:text-white hover:bg-violet-900/30 rounded-xl transition cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 py-2 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 rounded-xl transition cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to Messenger</span>
@@ -3063,43 +3326,35 @@ export const AdminDashboard = () => {
         </aside>
 
         {/* Content Area */}
-        <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-y-auto pb-28 md:pb-8 bg-[#161226] min-h-0">
+        <main className="flex-1 p-3 sm:p-5 lg:p-7 overflow-y-auto overflow-x-hidden pb-24 md:pb-8 bg-[#0B1120] min-h-0">
           {/* Mobile Tab Scroller */}
-          <div className="md:hidden flex items-center space-x-2 overflow-x-auto pb-2.5 mb-3 no-scrollbar">
+          <div className="md:hidden flex items-center gap-1.5 overflow-x-auto pb-2.5 mb-3 no-scrollbar -mx-1 px-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id || (item.id === 'groups' && activeTab === 'chats');
-              const pendingBadge =
-                item.id === 'codes'
-                  ? verificationCodes.filter((c) => c.status === 'pending').length
-                  : item.id === 'recoveries'
-                  ? recoveries.filter((r) => r.status === 'pending' || r.status === 'partial').length
-                  : item.id === 'groups' && allChats.length > 0
-                  ? allChats.length
-                  : 0;
-
-              const isAlertBadge = item.id === 'codes' || item.id === 'recoveries';
+              const pendingBadge = getTabBadgeCount(item.id);
+              const isAlertBadge = ALERT_BADGE_TABS.has(item.id);
 
               return (
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap flex items-center space-x-1.5 transition shrink-0 ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 transition shrink-0 border ${
                     isActive
-                      ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-md'
-                      : 'bg-[#1E1833] text-violet-300/70 border border-violet-900/30'
+                      ? 'bg-indigo-600 border-indigo-500 text-white shadow-sm'
+                      : 'bg-[#111827] text-slate-300 border-slate-800'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{item.label}</span>
                   {pendingBadge > 0 && (
                     <span
-                      className={`ml-1 text-[9px] font-bold px-1.5 py-0.2 rounded-full font-mono ${
+                      className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full font-mono leading-none ${
                         isAlertBadge
-                          ? 'bg-pink-500 text-white'
+                          ? 'bg-rose-500 text-white'
                           : isActive
                           ? 'bg-white/20 text-white'
-                          : 'bg-violet-900 text-violet-300'
+                          : 'bg-slate-800 text-slate-300'
                       }`}
                     >
                       {pendingBadge}
@@ -3731,10 +3986,70 @@ export const AdminDashboard = () => {
 
           {/* TAB 2: USERS */}
           {activeTab === 'users' && (
-            <div className="w-full">
+            <div className="w-full space-y-3">
+              {selectedUserIds.length > 0 && (
+                <div className="sticky top-0 z-20 p-3 rounded-2xl bg-[#111827]/95 backdrop-blur-md border border-indigo-500/40 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-card-in">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-mono">
+                      {selectedUserIds.length}
+                    </span>
+                    <span>user{selectedUserIds.length > 1 ? 's' : ''} selected</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {hasPermission(user, 'users.ban') && (
+                      <button
+                        type="button"
+                        disabled={bulkDeletingUsers}
+                        onClick={() => handleBulkUserAction('ban')}
+                        className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Ban Selected
+                      </button>
+                    )}
+                    {hasPermission(user, 'users.unban') && (
+                      <button
+                        type="button"
+                        disabled={bulkDeletingUsers}
+                        onClick={() => handleBulkUserAction('unban')}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Unban Selected
+                      </button>
+                    )}
+                    {hasPermission(user, 'users.edit') && (
+                      <button
+                        type="button"
+                        disabled={bulkDeletingUsers}
+                        onClick={() => handleBulkUserAction('verify_email')}
+                        className="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Verify Email
+                      </button>
+                    )}
+                    {hasPermission(user, 'users.delete') && (
+                      <button
+                        type="button"
+                        disabled={bulkDeletingUsers}
+                        onClick={() => handleBulkUserAction('delete')}
+                        className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Delete Selected
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedUserIds([])}
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <GridListView
                 title="User Accounts"
-                subtitle="Search, inspect, and manage system user accounts"
+                subtitle="Search, inspect, and run multi-user actions on system accounts"
                 items={users}
                 loading={loading}
                 initialView="grid"
@@ -3742,10 +4057,10 @@ export const AdminDashboard = () => {
                 searchKeys={['username', 'email', 'nickname']}
                 searchPlaceholder="Search users by name or email..."
                 dateKey="createdAt"
-                selectable={hasPermission(user, 'users.delete')}
+                selectable={hasAnyPermission(user, ['users.ban', 'users.unban', 'users.edit', 'users.delete'])}
                 selectedIds={selectedUserIds}
                 onSelectionChange={setSelectedUserIds}
-                isItemSelectable={(u) => u.role !== 'admin'}
+                isItemSelectable={(u) => u.role !== 'admin' && !u.isOfficial && u._id !== user?._id}
                 onBulkDelete={hasPermission(user, 'users.delete') ? handleBulkDeleteUsers : undefined}
                 bulkDeleting={bulkDeletingUsers}
                 bulkDeleteLabel="Delete Users"
@@ -5992,6 +6307,10 @@ export const AdminDashboard = () => {
           )}
 
           {/* TAB: ADMIN PANEL STYLE & EYE COMFORT */}
+          {activeTab === 'official-data' && (
+            <OfficialDataTab authHeaders={authHeaders} showMsg={showMsg} token={token} />
+          )}
+
           {activeTab === 'admin-style' && (
             <AdminThemeCustomizer
               adminTheme={panelStyle}
@@ -7485,20 +7804,110 @@ export const AdminDashboard = () => {
 
                 {/* Media URL if media type */}
                 {storyType === 'media' && (
-                  <div className="space-y-1 animate-fadeIn">
-                    <label className="block font-bold text-slate-300 text-xs">
-                      Media Image / Banner URL
+                  <div className="space-y-2 animate-fadeIn">
+                    <label htmlFor="admin-official-story-media-url" className="block font-bold text-slate-300 text-xs">
+                      Media Image / Video URL (or Upload Below)
                     </label>
                     <input
+                      id="admin-official-story-media-url"
                       type="url"
-                      required
+                      required={!storyMediaUrl}
                       value={storyMediaUrl}
-                      onChange={(e) => setStoryMediaUrl(e.target.value)}
+                      onChange={(e) => {
+                        setStoryMediaUrl(e.target.value);
+                        setStoryMediaType('');
+                        setStorySpriteGrid(null);
+                      }}
                       placeholder="https://example.com/story-banner.jpg"
                       className="w-full px-3.5 py-2.5 bg-[#1C1530] border border-violet-900/40 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500/50"
                     />
                   </div>
                 )}
+
+                {/* Official Story Multi-Image Grid, Video, Background Image & Audio/YouTube Music */}
+                <div className="space-y-2.5 p-3 bg-[#18112e] rounded-2xl border border-violet-900/40">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-200 text-xs">Rich Media, Background &amp; Music</span>
+                    {uploadingOfficialAsset && <span className="text-[10px] text-amber-300 animate-pulse">Uploading...</span>}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <label className="px-2.5 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/30 text-sky-200 font-semibold text-[11px] text-center cursor-pointer">
+                      Photo(s) Grid
+                      <input type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,image/*" onChange={handleOfficialStoryImages} className="hidden" />
+                    </label>
+                    <label className="px-2.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-200 font-semibold text-[11px] text-center cursor-pointer">
+                      Video
+                      <input type="file" accept=".mp4,.webm,.mov,video/*" onChange={handleOfficialStoryVideo} className="hidden" />
+                    </label>
+                    <label className="px-2.5 py-2 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 text-violet-200 font-semibold text-[11px] text-center cursor-pointer">
+                      BG Image
+                      <input type="file" accept=".jpg,.jpeg,.png,.gif,.webp,image/*" onChange={handleOfficialStoryBgImage} className="hidden" />
+                    </label>
+                  </div>
+                  {(storyBgImageUrl || storyMediaType === 'image-grid' || storyMediaType === 'video') && (
+                    <div className="flex flex-wrap gap-1.5 text-[10px]">
+                      {storyMediaType === 'image-grid' && (
+                        <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-500/30">
+                          {storySpriteGrid?.count || 2} photos packed (1 upload)
+                        </span>
+                      )}
+                      {storyMediaType === 'video' && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-500/30">
+                          Video attached
+                        </span>
+                      )}
+                      {storyBgImageUrl && (
+                        <button type="button" onClick={() => setStoryBgImageUrl('')} className="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-200 border border-violet-500/30 cursor-pointer">
+                          BG Image ×
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className="space-y-1.5 pt-1 border-t border-violet-900/30">
+                    <label htmlFor="admin-story-audio-title" className="block text-[10px] font-semibold text-slate-400">
+                      Audio / YouTube Song (optional)
+                    </label>
+                    <input
+                      id="admin-story-audio-title"
+                      type="text"
+                      value={storyAudioTitleInput}
+                      onChange={(e) => setStoryAudioTitleInput(e.target.value)}
+                      placeholder="Track title (optional)"
+                      className="w-full px-3 py-1.5 bg-[#1C1530] border border-violet-900/40 rounded-lg text-white placeholder-slate-500 text-[11px]"
+                    />
+                    <div className="flex gap-1.5">
+                      <input
+                        type="url"
+                        value={storyAudioUrlInput}
+                        onChange={(e) => setStoryAudioUrlInput(e.target.value)}
+                        placeholder="YouTube song URL or direct .mp3 URL"
+                        className="flex-1 min-w-0 px-3 py-1.5 bg-[#1C1530] border border-violet-900/40 rounded-lg text-white placeholder-slate-500 text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const parsed = parseStoryAudioInput(storyAudioUrlInput, storyAudioTitleInput);
+                          if (!parsed) return showMsg('Enter a valid YouTube or direct audio URL.');
+                          setStoryAudio(parsed);
+                          showMsg('Audio linked.');
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] cursor-pointer shrink-0"
+                      >
+                        Use
+                      </button>
+                      <label className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold text-[11px] cursor-pointer shrink-0">
+                        Upload
+                        <input type="file" accept=".mp3,.wav,.ogg,.m4a,.aac,audio/*" onChange={handleOfficialStoryAudioUpload} className="hidden" />
+                      </label>
+                    </div>
+                    {storyAudio?.url && (
+                      <div className="flex items-center justify-between text-[10px] text-amber-200 bg-amber-500/15 border border-amber-500/30 rounded-lg px-2 py-1">
+                        <span className="truncate">♪ {storyAudio.title || 'Story Audio'} ({storyAudio.sourceType})</span>
+                        <button type="button" onClick={() => setStoryAudio(null)} className="text-rose-300 font-bold cursor-pointer">Remove</button>
+                      </div>
+                    )}
+                  </div>
+                </div>
 
                 {/* 3. Visual Background Designer */}
                 {storyType === 'text' && (
@@ -9744,22 +10153,33 @@ export const AdminDashboard = () => {
       {/* ── MOBILE BOTTOM NAVIGATION BAR (Phones only) ────────────────────── */}
       <nav
         aria-label="Mobile Admin Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#1E1833]/95 backdrop-blur-xl border-t border-violet-900/40 px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-2xl"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0F172A]/95 backdrop-blur-xl border-t border-slate-800 px-1.5 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-2xl"
       >
-        {navItems.slice(0, 4).map((item) => {
+        {(() => {
+          const priorityIds = ['overview', 'users', 'codes', 'businesses', 'recoveries', 'groups', 'settings'];
+          const mobileQuickTabs = [];
+          for (const id of priorityIds) {
+            const match = navItems.find((n) => n.id === id);
+            if (match) mobileQuickTabs.push(match);
+            if (mobileQuickTabs.length === 4) break;
+          }
+          if (mobileQuickTabs.length < 4) {
+            for (const n of navItems) {
+              if (!mobileQuickTabs.some((m) => m.id === n.id)) mobileQuickTabs.push(n);
+              if (mobileQuickTabs.length === 4) break;
+            }
+          }
+          return mobileQuickTabs;
+        })().map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id || (item.id === 'groups' && activeTab === 'chats');
-          const badgeCount =
-            item.id === 'codes'
-              ? verificationCodes.filter((c) => c.status === 'pending').length
-              : item.id === 'recoveries'
-              ? recoveries.filter((r) => r.status === 'pending' || r.status === 'partial').length
-              : item.id === 'groups' && allChats.length > 0
-              ? allChats.length
-              : 0;
+          const badgeCount = getTabBadgeCount(item.id);
+          const isAlertBadge = ALERT_BADGE_TABS.has(item.id);
           const shortLabel =
             item.id === 'overview'
-              ? 'Overview'
+              ? 'Home'
+              : item.id === 'businesses'
+              ? 'Business'
               : item.id === 'groups'
               ? 'Chats'
               : item.id === 'codes'
@@ -9774,21 +10194,21 @@ export const AdminDashboard = () => {
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
-              className={`flex-1 py-1.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer relative ${
-                isActive ? 'text-white font-bold' : 'text-violet-400/60 hover:text-white'
+              className={`flex-1 py-1.5 px-1 rounded-xl flex flex-col items-center justify-center transition-all cursor-pointer relative ${
+                isActive ? 'text-indigo-400 bg-indigo-500/10 font-bold' : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Icon className={`w-5 h-5 ${isActive ? 'scale-110 text-violet-400' : ''}`} />
-              <span className="text-[10px] mt-1 tracking-tight truncate max-w-[64px]">{shortLabel}</span>
+              <Icon className="w-5 h-5" />
+              <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[64px]">{shortLabel}</span>
               {badgeCount > 0 && (
                 <span
-                  className={`absolute top-1 right-2 px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold ${
-                    item.id === 'codes' || item.id === 'recoveries'
-                      ? 'bg-amber-500 text-white animate-pulse'
-                      : 'bg-violet-600/30 border border-violet-500/30 text-violet-300'
+                  className={`absolute top-0.5 right-2.5 px-1 min-w-[15px] h-[15px] flex items-center justify-center rounded-full text-[9px] font-mono font-bold leading-none ${
+                    isAlertBadge
+                      ? 'bg-rose-500 text-white'
+                      : 'bg-slate-700 text-slate-200'
                   }`}
                 >
-                  {badgeCount}
+                  {badgeCount > 99 ? '99+' : badgeCount}
                 </span>
               )}
             </button>
@@ -9798,12 +10218,14 @@ export const AdminDashboard = () => {
         {/* More Menu (Opens Drawer) */}
         <button
           onClick={() => setMobileMenuOpen(true)}
-          className="flex-1 py-1.5 px-1 flex flex-col items-center justify-center text-violet-400/60 hover:text-white transition-all cursor-pointer relative"
+          className="flex-1 py-1.5 px-1 rounded-xl flex flex-col items-center justify-center text-slate-400 hover:text-white transition-all cursor-pointer relative"
         >
           <Menu className="w-5 h-5" />
-          <span className="text-[10px] mt-1 tracking-tight">More</span>
-          {hasPermission(user, 'recoveries.view') && recoveries.filter((r) => r.status === 'pending' || r.status === 'partial').length > 0 && (
-            <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-amber-500" />
+          <span className="text-[10px] mt-0.5 tracking-tight">More</span>
+          {totalPendingAlerts > 0 && (
+            <span className="absolute top-0.5 right-2.5 px-1 min-w-[15px] h-[15px] rounded-full bg-rose-500 text-white text-[9px] font-mono font-bold flex items-center justify-center leading-none">
+              {totalPendingAlerts > 99 ? '99+' : totalPendingAlerts}
+            </span>
           )}
         </button>
       </nav>
@@ -9818,46 +10240,47 @@ export const AdminDashboard = () => {
           />
 
           {/* Drawer Sheet */}
-          <div className="relative w-4/5 max-w-xs bg-[#161226] h-full shadow-2xl flex flex-col z-10 border-r border-violet-900/40 animate-slideRight text-white select-none">
+          <div className="relative w-[84vw] max-w-xs bg-[#0F172A] h-full shadow-2xl flex flex-col z-10 border-r border-slate-800 text-white select-none">
             {/* Drawer Header */}
-            <div className="p-4 border-b border-violet-900/40 flex items-center justify-between bg-[#1E1833] shrink-0">
-              <div className="flex items-center space-x-2.5">
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-violet-600 to-fuchsia-600 flex items-center justify-center text-white shadow-xs shrink-0">
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-[#111827] shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-sky-500 flex items-center justify-center text-white shadow-xs shrink-0">
                   <ShieldAlert className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
                   <h3 className="font-bold text-xs text-white truncate">Admin Control Center</h3>
-                  <p className="text-[10px] text-violet-300/60 truncate">All Modules &amp; Settings</p>
+                  <p className="text-[10px] text-slate-400 truncate">All Modules &amp; Settings</p>
                 </div>
               </div>
 
               <button
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 text-violet-400 hover:text-white rounded-lg hover:bg-violet-900/40"
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
+                aria-label="Close admin menu"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Drawer Search */}
-            <div className="px-3 pt-3 pb-2 border-b border-violet-900/25 shrink-0">
+            <div className="px-3 pt-3 pb-2 border-b border-slate-800 shrink-0">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-violet-400/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <label htmlFor="admin-mobile-sidebar-search" className="sr-only">Search admin categories</label>
                 <input
                   id="admin-mobile-sidebar-search"
                   type="text"
                   value={navSearch}
                   onChange={(e) => setNavSearch(e.target.value)}
-                  placeholder="Search category or feature..."
-                  className="w-full pl-8 pr-7 py-2 rounded-xl bg-[#120e24] border border-violet-900/40 text-xs text-white placeholder-violet-300/40 focus:outline-none focus:border-violet-500"
+                  placeholder="Search feature or section..."
+                  className="w-full pl-8 pr-7 py-2 rounded-xl bg-[#0B1120] border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
                 />
                 {navSearch && (
                   <button
                     type="button"
                     onClick={() => setNavSearch('')}
                     aria-label="Clear search"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-violet-300/60 hover:text-white cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-white cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -9866,70 +10289,75 @@ export const AdminDashboard = () => {
             </div>
 
             {/* Categorized Navigation in Drawer - Full Height Scroll */}
-            <div className="flex-1 overflow-y-auto min-h-0 p-3 space-y-3 scrollbar-thin scrollbar-thumb-violet-900/50">
-              {filteredNavSections.map((section) => (
-                <div key={section.label}>
-                  <p className="text-[9px] font-bold uppercase tracking-widest text-violet-400/60 px-2.5 mb-1 font-mono">
-                    {section.label}
-                  </p>
-                  <div className="space-y-0.5">
-                    {section.items.map((item) => {
-                      const Icon = item.icon;
-                      const isActive = activeTab === item.id || (item.id === 'groups' && activeTab === 'chats');
-                      const pendingBadge =
-                        item.id === 'codes'
-                          ? verificationCodes.filter((c) => c.status === 'pending').length
-                          : item.id === 'recoveries'
-                          ? recoveries.filter((r) => r.status === 'pending' || r.status === 'partial').length
-                          : item.id === 'groups' && allChats.length > 0
-                          ? allChats.length
-                          : 0;
+            <div className="flex-1 overflow-y-auto min-h-0 p-3 space-y-3 scrollbar-thin scrollbar-thumb-slate-700">
+              {filteredNavSections.map((section) => {
+                const sectionPendingTotal = section.items.reduce(
+                  (sum, it) => (ALERT_BADGE_TABS.has(it.id) ? sum + getTabBadgeCount(it.id) : sum),
+                  0
+                );
+                return (
+                  <div key={section.label}>
+                    <div className="flex items-center justify-between px-2.5 mb-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        {section.label}
+                      </p>
+                      {sectionPendingTotal > 0 && (
+                        <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/35 font-mono font-bold">
+                          {sectionPendingTotal}
+                        </span>
+                      )}
+                    </div>
+                    <div className="space-y-0.5">
+                      {section.items.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = activeTab === item.id || (item.id === 'groups' && activeTab === 'chats');
+                        const pendingBadge = getTabBadgeCount(item.id);
+                        const isAlertBadge = ALERT_BADGE_TABS.has(item.id);
 
-                      const isAlertBadge = item.id === 'codes' || item.id === 'recoveries';
-
-                      return (
-                        <button
-                          key={item.id}
-                          onClick={() => {
-                            setActiveTab(item.id);
-                            setMobileMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border-l-2 transition cursor-pointer ${
-                            isActive
-                              ? 'bg-gradient-to-r from-violet-600/30 to-purple-600/20 text-white border-violet-500 shadow-xs'
-                              : 'border-transparent text-violet-300/75 hover:text-white hover:bg-violet-900/20'
-                          }`}
-                        >
-                          <div className="flex items-center space-x-2.5 min-w-0">
-                            <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-violet-400' : 'text-violet-400/60'}`} />
-                            <span className="truncate">{item.label}</span>
-                          </div>
-                          {pendingBadge > 0 && (
-                            <span
-                              className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full font-mono shrink-0 ${
-                                isAlertBadge
-                                  ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                                  : 'bg-violet-600/30 text-violet-300 border border-violet-500/30'
-                              }`}
-                            >
-                              {pendingBadge}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                        return (
+                          <button
+                            key={item.id}
+                            onClick={() => {
+                              setActiveTab(item.id);
+                              setMobileMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold border-l-2 transition cursor-pointer ${
+                              isActive
+                                ? 'bg-indigo-600/15 text-white border-indigo-500 ring-1 ring-indigo-500/25'
+                                : 'border-transparent text-slate-300 hover:text-white hover:bg-slate-800/60'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-indigo-400' : 'text-slate-400'}`} />
+                              <span className="truncate">{item.label}</span>
+                            </div>
+                            {pendingBadge > 0 && (
+                              <span
+                                className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full font-mono shrink-0 leading-none ${
+                                  isAlertBadge
+                                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
+                                    : 'bg-slate-800 text-slate-300 border border-slate-700'
+                                }`}
+                              >
+                                {pendingBadge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Drawer Bottom Bar: Back to Chat app */}
-            <div className="p-3 border-t border-violet-900/40 bg-[#1E1833] shrink-0">
+            <div className="p-3 border-t border-slate-800 bg-[#0B1120]/80 pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0">
               <button
                 onClick={() => navigate('/chat')}
-                className="w-full py-2 px-3 bg-[#19142B] hover:bg-violet-900/40 text-violet-200 border border-violet-900/40 rounded-xl text-xs font-semibold flex items-center justify-center space-x-2 transition cursor-pointer"
+                className="w-full py-2.5 px-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer shadow-sm"
               >
-                <ArrowLeft className="w-3.5 h-3.5 text-violet-400" />
+                <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Return to PulseChat</span>
               </button>
             </div>

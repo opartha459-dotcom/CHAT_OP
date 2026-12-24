@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useFeatureFlags } from '../context/FeatureFlagsContext';
 import { useMaintenance } from '../context/MaintenanceContext';
 import { PulseLogo } from '../components/common/PulseLogo';
+import { STORAGE_KEYS } from '../constants';
 
 const PRESET_AVATARS = [
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
@@ -50,7 +51,7 @@ export const RegisterPage = () => {
   // If user has a pending email verification stage, return them directly to it after reload
   useEffect(() => {
     try {
-      const raw = localStorage.getItem('pulse_pending_email_verification');
+      const raw = localStorage.getItem(STORAGE_KEYS.PENDING_EMAIL_VERIFICATION);
       if (!raw) return;
       const pending = JSON.parse(raw);
       if (pending?.email) {
@@ -86,7 +87,7 @@ export const RegisterPage = () => {
         const cleanEmail = email.trim().toLowerCase();
         try {
           localStorage.setItem(
-            'pulse_pending_email_verification',
+            STORAGE_KEYS.PENDING_EMAIL_VERIFICATION,
             JSON.stringify({ email: cleanEmail, status: 'pending', code: '', updatedAt: Date.now() })
           );
         } catch {}

@@ -53,6 +53,7 @@ import { JoinGroupModal } from '../modals/JoinGroupModal';
 import { shareContent } from '../../utils/share';
 import { PollBubble } from './PollBubble';
 import { VoiceMessagePlayer } from './VoiceMessagePlayer';
+import { extractSpriteTileDataUrl, getSpriteTileFrameStyle } from '../../utils/imageSpritePacker';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 
@@ -260,8 +261,98 @@ export const MessageBubble = ({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [activeTileIndex, setActiveTileIndex] = useState(null);
+  const [activeTileUrl, setActiveTileUrl] = useState(null);
   const [imgZoom, setImgZoom] = useState(1);
   const [imgRotate, setImgRotate] = useState(0);
+  const [imgPan, setImgPan] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const viewportRef = useRef(null);
+  const imgZoomRef = useRef(1);
+  const imgPanRef = useRef({ x: 0, y: 0 });
+  const pinchStateRef = useRef(null);
+  const dragStateRef = useRef(null);
+  imgZoomRef.current = imgZoom;
+  imgPanRef.current = imgPan;
+
+  const resetImgTransform = () => {
+    setImgZoom(1);
+    setImgRotate(0);
+    setImgPan({ x: 0, y: 0 });
+  };
+
+  const hasSpriteGrid =
+    Boolean(message.spriteGrid?.tiles?.length > 1) &&
+    Number(message.spriteGrid?.atlasWidth) > 0 &&
+    Number(message.spriteGrid?.atlasHeight) > 0;
+
+  const openSpriteTileLightbox = async (idx) => {
+    const tiles = message.spriteGrid?.tiles || [];
+    const tile = tiles[idx];
+    if (!tile) return;
+    resetImgTransform();
+    setActiveTileIndex(idx);
+    setActiveTileUrl(null);
+    setLightboxOpen(true);
+    const extracted = await extractSpriteTileDataUrl(message.fileUrl, tile);
+    setActiveTileUrl(extracted || message.fileUrl);
+  };
+
+  const activeLightboxSrc =
+    hasSpriteGrid && activeTileIndex !== null
+      ? activeTileUrl || message.fileUrl
+      : message.fileUrl;
+
+  const activeLightboxName =
+    hasSpriteGrid && activeTileIndex !== null
+      ? message.spriteGrid.tiles[activeTileIndex]?.name || `image-${activeTileIndex + 1}.png`
+      : message.fileName || 'image';
+
+  const applyZoomAtPoint = (nextZoomRaw, clientX, clientY) => {
+    const prevZoom = imgZoomRef.current;
+    const prevPan = imgPanRef.current;
+    const nextZoom = Math.min(5, Math.max(0.5, Number(nextZoomRaw.toFixed(3))));
+    if (nextZoom === prevZoom) return;
+
+    const el = viewportRef.current;
+    if (el && typeof clientX === 'number' && typeof clientY === 'number') {
+      const rect = el.getBoundingClientRect();
+      const cx = clientX - (rect.left + rect.width / 2);
+      const cy = clientY - (rect.top + rect.height / 2);
+      const ratio = nextZoom / prevZoom;
+      if (nextZoom <= 1) {
+        setImgPan({ x: 0, y: 0 });
+      } else {
+        setImgPan({
+          x: cx - (cx - prevPan.x) * ratio,
+          y: cy - (cy - prevPan.y) * ratio
+        });
+      }
+    } else if (nextZoom <= 1) {
+      setImgPan({ x: 0, y: 0 });
+    }
+    setImgZoom(nextZoom);
+  };
+
+  useEffect(() => {
+    if (!lightboxOpen) return undefined;
+    const el = viewportRef.current;
+    if (!el) return undefined;
+
+    const onWheel = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      // Handles both mouse wheel and two-finger laptop trackpad pinch (ctrlKey=true)
+      const factor = e.ctrlKey ? 0.012 : 0.002;
+      const scaleFactor = Math.exp(-e.deltaY * factor);
+      applyZoomAtPoint(imgZoomRef.current * scaleFactor, e.clientX, e.clientY);
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [lightboxOpen]);
   const [filePreviewOpen, setFilePreviewOpen] = useState(false);
   const [imgBroken, setImgBroken] = useState(false);
   const [joinModalCode, setJoinModalCode] = useState(null);
@@ -754,18 +845,52 @@ export const MessageBubble = ({
                     {message.fileMimeType?.startsWith('image/') || message.messageType === 'image' ? (
                       <>
                         {!imgBroken ? (
-                          <img
-                            src={message.fileUrl}
-                            alt=""
-                            onClick={() => setLightboxOpen(true)}
-                            className="max-h-60 rounded-xl object-cover cursor-pointer hover:opacity-95 transition"
-                            onError={(e) => {
-                              try {
-                                e.currentTarget.style.display = 'none';
-                              } catch {}
-                              setImgBroken(true);
-                            }}
-                          />
+                          hasSpriteGrid ? (
+                            <div
+                              className={`grid gap-1 rounded-xl overflow-hidden max-w-[280px] sm:max-w-[320px] ${
+                                message.spriteGrid.tiles.length >= 5
+                                  ? 'grid-cols-3'
+                                  : 'grid-cols-2'
+                              }`}
+                            >
+                              {message.spriteGrid.tiles.map((tile, idx) => (
+                                <button
+                                  key={tile.index ?? idx}
+                                  type="button"
+                                  onClick={() => openSpriteTileLightbox(idx)}
+                                  className="relative overflow-hidden rounded-lg bg-slate-900/40 cursor-pointer hover:opacity-95 transition focus:outline-none w-full"
+                                  style={{ aspectRatio: `${tile.sw} / ${tile.sh}` }}
+                                  title={tile.name || `Photo ${idx + 1}`}
+                                >
+                                  <img
+                                    src={message.fileUrl}
+                                    alt={tile.name || `Photo ${idx + 1}`}
+                                    draggable={false}
+                                    style={getSpriteTileFrameStyle(message.fileUrl, message.spriteGrid, tile)}
+                                    onError={() => setImgBroken(true)}
+                                  />
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <img
+                              src={message.fileUrl}
+                              alt=""
+                              onClick={() => {
+                                resetImgTransform();
+                                setActiveTileIndex(null);
+                                setActiveTileUrl(null);
+                                setLightboxOpen(true);
+                              }}
+                              className="max-h-60 rounded-xl object-cover cursor-pointer hover:opacity-95 transition"
+                              onError={(e) => {
+                                try {
+                                  e.currentTarget.style.display = 'none';
+                                } catch {}
+                                setImgBroken(true);
+                              }}
+                            />
+                          )
                         ) : (
                           <div
                             className={`flex items-center space-x-2.5 p-2.5 rounded-xl border transition ${
@@ -794,7 +919,7 @@ export const MessageBubble = ({
                             >
                               <button
                                 type="button"
-                                onClick={() => setImgZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}
+                                onClick={() => applyZoomAtPoint(imgZoom - 0.25)}
                                 className="p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer"
                                 title="Zoom Out"
                               >
@@ -803,7 +928,7 @@ export const MessageBubble = ({
                               <span className="px-2 font-mono font-semibold">{Math.round(imgZoom * 100)}%</span>
                               <button
                                 type="button"
-                                onClick={() => setImgZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))}
+                                onClick={() => applyZoomAtPoint(imgZoom + 0.25)}
                                 className="p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer"
                                 title="Zoom In"
                               >
@@ -819,14 +944,39 @@ export const MessageBubble = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => { setImgZoom(1); setImgRotate(0); }}
+                                onClick={resetImgTransform}
                                 className="px-2 py-1 rounded-lg hover:bg-slate-800 text-[11px] font-semibold cursor-pointer"
                               >
                                 Reset
                               </button>
+                              {hasSpriteGrid && activeTileIndex !== null && (
+                                <div className="flex items-center gap-1 pr-1 border-r border-slate-700">
+                                  <button
+                                    type="button"
+                                    disabled={activeTileIndex <= 0}
+                                    onClick={() => openSpriteTileLightbox(activeTileIndex - 1)}
+                                    className="px-2 py-1 rounded-lg hover:bg-slate-800 disabled:opacity-30 cursor-pointer text-[11px] font-semibold"
+                                    title="Previous photo"
+                                  >
+                                    Prev
+                                  </button>
+                                  <span className="text-[10px] font-mono text-slate-400">
+                                    {activeTileIndex + 1}/{message.spriteGrid.tiles.length}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={activeTileIndex >= message.spriteGrid.tiles.length - 1}
+                                    onClick={() => openSpriteTileLightbox(activeTileIndex + 1)}
+                                    className="px-2 py-1 rounded-lg hover:bg-slate-800 disabled:opacity-30 cursor-pointer text-[11px] font-semibold"
+                                    title="Next photo"
+                                  >
+                                    Next
+                                  </button>
+                                </div>
+                              )}
                               <a
-                                href={message.fileUrl}
-                                download={message.fileName || 'image'}
+                                href={activeLightboxSrc}
+                                download={activeLightboxName}
                                 className="p-1.5 rounded-lg hover:bg-slate-800 text-emerald-400 cursor-pointer"
                                 title="Download"
                               >
@@ -842,19 +992,121 @@ export const MessageBubble = ({
                               </button>
                             </div>
                             <div
+                              ref={viewportRef}
                               onClick={(e) => e.stopPropagation()}
-                              onWheel={(e) => {
-                                e.preventDefault();
-                                const delta = e.deltaY < 0 ? 0.15 : -0.15;
-                                setImgZoom((z) => Math.min(4, Math.max(0.5, +(z + delta).toFixed(2))));
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                if (imgZoomRef.current > 1.05) {
+                                  resetImgTransform();
+                                } else {
+                                  applyZoomAtPoint(2.25, e.clientX, e.clientY);
+                                }
                               }}
-                              className="flex-1 w-full flex items-center justify-center overflow-auto"
+                              onMouseDown={(e) => {
+                                if (e.button !== 0 || imgZoomRef.current <= 1) return;
+                                e.preventDefault();
+                                setIsPanning(true);
+                                dragStateRef.current = {
+                                  startX: e.clientX,
+                                  startY: e.clientY,
+                                  panX: imgPanRef.current.x,
+                                  panY: imgPanRef.current.y
+                                };
+                              }}
+                              onMouseMove={(e) => {
+                                if (!dragStateRef.current) return;
+                                setImgPan({
+                                  x: dragStateRef.current.panX + (e.clientX - dragStateRef.current.startX),
+                                  y: dragStateRef.current.panY + (e.clientY - dragStateRef.current.startY)
+                                });
+                              }}
+                              onMouseUp={() => {
+                                dragStateRef.current = null;
+                                setIsPanning(false);
+                              }}
+                              onMouseLeave={() => {
+                                dragStateRef.current = null;
+                                setIsPanning(false);
+                              }}
+                              onTouchStart={(e) => {
+                                if (e.touches.length === 2) {
+                                  const [t1, t2] = [e.touches[0], e.touches[1]];
+                                  const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+                                  pinchStateRef.current = {
+                                    startDist: dist,
+                                    startZoom: imgZoomRef.current,
+                                    startPanX: imgPanRef.current.x,
+                                    startPanY: imgPanRef.current.y,
+                                    midX: (t1.clientX + t2.clientX) / 2,
+                                    midY: (t1.clientY + t2.clientY) / 2
+                                  };
+                                  dragStateRef.current = null;
+                                  setIsPanning(true);
+                                } else if (e.touches.length === 1 && imgZoomRef.current > 1) {
+                                  const t = e.touches[0];
+                                  dragStateRef.current = {
+                                    startX: t.clientX,
+                                    startY: t.clientY,
+                                    panX: imgPanRef.current.x,
+                                    panY: imgPanRef.current.y
+                                  };
+                                  setIsPanning(true);
+                                }
+                              }}
+                              onTouchMove={(e) => {
+                                if (e.touches.length === 2 && pinchStateRef.current) {
+                                  e.preventDefault();
+                                  const [t1, t2] = [e.touches[0], e.touches[1]];
+                                  const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+                                  const midX = (t1.clientX + t2.clientX) / 2;
+                                  const midY = (t1.clientY + t2.clientY) / 2;
+                                  const p = pinchStateRef.current;
+                                  const nextZoom = Math.min(5, Math.max(0.5, Number((p.startZoom * (dist / p.startDist)).toFixed(3))));
+                                  const el = viewportRef.current;
+                                  if (el && nextZoom > 1) {
+                                    const rect = el.getBoundingClientRect();
+                                    const cx = p.midX - (rect.left + rect.width / 2);
+                                    const cy = p.midY - (rect.top + rect.height / 2);
+                                    const ratio = nextZoom / p.startZoom;
+                                    setImgPan({
+                                      x: cx - (cx - p.startPanX) * ratio + (midX - p.midX),
+                                      y: cy - (cy - p.startPanY) * ratio + (midY - p.midY)
+                                    });
+                                  } else if (nextZoom <= 1) {
+                                    setImgPan({ x: 0, y: 0 });
+                                  }
+                                  setImgZoom(nextZoom);
+                                } else if (e.touches.length === 1 && dragStateRef.current) {
+                                  e.preventDefault();
+                                  const t = e.touches[0];
+                                  setImgPan({
+                                    x: dragStateRef.current.panX + (t.clientX - dragStateRef.current.startX),
+                                    y: dragStateRef.current.panY + (t.clientY - dragStateRef.current.startY)
+                                  });
+                                }
+                              }}
+                              onTouchEnd={(e) => {
+                                if (e.touches.length < 2) pinchStateRef.current = null;
+                                if (e.touches.length === 0) {
+                                  dragStateRef.current = null;
+                                  setIsPanning(false);
+                                }
+                              }}
+                              className={`flex-1 w-full flex items-center justify-center overflow-hidden select-none touch-none ${
+                                imgZoom > 1 ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'
+                              }`}
                             >
                               <img
-                                src={message.fileUrl}
-                                alt="Zoomed"
-                                className="max-h-[82vh] max-w-[92vw] object-contain rounded-xl transition-transform duration-150"
-                                style={{ transform: `scale(${imgZoom}) rotate(${imgRotate}deg)` }}
+                                src={activeLightboxSrc}
+                                alt={activeLightboxName}
+                                draggable={false}
+                                className={`max-h-[82vh] max-w-[92vw] object-contain rounded-xl will-change-transform ${
+                                  isPanning ? '' : 'transition-transform duration-150 ease-out'
+                                }`}
+                                style={{
+                                  transformOrigin: 'center center',
+                                  transform: `translate3d(${imgPan.x}px, ${imgPan.y}px, 0) scale(${imgZoom}) rotate(${imgRotate}deg)`
+                                }}
                               />
                             </div>
                           </div>
@@ -977,7 +1229,7 @@ export const MessageBubble = ({
               <span>{timeString}</span>
 
               {isMe && (
-                <span>
+                <span className="inline-flex items-center">
                   {message.status === 'failed' ? (
                     <span className="text-rose-300 font-semibold text-[9px]" title="Failed to send">
                       Failed
@@ -985,11 +1237,20 @@ export const MessageBubble = ({
                   ) : message.status === 'sending' || message.isOptimistic ? (
                     <Clock className="w-3.5 h-3.5 opacity-80 animate-pulse" title="Sending..." />
                   ) : isRead ? (
-                    <CheckCheck className="w-3.5 h-3.5 text-sky-300" title="Read" />
+                    <CheckCheck
+                      className="w-3.5 h-3.5 text-sky-400 drop-shadow-[0_0_4px_rgba(56,189,248,0.55)] animate-tick-pop"
+                      title="Read"
+                    />
                   ) : isDelivered ? (
-                    <CheckCheck className="w-3.5 h-3.5 opacity-80" title="Delivered" />
+                    <CheckCheck
+                      className="w-3.5 h-3.5 text-white/80 animate-tick-pop"
+                      title="Delivered"
+                    />
                   ) : (
-                    <Check className="w-3.5 h-3.5 opacity-80" title="Sent" />
+                    <Check
+                      className="w-3.5 h-3.5 text-white/65"
+                      title="Sent"
+                    />
                   )}
                 </span>
               )}

@@ -106,6 +106,27 @@ const FEATURE_GROUPS = [
         color: 'violet'
       },
       {
+        key: 'storyBackgroundImageEnabled',
+        label: 'Story Background Images',
+        desc: 'Allow image backgrounds on user & official stories',
+        icon: CircleDashed,
+        color: 'cyan'
+      },
+      {
+        key: 'storyMediaEnabled',
+        label: 'Story Video & Multi-Image',
+        desc: 'Allow video & packed multi-image uploads in user & official stories',
+        icon: CircleDashed,
+        color: 'emerald'
+      },
+      {
+        key: 'storyAudioEnabled',
+        label: 'Story Audio & YouTube Music',
+        desc: 'Allow direct audio uploads, sound links & YouTube songs in stories',
+        icon: Mic,
+        color: 'indigo'
+      },
+      {
         key: 'callsEnabled',
         label: 'Audio & Video Calls',
         desc: 'Enable WebRTC voice and video calling',

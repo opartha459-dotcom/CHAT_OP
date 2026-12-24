@@ -68,7 +68,11 @@ const {
   toggleAdminStoryPoll,
   getOfficialConversationMessages,
   sendOfficialReply,
-  deleteAdminConversation
+  deleteAdminConversation,
+  getAdminNotificationSummary,
+  getOfficialData,
+  updateOfficialData,
+  bulkUserAction
 } = require('../controllers/adminController');
 const {
   getPermissionCatalog,
@@ -128,11 +132,13 @@ router.put('/users/:id/custom-role', requireSuperAdminOrRolesManager, assignCust
 router.put('/users/:id/direct-permissions', requireSuperAdminOrRolesManager, assignDirectPermissionsToUser);
 
 // Overview & Analytics
+router.get('/notifications/summary', getAdminNotificationSummary);
 router.get('/stats', requirePermission('analytics.view'), getDashboardStats);
 router.get('/analytics', requirePermission('analytics.view'), getAnalytics);
 
 // User Management
 router.get('/users', requirePermission('users.view'), getUsers);
+router.post('/users/bulk-action', requireAnyPermission(['users.ban', 'users.unban', 'users.edit', 'users.delete']), bulkUserAction);
 router.put('/users/:id', requirePermission('users.edit'), updateUserAdmin);
 router.delete('/users/:id', requirePermission('users.delete'), deleteUser);
 router.post('/users/:id/ban', requirePermission('users.ban'), banUser);
@@ -166,6 +172,8 @@ router.get('/landing', requirePermission('system.manage_landing'), getLandingCon
 router.put('/landing', requirePermission('system.manage_landing'), updateLandingConfig);
 router.get('/contact', requirePermission('system.manage_settings'), getAdminContact);
 router.put('/contact', requirePermission('system.manage_settings'), updateAdminContact);
+router.get('/official-data', requirePermission('system.manage_settings'), getOfficialData);
+router.put('/official-data', requirePermission('system.manage_settings'), updateOfficialData);
 router.post('/upload', enforceFeatureFlag('imageUploadEnabled', 'Image Upload'), requireAnyPermission(['statuses.create', 'statuses.edit', 'system.manage_landing', 'system.manage_settings']), upload.single('file'), uploadFile);
 
 // Explore Apps & Developer Verification Management

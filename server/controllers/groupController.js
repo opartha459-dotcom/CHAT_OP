@@ -878,6 +878,7 @@ const requestGroupOldData = async (req, res) => {
       reason: String(reason || '').trim().slice(0, 500)
     });
 
+    require('../utils/adminNotify').notifyAdminPanels(req.app.get('io'), { area: 'entity-data-requests', message: `New group data request: ${group.groupDetails?.name || 'Group'}` });
     return res.status(201).json({ success: true, request: doc });
   } catch (err) {
     console.error('[group] requestGroupOldData:', err);

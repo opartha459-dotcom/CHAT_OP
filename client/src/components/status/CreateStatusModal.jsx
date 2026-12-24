@@ -26,10 +26,24 @@ import {
   EyeOff,
   Clock,
   Calendar,
-  Infinity as InfinityIcon
+  Infinity as InfinityIcon,
+  Image as ImageIcon,
+  Music,
+  Film,
+  Volume2,
+  Layers,
+  Maximize2,
+  Minimize2,
+  Move,
+  ArrowUp,
+  ArrowDown,
+  ChevronLeft
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
+import { packImagesIntoSprite, getSpriteTileFrameStyle } from '../../utils/imageSpritePacker';
+import { parseStoryAudioInput } from '../../utils/storyAudio';
 import { Avatar } from '../common/Avatar';
 import {
   PRESET_BACKGROUNDS,
@@ -60,6 +74,10 @@ export const CreateStatusModal = ({
 }) => {
   const { user: currentUser, token } = useAuth();
   const { conversations } = useChat();
+  const { featureFlags } = useFeatureFlags();
+  const canBgImage = featureFlags?.storyBackgroundImageEnabled !== false;
+  const canStoryMedia = featureFlags?.storyMediaEnabled !== false;
+  const canStoryAudio = featureFlags?.storyAudioEnabled !== false;
 
   const [text, setText] = useState('');
   const [bgIndex, setBgIndex] = useState(0);
@@ -76,7 +94,240 @@ export const CreateStatusModal = ({
   const [activeToolbar, setActiveToolbar] = useState('none'); // 'none' | 'bg' | 'text'
 
   // Custom Background State
-  const [customBgTab, setCustomBgTab] = useState('presets'); // 'presets' | 'gradient' | 'solid'
+  const [customBgTab, setCustomBgTab] = useState('presets'); // 'presets' | 'gradient' | 'solid' | 'image'
+  const [bgImageUrl, setBgImageUrl] = useState('');
+  const [uploadingBgImg, setUploadingBgImg] = useState(false);
+
+  // Story Foreground Media State (single image, packed multi-image grid, or video)
+  const [storyMediaUrl, setStoryMediaUrl] = useState('');
+  const [storyMediaType, setStoryMediaType] = useState(''); // '' | 'image' | 'video' | 'image-grid'
+  const [storySpriteGrid, setStorySpriteGrid] = useState(null);
+  const [storyMediaAdjust, setStoryMediaAdjust] = useState({ scale: 1, x: 0, y: 0, rotate: 0 });
+  const [selectedTileIdx, setSelectedTileIdx] = useState(0);
+  const [showMediaAdjust, setShowMediaAdjust] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+
+  // Story Layout: full-screen media toggle, layer z-order, drag positions
+  const DEFAULT_STORY_LAYOUT = {
+    mediaFullScreen: false,
+    layerOrder: ['media', 'text', 'poll'], // bottom -> top
+    positions: {
+      media: { x: 0, y: 0 },
+      text: { x: 0, y: 0 },
+      poll: { x: 0, y: 0 }
+    }
+  };
+  const [storyLayout, setStoryLayout] = useState(DEFAULT_STORY_LAYOUT);
+  const [dragLayerState, setDragLayerState] = useState(null); // { key, startX, startY, origX, origY }
+  const storyCanvasRef = useRef(null);
+
+  const getLayerZ = (key) => {
+    const idx = (storyLayout.layerOrder || ['media', 'text', 'poll']).indexOf(key);
+    return (idx >= 0 ? idx : 0) * 10 + 10;
+  };
+
+  const moveLayer = (key, direction) => {
+    // direction: 'up' brings closer to front (higher index), 'down' sends back
+    setStoryLayout((prev) => {
+      const order = [...(prev.layerOrder || ['media', 'text', 'poll'])];
+      const idx = order.indexOf(key);
+      if (idx === -1) return prev;
+      const targetIdx = direction === 'up' ? idx + 1 : idx - 1;
+      if (targetIdx < 0 || targetIdx >= order.length) return prev;
+      const [item] = order.splice(idx, 1);
+      order.splice(targetIdx, 0, item);
+      return { ...prev, layerOrder: order };
+    });
+  };
+
+  const moveGridTile = (idx, dir) => {
+    setStorySpriteGrid((prev) => {
+      if (!prev?.tiles?.length) return prev;
+      const target = idx + dir;
+      if (target < 0 || target >= prev.tiles.length) return prev;
+      const tiles = [...prev.tiles];
+      const [moved] = tiles.splice(idx, 1);
+      tiles.splice(target, 0, moved);
+      return { ...prev, tiles };
+    });
+    setSelectedTileIdx((prevIdx) => {
+      const next = prevIdx + dir;
+      return next >= 0 ? next : prevIdx;
+    });
+  };
+
+  const startLayerDrag = (key, e) => {
+    e.stopPropagation();
+    const pos = storyLayout.positions?.[key] || { x: 0, y: 0 };
+    try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
+    setDragLayerState({
+      key,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: pos.x,
+      origY: pos.y
+    });
+  };
+
+  const onLayerDragMove = (e) => {
+    if (!dragLayerState) return;
+    const dx = Math.round(e.clientX - dragLayerState.startX);
+    const dy = Math.round(e.clientY - dragLayerState.startY);
+    setStoryLayout((prev) => ({
+      ...prev,
+      positions: {
+        ...(prev.positions || {}),
+        [dragLayerState.key]: {
+          x: Math.max(-180, Math.min(180, dragLayerState.origX + dx)),
+          y: Math.max(-240, Math.min(240, dragLayerState.origY + dy))
+        }
+      }
+    }));
+  };
+
+  const endLayerDrag = () => {
+    if (dragLayerState) setDragLayerState(null);
+  };
+
+  const DEFAULT_ADJUST = { scale: 1, x: 0, y: 0, rotate: 0 };
+
+  const updateTileAdjust = (tileIdx, patch) => {
+    setStorySpriteGrid((prev) => {
+      if (!prev?.tiles?.[tileIdx]) return prev;
+      const tiles = prev.tiles.map((t, i) =>
+        i === tileIdx ? { ...t, adjust: { ...DEFAULT_ADJUST, ...(t.adjust || {}), ...patch } } : t
+      );
+      return { ...prev, tiles };
+    });
+  };
+
+  // Story Audio / YouTube Music State
+  const [audioUrlInput, setAudioUrlInput] = useState('');
+  const [audioTitleInput, setAudioTitleInput] = useState('');
+  const [storyAudio, setStoryAudio] = useState(null); // { url, title, sourceType, youtubeId, autoPlay }
+  const [uploadingAudio, setUploadingAudio] = useState(false);
+
+  const bgImageInputRef = useRef(null);
+  const storyMediaInputRef = useRef(null);
+  const storyVideoInputRef = useRef(null);
+  const storyAudioInputRef = useRef(null);
+
+  const uploadSingleStoryAsset = async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch('/api/users/upload', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      credentials: 'include',
+      body: formData
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.message || 'Upload failed.');
+    }
+    return data.file?.url || data.fileUrl || data.url || '';
+  };
+
+  const handleBgImageUpload = async (e) => {
+    const file = (e.target.files || [])[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingBgImg(true);
+    setError('');
+    try {
+      const url = await uploadSingleStoryAsset(file);
+      if (!url) throw new Error('No URL returned from upload.');
+      setBgImageUrl(url);
+    } catch (err) {
+      setError(err.message || 'Failed to upload background image.');
+    } finally {
+      setUploadingBgImg(false);
+    }
+  };
+
+  const handleStoryImagesUpload = async (e) => {
+    const selected = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
+    e.target.value = '';
+    if (selected.length === 0) return;
+    setUploadingMedia(true);
+    setError('');
+    try {
+      if (selected.length >= 2) {
+        const { file: packedFile, spriteGrid } = await packImagesIntoSprite(selected);
+        const url = await uploadSingleStoryAsset(packedFile);
+        setStoryMediaUrl(url);
+        setStoryMediaType('image-grid');
+        setStorySpriteGrid(spriteGrid);
+        setSelectedTileIdx(0);
+        setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
+        setShowMediaAdjust(true);
+      } else {
+        const url = await uploadSingleStoryAsset(selected[0]);
+        setStoryMediaUrl(url);
+        setStoryMediaType('image');
+        setStorySpriteGrid(null);
+        setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
+        setShowMediaAdjust(false);
+      }
+      setActiveToolbar('none');
+    } catch (err) {
+      setError(err.message || 'Failed to upload story image(s).');
+    } finally {
+      setUploadingMedia(false);
+    }
+  };
+
+  const handleStoryVideoUpload = async (e) => {
+    const file = (e.target.files || [])[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingMedia(true);
+    setError('');
+    try {
+      const url = await uploadSingleStoryAsset(file);
+      setStoryMediaUrl(url);
+      setStoryMediaType('video');
+      setStorySpriteGrid(null);
+      setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
+      setActiveToolbar('none');
+    } catch (err) {
+      setError(err.message || 'Failed to upload story video.');
+    } finally {
+      setUploadingMedia(false);
+    }
+  };
+
+  const handleStoryAudioUpload = async (e) => {
+    const file = (e.target.files || [])[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingAudio(true);
+    setError('');
+    try {
+      const url = await uploadSingleStoryAsset(file);
+      setStoryAudio({
+        url,
+        title: audioTitleInput.trim() || file.name.replace(/\.[^/.]+$/, ''),
+        sourceType: 'upload',
+        youtubeId: '',
+        autoPlay: true
+      });
+    } catch (err) {
+      setError(err.message || 'Failed to upload audio file.');
+    } finally {
+      setUploadingAudio(false);
+    }
+  };
+
+  const handleApplyAudioLink = () => {
+    const parsed = parseStoryAudioInput(audioUrlInput, audioTitleInput);
+    if (!parsed) {
+      setError('Enter a valid YouTube song URL or direct audio URL.');
+      return;
+    }
+    setError('');
+    setStoryAudio(parsed);
+  };
   const [customBg1, setCustomBg1] = useState('#ec4899');
   const [customBg2, setCustomBg2] = useState('#8b5cf6');
   const [customBgAngle, setCustomBgAngle] = useState(135);
@@ -367,8 +618,15 @@ export const CreateStatusModal = ({
         : [];
 
       const payload = {
-        type: 'text',
+        type: storyMediaUrl ? 'media' : 'text',
         text: cleanText,
+        mediaUrl: storyMediaUrl || '',
+        mediaType: storyMediaType || '',
+        backgroundImageUrl: bgImageUrl || '',
+        spriteGrid: storySpriteGrid || null,
+        mediaTransform: storyMediaUrl && storyMediaType !== 'image-grid' ? storyMediaAdjust : null,
+        storyLayout,
+        audio: storyAudio || null,
         style: {
           background: bgStyle,
           font: currentFont.id,
@@ -478,7 +736,15 @@ export const CreateStatusModal = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
       <div
         className="w-full sm:max-w-md h-full sm:h-[640px] sm:rounded-3xl overflow-hidden shadow-2xl relative flex flex-col justify-between p-5 transition-all duration-300"
-        style={{ background: bgStyle }}
+        style={
+          bgImageUrl
+            ? {
+                backgroundImage: `linear-gradient(rgba(0,0,0,0.42), rgba(0,0,0,0.52)), url("${bgImageUrl}")`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center'
+              }
+            : { background: bgStyle }
+        }
       >
         <div className="flex items-center justify-between text-white relative z-20">
           <button
@@ -522,6 +788,45 @@ export const CreateStatusModal = ({
                   title="Change Font Family"
                 >
                   <Type className="w-4 h-4" />
+                </button>
+
+                {canStoryMedia && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveToolbar((prev) => (prev === 'media' ? 'none' : 'media'))}
+                    className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer relative ${
+                      activeToolbar === 'media' ? 'bg-white text-emerald-700 font-bold' : 'hover:bg-white/20 text-emerald-300'
+                    }`}
+                    title="Attach Image(s) or Video (multi-image packs into 1 upload)"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                    {storyMediaUrl && <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+                  </button>
+                )}
+
+                {canStoryAudio && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveToolbar((prev) => (prev === 'audio' ? 'none' : 'audio'))}
+                    className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer relative ${
+                      activeToolbar === 'audio' ? 'bg-white text-amber-700 font-bold' : 'hover:bg-white/20 text-amber-300'
+                    }`}
+                    title="Add Audio, Direct Sound URL, or YouTube Song"
+                  >
+                    <Music className="w-4 h-4" />
+                    {storyAudio?.url && <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-amber-400" />}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setActiveToolbar((prev) => (prev === 'layers' ? 'none' : 'layers'))}
+                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer ${
+                    activeToolbar === 'layers' ? 'bg-white text-sky-700 font-bold' : 'hover:bg-white/20 text-sky-300'
+                  }`}
+                  title="Layers, Full-Screen &amp; Arrange"
+                >
+                  <Layers className="w-4 h-4" />
                 </button>
 
                 <button
@@ -607,8 +912,19 @@ export const CreateStatusModal = ({
                     customBgTab === 'solid' ? 'bg-white text-slate-900' : 'text-white/70 hover:text-white'
                   }`}
                 >
-                  Custom Solid
+                  Solid
                 </button>
+                {canBgImage && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomBgTab('image')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                      customBgTab === 'image' ? 'bg-white text-slate-900' : 'text-white/70 hover:text-white'
+                    }`}
+                  >
+                    Image
+                  </button>
+                )}
               </div>
               <button
                 type="button"
@@ -722,6 +1038,151 @@ export const CreateStatusModal = ({
                     className="flex-1 bg-transparent text-white font-mono text-xs uppercase outline-none"
                   />
                 </div>
+              </div>
+            )}
+            {/* Custom Background Image */}
+            {customBgTab === 'image' && canBgImage && (
+              <div className="space-y-2 text-xs">
+                <input
+                  ref={bgImageInputRef}
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.gif,.webp,image/jpeg,image/png,image/gif,image/webp"
+                  onChange={handleBgImageUpload}
+                  className="hidden"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={uploadingBgImg}
+                    onClick={() => bgImageInputRef.current?.click()}
+                    className="flex-1 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {uploadingBgImg ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
+                    <span>{uploadingBgImg ? 'Uploading...' : bgImageUrl ? 'Change Background Image' : 'Upload Background Image'}</span>
+                  </button>
+                  {bgImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setBgImageUrl('')}
+                      className="px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <p className="text-[10px] text-white/60">Image fills the story background behind your text with a soft readable tint.</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Slide-down Toolbar: Story Media (Multi-image Grid or Video) */}
+        {activeToolbar === 'media' && canStoryMedia && (
+          <div className="absolute top-16 inset-x-4 z-30 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+            <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
+              <span className="font-bold flex items-center gap-1.5"><ImageIcon className="w-3.5 h-3.5 text-emerald-400" /> Story Photo(s) &amp; Video</span>
+              <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+            </div>
+            <input ref={storyMediaInputRef} type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,image/jpeg,image/png,image/gif,image/webp" onChange={handleStoryImagesUpload} className="hidden" />
+            <input ref={storyVideoInputRef} type="file" accept=".mp4,.webm,.mov,video/mp4,video/webm,video/quicktime" onChange={handleStoryVideoUpload} className="hidden" />
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={uploadingMedia}
+                onClick={() => storyMediaInputRef.current?.click()}
+                className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {uploadingMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                <span>Photo(s)</span>
+              </button>
+              <button
+                type="button"
+                disabled={uploadingMedia}
+                onClick={() => storyVideoInputRef.current?.click()}
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {uploadingMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Film className="w-3.5 h-3.5" />}
+                <span>Video</span>
+              </button>
+            </div>
+            {storyMediaUrl && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30">
+                <span className="truncate text-[11px] text-emerald-200">
+                  {storyMediaType === 'image-grid'
+                    ? `${storySpriteGrid?.count || 2} photos packed into 1 upload`
+                    : storyMediaType === 'video'
+                      ? 'Video attached'
+                      : 'Image attached'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setStoryMediaUrl(''); setStoryMediaType(''); setStorySpriteGrid(null); }}
+                  className="text-rose-300 hover:text-rose-200 font-semibold text-[11px] cursor-pointer"
+                >
+                  Remove
+                </button>
+              </div>
+            )}
+            <p className="text-[10px] text-white/60">Selecting 2+ photos automatically packs them into 1 single upload.</p>
+          </div>
+        )}
+
+        {/* Slide-down Toolbar: Audio / Direct Sound URL / YouTube Song */}
+        {activeToolbar === 'audio' && canStoryAudio && (
+          <div className="absolute top-16 inset-x-4 z-30 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+            <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
+              <span className="font-bold flex items-center gap-1.5"><Volume2 className="w-3.5 h-3.5 text-amber-400" /> Story Audio &amp; Music</span>
+              <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+            </div>
+            <input ref={storyAudioInputRef} type="file" accept=".mp3,.wav,.ogg,.m4a,.aac,audio/*" onChange={handleStoryAudioUpload} className="hidden" />
+            <div className="space-y-1.5">
+              <label htmlFor="story-audio-title" className="block text-[10px] font-semibold text-white/75">Song / Track Title (optional)</label>
+              <input
+                id="story-audio-title"
+                type="text"
+                value={audioTitleInput}
+                onChange={(e) => setAudioTitleInput(e.target.value)}
+                placeholder="e.g. Chill Vibes"
+                className="w-full px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/20 text-white placeholder-white/40 text-xs focus:outline-none"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="story-audio-url" className="block text-[10px] font-semibold text-white/75">YouTube Song or Direct Audio URL</label>
+              <div className="flex gap-1.5">
+                <input
+                  id="story-audio-url"
+                  type="url"
+                  value={audioUrlInput}
+                  onChange={(e) => setAudioUrlInput(e.target.value)}
+                  placeholder="https://youtube.com/watch?v=... or .mp3 URL"
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/20 text-white placeholder-white/40 text-xs focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyAudioLink}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer shrink-0"
+                >
+                  Use
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={uploadingAudio}
+              onClick={() => storyAudioInputRef.current?.click()}
+              className="w-full px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {uploadingAudio ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Music className="w-3.5 h-3.5 text-amber-400" />}
+              <span>{uploadingAudio ? 'Uploading Audio...' : 'Or Upload Audio File (.mp3, .wav, .ogg)'}</span>
+            </button>
+            {storyAudio?.url && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30">
+                <span className="truncate text-[11px] text-amber-200">
+                  ♪ {storyAudio.title || 'Audio'} ({storyAudio.sourceType})
+                </span>
+                <button type="button" onClick={() => setStoryAudio(null)} className="text-rose-300 hover:text-rose-200 font-semibold text-[11px] cursor-pointer">
+                  Remove
+                </button>
               </div>
             )}
           </div>
@@ -921,7 +1382,100 @@ export const CreateStatusModal = ({
           </div>
         )}
 
-        <div className="flex-1 flex flex-col justify-between my-2 relative z-10 w-full min-h-0 overflow-hidden">
+        {/* Slide-down Toolbar: Layers, Full-Screen & Drag Arrange */}
+        {activeToolbar === 'layers' && (
+          <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+            <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
+              <span className="font-bold flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-sky-400" />
+                <span>Layers &amp; Layout</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveToolbar('none')}
+                className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {storyMediaUrl && (
+              <button
+                type="button"
+                onClick={() =>
+                  setStoryLayout((prev) => ({ ...prev, mediaFullScreen: !prev.mediaFullScreen }))
+                }
+                className={`w-full px-3 py-2 rounded-xl font-semibold flex items-center justify-between border cursor-pointer transition ${
+                  storyLayout.mediaFullScreen
+                    ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                    : 'bg-white/10 border-white/15 text-white hover:bg-white/15'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  {storyLayout.mediaFullScreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  <span>Full-Screen Photo / Video</span>
+                </span>
+                <span className="text-[10px] font-mono uppercase">{storyLayout.mediaFullScreen ? 'ON' : 'OFF'}</span>
+              </button>
+            )}
+
+            <div className="space-y-1">
+              <p className="text-[10px] text-white/60 font-semibold">Layer Order (Top = Front)</p>
+              {[...(storyLayout.layerOrder || ['media', 'text', 'poll'])].reverse().map((key, revIdx, arr) => {
+                const label = key === 'media' ? 'Media (Photo/Video)' : key === 'text' ? 'Text / Caption' : 'Poll Widget';
+                const canUp = revIdx > 0;
+                const canDown = revIdx < arr.length - 1;
+                return (
+                  <div
+                    key={key}
+                    className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/10"
+                  >
+                    <span className="font-semibold text-[11px]">{label}</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={!canUp}
+                        onClick={() => moveLayer(key, 'up')}
+                        className="p-1 rounded-lg bg-white/10 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
+                        title="Bring Forward"
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canDown}
+                        onClick={() => moveLayer(key, 'down')}
+                        className="p-1 rounded-lg bg-white/10 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
+                        title="Send Backward"
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between pt-1 border-t border-white/10 text-[10px] text-white/65">
+              <span>Use drag handles on canvas to move items.</span>
+              <button
+                type="button"
+                onClick={() => setStoryLayout({ ...DEFAULT_STORY_LAYOUT, mediaFullScreen: storyLayout.mediaFullScreen })}
+                className="text-sky-300 hover:underline font-semibold cursor-pointer"
+              >
+                Reset Positions
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div
+          ref={storyCanvasRef}
+          onPointerMove={onLayerDragMove}
+          onPointerUp={endLayerDrag}
+          onPointerCancel={endLayerDrag}
+          className="flex-1 flex flex-col justify-between my-2 relative z-10 w-full min-h-0 overflow-hidden"
+        >
           {error && (
             <div className="mb-2 px-3 py-1.5 bg-rose-900/80 text-rose-200 text-xs rounded-xl flex items-center space-x-1.5 border border-rose-700 shadow-sm animate-in shake shrink-0">
               <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
@@ -929,16 +1483,293 @@ export const CreateStatusModal = ({
             </div>
           )}
 
-          <div className="w-full flex-1 flex flex-col min-h-0">
+          {storyMediaUrl && (() => {
+            const isGrid = storyMediaType === 'image-grid' && storySpriteGrid?.tiles?.length > 1;
+            const activeTile = isGrid ? storySpriteGrid.tiles[selectedTileIdx] || storySpriteGrid.tiles[0] : null;
+            const activeAdj = isGrid
+              ? { ...DEFAULT_ADJUST, ...(activeTile?.adjust || {}) }
+              : { ...DEFAULT_ADJUST, ...storyMediaAdjust };
+            const setAdj = (patch) => {
+              if (isGrid) updateTileAdjust(selectedTileIdx, patch);
+              else setStoryMediaAdjust((prev) => ({ ...prev, ...patch }));
+            };
+
+            const mPos = storyLayout.positions?.media || { x: 0, y: 0 };
+            const mFull = Boolean(storyLayout.mediaFullScreen);
+            return (
+              <div
+                className={
+                  mFull
+                    ? 'absolute inset-0 w-full h-full pointer-events-auto'
+                    : 'w-full shrink-0 mb-2 space-y-1.5 relative'
+                }
+                style={{
+                  zIndex: getLayerZ('media'),
+                  transform: !mFull ? `translate3d(${mPos.x}px, ${mPos.y}px, 0)` : undefined
+                }}
+              >
+                <div
+                  className={
+                    mFull
+                      ? 'relative w-full h-full overflow-hidden bg-black'
+                      : 'relative w-full rounded-2xl overflow-hidden bg-black/35 border border-white/15 shadow-lg'
+                  }
+                >
+                  {storyMediaType === 'video' ? (
+                    <video
+                      src={storyMediaUrl}
+                      controls
+                      playsInline
+                      className="w-full max-h-[210px] object-contain bg-black"
+                      style={{
+                        transform: `translate(${storyMediaAdjust.x}%, ${storyMediaAdjust.y}%) scale(${storyMediaAdjust.scale}) rotate(${storyMediaAdjust.rotate}deg)`
+                      }}
+                    />
+                  ) : isGrid ? (
+                    <div
+                      className={`grid gap-1 p-1 ${
+                        storySpriteGrid.tiles.length >= 5 ? 'grid-cols-3' : 'grid-cols-2'
+                      }`}
+                    >
+                      {storySpriteGrid.tiles.map((tile, idx) => {
+                        const tAdj = { ...DEFAULT_ADJUST, ...(tile.adjust || {}) };
+                        const isSelected = idx === selectedTileIdx;
+                        return (
+                          <button
+                            key={tile.index ?? idx}
+                            type="button"
+                            onClick={() => {
+                              setSelectedTileIdx(idx);
+                              setShowMediaAdjust(true);
+                            }}
+                            className={`relative overflow-hidden rounded-xl bg-black/40 w-full cursor-pointer transition ${
+                              isSelected ? 'ring-2 ring-sky-400' : 'ring-1 ring-white/15 hover:ring-white/40'
+                            }`}
+                            style={{ aspectRatio: `${tile.sw} / ${tile.sh}`, maxHeight: '140px' }}
+                            title={`Tap to adjust Photo ${idx + 1}`}
+                          >
+                            <div
+                              className="w-full h-full relative"
+                              style={{
+                                transform: `translate(${tAdj.x}%, ${tAdj.y}%) scale(${tAdj.scale}) rotate(${tAdj.rotate}deg)`,
+                                transformOrigin: 'center center'
+                              }}
+                            >
+                              <img
+                                src={storyMediaUrl}
+                                alt={tile.name || `Photo ${idx + 1}`}
+                                draggable={false}
+                                style={getSpriteTileFrameStyle(storyMediaUrl, storySpriteGrid, tile)}
+                              />
+                            </div>
+                            <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-md bg-black/65 text-[9px] font-bold text-white leading-none">
+                              {idx + 1}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className={`${mFull ? 'w-full h-full' : 'w-full h-[210px]'} overflow-hidden flex items-center justify-center bg-black/30`}>
+                      <img
+                        src={storyMediaUrl}
+                        alt="Story preview"
+                        draggable={false}
+                        className={`${mFull ? 'w-full h-full object-cover' : 'max-w-full max-h-full object-contain'} transition-transform duration-100`}
+                        style={{
+                          transform: `translate(${storyMediaAdjust.x}%, ${storyMediaAdjust.y}%) scale(${storyMediaAdjust.scale}) rotate(${storyMediaAdjust.rotate}deg)`
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {/* Quick overlay bar: Drag / Full Screen / Adjust / Remove */}
+                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1 z-20">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => startLayerDrag('media', e)}
+                      className="p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-white border border-white/20 cursor-grab active:cursor-grabbing touch-none"
+                      title="Drag to move media"
+                    >
+                      <Move className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStoryLayout((prev) => ({ ...prev, mediaFullScreen: !prev.mediaFullScreen }))
+                      }
+                      className={`p-1.5 rounded-lg backdrop-blur-md border cursor-pointer ${
+                        storyLayout.mediaFullScreen
+                          ? 'bg-indigo-500 text-white border-indigo-400'
+                          : 'bg-black/60 text-white border-white/20 hover:bg-black/80'
+                      }`}
+                      title={storyLayout.mediaFullScreen ? 'Exit full screen' : 'Full screen image/video'}
+                    >
+                      {storyLayout.mediaFullScreen ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowMediaAdjust((p) => !p)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold backdrop-blur-md border cursor-pointer flex items-center gap-1 ${
+                        showMediaAdjust
+                          ? 'bg-sky-500 text-white border-sky-400'
+                          : 'bg-black/60 text-white border-white/20 hover:bg-black/80'
+                      }`}
+                    >
+                      <Sliders className="w-3 h-3" />
+                      <span>Adjust</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStoryMediaUrl('');
+                        setStoryMediaType('');
+                        setStorySpriteGrid(null);
+                        setStoryMediaAdjust({ ...DEFAULT_ADJUST });
+                        setShowMediaAdjust(false);
+                        setStoryLayout((prev) => ({ ...prev, mediaFullScreen: false }));
+                      }}
+                      className="p-1 rounded-lg bg-black/60 hover:bg-rose-600/80 text-white border border-white/20 cursor-pointer"
+                      title="Remove media"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Per-image CSS adjustment panel (no re-upload!) */}
+                {showMediaAdjust && (
+                  <div className="p-2.5 rounded-xl bg-black/70 backdrop-blur-md border border-white/20 space-y-2 text-[10px] text-white animate-card-in">
+                    {isGrid && (
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1 border-b border-white/10">
+                        {storySpriteGrid.tiles.map((_, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setSelectedTileIdx(idx)}
+                            className={`px-2 py-0.5 rounded-md font-bold shrink-0 cursor-pointer ${
+                              idx === selectedTileIdx
+                                ? 'bg-sky-500 text-white'
+                                : 'bg-white/10 text-white/70 hover:bg-white/20'
+                            }`}
+                          >
+                            Photo {idx + 1}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-3 gap-2">
+                      <label className="space-y-0.5">
+                        <span className="flex justify-between text-white/75">
+                          <span>Zoom</span><span>{activeAdj.scale.toFixed(1)}×</span>
+                        </span>
+                        <input
+                          type="range"
+                          min="0.8"
+                          max="2.5"
+                          step="0.05"
+                          value={activeAdj.scale}
+                          onChange={(e) => setAdj({ scale: Number(e.target.value) })}
+                          className="w-full accent-sky-400"
+                        />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span className="flex justify-between text-white/75">
+                          <span>X</span><span>{activeAdj.x}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min="-40"
+                          max="40"
+                          step="1"
+                          value={activeAdj.x}
+                          onChange={(e) => setAdj({ x: Number(e.target.value) })}
+                          className="w-full accent-sky-400"
+                        />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span className="flex justify-between text-white/75">
+                          <span>Y</span><span>{activeAdj.y}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min="-40"
+                          max="40"
+                          step="1"
+                          value={activeAdj.y}
+                          onChange={(e) => setAdj({ y: Number(e.target.value) })}
+                          className="w-full accent-sky-400"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex items-center justify-between pt-0.5 flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setAdj({ rotate: (activeAdj.rotate + 90) % 360 })}
+                        className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 font-semibold cursor-pointer"
+                      >
+                        Rotate 90° ({activeAdj.rotate}°)
+                      </button>
+                      {isGrid && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={selectedTileIdx <= 0}
+                            onClick={() => moveGridTile(selectedTileIdx, -1)}
+                            className="p-1 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
+                            title="Move photo left"
+                          >
+                            <ChevronLeft className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={selectedTileIdx >= storySpriteGrid.tiles.length - 1}
+                            onClick={() => moveGridTile(selectedTileIdx, 1)}
+                            className="p-1 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
+                            title="Move photo right"
+                          >
+                            <ChevronRight className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setAdj({ ...DEFAULT_ADJUST })}
+                        className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/80 font-semibold cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          <div
+            className="w-full flex-1 flex flex-col min-h-0 relative"
+            style={{
+              zIndex: getLayerZ('text'),
+              transform: `translate3d(${storyLayout.positions?.text?.x || 0}px, ${storyLayout.positions?.text?.y || 0}px, 0)`
+            }}
+          >
+            <button
+              type="button"
+              onPointerDown={(e) => startLayerDrag('text', e)}
+              className="absolute -top-1 right-1 z-20 p-1 rounded-lg bg-black/45 hover:bg-black/70 text-white/80 border border-white/15 cursor-grab active:cursor-grabbing touch-none"
+              title="Drag to move text layer"
+            >
+              <Move className="w-3 h-3" />
+            </button>
             <StoryRichTextEditor
               value={text}
               onChange={setText}
               maxLength={700}
               showToolbar={showFormattingToolbars}
-              placeholder={hasPoll ? 'Add a caption for your poll...' : 'Type a Pulse Story...'}
+              placeholder={hasPoll ? 'Add a caption for your poll...' : storyMediaUrl ? 'Add a caption...' : 'Type a Pulse Story...'}
               fontClass={currentFont.class}
-              isCompact={hasPoll}
-              minHeight={hasPoll ? '80px' : '160px'}
+              isCompact={hasPoll || Boolean(storyMediaUrl)}
+              minHeight={hasPoll || storyMediaUrl ? '64px' : '160px'}
               containerStyle={{
                 color: textColor || '#ffffff',
                 ...getStoryTextStyle({ textColor, textGradient, bold: isBold, italic: isItalic })
@@ -948,9 +1779,23 @@ export const CreateStatusModal = ({
           </div>
 
           {hasPoll && (
-            <div className="w-full mt-2.5 p-3.5 bg-black/55 backdrop-blur-md rounded-2xl border border-white/20 space-y-2.5 animate-in fade-in zoom-in-95 shadow-xl max-h-[260px] overflow-y-auto no-scrollbar shrink-0">
+            <div
+              className="w-full mt-2.5 p-3.5 bg-black/55 backdrop-blur-md rounded-2xl border border-white/20 space-y-2.5 animate-in fade-in zoom-in-95 shadow-xl max-h-[260px] overflow-y-auto no-scrollbar shrink-0 relative"
+              style={{
+                zIndex: getLayerZ('poll'),
+                transform: `translate3d(${storyLayout.positions?.poll?.x || 0}px, ${storyLayout.positions?.poll?.y || 0}px, 0)`
+              }}
+            >
               <div className="flex items-center justify-between text-xs font-bold text-white/90">
                 <div className="flex items-center space-x-1.5">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => startLayerDrag('poll', e)}
+                    className="p-1 rounded-md bg-white/10 hover:bg-white/20 cursor-grab active:cursor-grabbing touch-none"
+                    title="Drag to move poll"
+                  >
+                    <Move className="w-3 h-3" />
+                  </button>
                   <Vote className="w-4 h-4 text-purple-300" />
                   <span>Status Poll</span>
                 </div>

@@ -8,7 +8,7 @@ const ChatContext = createContext();
 
 export const ChatProvider = ({ children }) => {
   const { user, token, e2eeInfo } = useAuth();
-  const { socket, joinConversation, leaveConversation, markMessageRead } = useSocket();
+  const { socket, joinConversation, leaveConversation, markMessageDelivered, markMessageRead } = useSocket();
 
   const [conversations, setConversations] = useState([]);
   const [activeConversation, setActiveConversation] = useState(null);
@@ -460,16 +460,21 @@ export const ChatProvider = ({ children }) => {
 
           return [...prev, processedMessage];
         });
-        markMessageRead(incomingMessage._id, currentConvId);
-        // Persist read state on backend immediately so background updates stay 0
-        fetch(`/api/chats/${currentConvId}/read`, {
-          method: 'POST',
-          headers: authHeaders(),
-          credentials: 'include'
-        }).catch(() => {});
-      } else {
-        // Chat is not currently open — chime if message is from another user and not muted
         if (!isFromMe) {
+          markMessageRead(incomingMessage._id, currentConvId);
+          // Persist read state on backend immediately so background updates stay 0
+          fetch(`/api/chats/${currentConvId}/read`, {
+            method: 'POST',
+            headers: authHeaders(),
+            credentials: 'include'
+          }).catch(() => {});
+        }
+      } else {
+        // Chat is not currently open — mark delivered & chime if message is from another user
+        if (!isFromMe) {
+          if (incomingConvId) {
+            markMessageDelivered(incomingMessage._id, incomingConvId);
+          }
           setConversations((currentConvs) => {
             const targetConv = currentConvs.find((c) => c._id?.toString() === incomingConvId);
             if (!targetConv?.isMuted) {
@@ -683,8 +688,61 @@ export const ChatProvider = ({ children }) => {
       }
     };
 
+    const handleMessageStatusUpdate = (payload) => {
+      const { messageId, conversationId, status, userId: receiptUserId, markAll } = payload || {};
+      if (!conversationId || !receiptUserId || !status) return;
+      const cIdStr = conversationId.toString();
+      const rUserStr = receiptUserId.toString();
+      const mIdStr = messageId ? messageId.toString() : null;
+
+      const applyReceiptToMessage = (m) => {
+        if (!m) return m;
+        const senderId = (m.sender?._id || m.sender)?.toString();
+        if (senderId === rUserStr) return m;
+        if (!markAll && m._id?.toString() !== mIdStr) return m;
+
+        const nextDelivered = Array.isArray(m.deliveredTo) ? [...m.deliveredTo] : [];
+        if (!nextDelivered.some((d) => (d.user?._id || d.user || d)?.toString() === rUserStr)) {
+          nextDelivered.push({ user: rUserStr, deliveredAt: new Date().toISOString() });
+        }
+
+        let nextRead = Array.isArray(m.readBy) ? [...m.readBy] : [];
+        if (status === 'read' && !nextRead.some((r) => (r.user?._id || r.user || r)?.toString() === rUserStr)) {
+          nextRead.push({ user: rUserStr, readAt: new Date().toISOString() });
+        }
+
+        return {
+          ...m,
+          deliveredTo: nextDelivered,
+          readBy: nextRead
+        };
+      };
+
+      if (activeConversationRef.current?._id?.toString() === cIdStr) {
+        setMessages((prev) => prev.map(applyReceiptToMessage));
+      }
+
+      if (messageCacheRef.current.has(cIdStr)) {
+        updateCacheEntry(cIdStr, (prevCache) => ({
+          ...prevCache,
+          messages: (prevCache.messages || []).map(applyReceiptToMessage)
+        }));
+      }
+
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c._id?.toString() !== cIdStr || !c.lastMessage) return c;
+          return {
+            ...c,
+            lastMessage: applyReceiptToMessage(c.lastMessage)
+          };
+        })
+      );
+    };
+
     socket.on('message:received', handleMessageReceived);
     socket.on('message:new', handleMessageReceived);
+    socket.on('message:status_update', handleMessageStatusUpdate);
     socket.on('message:edited', handleMessageEdited);
     socket.on('message:deleted', handleMessageDeleted);
     socket.on('message:reacted', handleMessageReacted);
@@ -697,6 +755,7 @@ export const ChatProvider = ({ children }) => {
     return () => {
       socket.off('message:received', handleMessageReceived);
       socket.off('message:new', handleMessageReceived);
+      socket.off('message:status_update', handleMessageStatusUpdate);
       socket.off('message:edited', handleMessageEdited);
       socket.off('message:deleted', handleMessageDeleted);
       socket.off('message:reacted', handleMessageReacted);
@@ -706,10 +765,10 @@ export const ChatProvider = ({ children }) => {
       socket.off('message:unpinned', handleMessageUnpinned);
       socket.off('poll:updated', handlePollUpdated);
     };
-  }, [socket, activeConversation, e2eeInfo, fetchConversations, markMessageRead]);
+  }, [socket, activeConversation, e2eeInfo, fetchConversations, markMessageDelivered, markMessageRead]);
 
   // Send message with instantaneous optimistic UI update
-  const sendMessage = async ({ content, fileUrl, fileName, fileSize, fileMimeType, messageType = 'text' }) => {
+  const sendMessage = async ({ content, fileUrl, fileName, fileSize, fileMimeType, spriteGrid = null, messageType = 'text' }) => {
     if (!activeConversation) return;
 
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -732,6 +791,7 @@ export const ChatProvider = ({ children }) => {
       fileName: fileName || '',
       fileSize: fileSize || null,
       fileMimeType: fileMimeType || '',
+      spriteGrid: spriteGrid || null,
       replyTo: currentReply
         ? {
             _id: currentReply._id,
@@ -796,6 +856,7 @@ export const ChatProvider = ({ children }) => {
         fileName,
         fileSize,
         fileMimeType,
+        spriteGrid: spriteGrid || null,
         replyTo: currentReply ? currentReply._id : null
       };
 

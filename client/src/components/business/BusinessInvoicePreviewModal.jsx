@@ -3,6 +3,7 @@ import { X, Printer, Share2, CheckCircle2, Link2 } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { encryptMessage, getConversationCryptoKey } from '../../utils/crypto';
+import { fmtINR } from '../../utils/formatters';
 
 const DOC_TITLES = {
   gst_tax_invoice: 'TAX INVOICE',
@@ -13,9 +14,6 @@ const DOC_TITLES = {
   credit_note: 'CREDIT NOTE',
   debit_note: 'DEBIT NOTE'
 };
-
-const fmtINR = (n) =>
-  `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export const BusinessInvoicePreviewModal = ({ invoice, business, onClose }) => {
   const { conversations, authHeaders } = useChat();

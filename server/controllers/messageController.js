@@ -69,6 +69,7 @@ const sendMessage = async (req, res) => {
       fileName,
       fileSize,
       fileMimeType,
+      spriteGrid,
       replyTo,
       forwardFrom,
       mentions
@@ -122,6 +123,7 @@ const sendMessage = async (req, res) => {
       fileName: fileName || '',
       fileSize: fileSize || 0,
       fileMimeType: fileMimeType || '',
+      spriteGrid: spriteGrid && typeof spriteGrid === 'object' ? spriteGrid : null,
       replyTo: replyTo || null,
       forwardFrom: forwardFrom || null,
       mentions: Array.isArray(mentions) ? mentions : [],

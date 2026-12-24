@@ -3,8 +3,7 @@ import { IndianRupee, FileText, AlertTriangle, Printer, Loader2, CheckCircle2 } 
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { BusinessInvoicePreviewModal } from './BusinessInvoicePreviewModal';
-
-const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+import { fmtINR } from '../../utils/formatters';
 
 export const BusinessCustomerPortalTab = ({ business }) => {
   const { token } = useAuth();

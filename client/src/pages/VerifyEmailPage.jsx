@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { PulseLogo } from '../components/common/PulseLogo';
 import { useSocket } from '../context/SocketContext';
+import { STORAGE_KEYS } from '../constants';
 
 // Verification Statuses:
 // 1. Pending
@@ -28,7 +29,7 @@ import { useSocket } from '../context/SocketContext';
 // 5. Invalid Code
 // 6. Code Expired
 
-const PENDING_VERIFY_KEY = 'pulse_pending_email_verification';
+const PENDING_VERIFY_KEY = STORAGE_KEYS.PENDING_EMAIL_VERIFICATION;
 
 const readPendingVerification = () => {
   try {

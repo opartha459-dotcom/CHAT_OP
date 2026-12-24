@@ -274,6 +274,12 @@ const createStatus = async (req, res) => {
       text,
       type = 'text',
       mediaUrl,
+      mediaType = '',
+      backgroundImageUrl = '',
+      spriteGrid = null,
+      mediaTransform = null,
+      storyLayout = null,
+      audio = null,
       style,
       privacy,
       hasPoll,
@@ -284,14 +290,31 @@ const createStatus = async (req, res) => {
 
     const currentUserId = req.user._id;
 
+    // Enforce global admin story feature flags
+    const SystemConfig = require('../models/SystemConfig');
+    const sysCfg = await SystemConfig.findOne({ key: 'system_settings' }).select('featureFlags').lean();
+    const flags = sysCfg?.featureFlags || {};
+
+    if (backgroundImageUrl && flags.storyBackgroundImageEnabled === false) {
+      return res.status(403).json({ success: false, message: 'Story background images are currently disabled by administrators.' });
+    }
+    if ((type === 'media' || mediaUrl) && flags.storyMediaEnabled === false) {
+      return res.status(403).json({ success: false, message: 'Story image and video uploads are currently disabled by administrators.' });
+    }
+    if (audio?.url && flags.storyAudioEnabled === false) {
+      return res.status(403).json({ success: false, message: 'Story audio and music are currently disabled by administrators.' });
+    }
+
     if (
       type === 'text' &&
       (!text || !text.trim()) &&
-      !hasPoll
+      !hasPoll &&
+      !backgroundImageUrl &&
+      !audio?.url
     ) {
       return res.status(400).json({
         success: false,
-        message: 'Status text or poll is required.'
+        message: 'Status text, media, background image, audio, or poll is required.'
       });
     }
 
@@ -363,6 +386,20 @@ const createStatus = async (req, res) => {
       type,
       text: text ? text.trim() : '',
       mediaUrl: mediaUrl || '',
+      mediaType: mediaType || '',
+      backgroundImageUrl: String(backgroundImageUrl || '').trim(),
+      spriteGrid: spriteGrid && typeof spriteGrid === 'object' ? spriteGrid : null,
+      mediaTransform: mediaTransform && typeof mediaTransform === 'object' ? mediaTransform : null,
+      storyLayout: storyLayout && typeof storyLayout === 'object' ? storyLayout : null,
+      audio: audio && audio.url
+        ? {
+            url: String(audio.url).trim(),
+            title: String(audio.title || '').trim(),
+            sourceType: ['upload', 'youtube', 'direct'].includes(audio.sourceType) ? audio.sourceType : 'direct',
+            youtubeId: String(audio.youtubeId || '').trim(),
+            autoPlay: audio.autoPlay !== false
+          }
+        : undefined,
 
       style: {
         background:

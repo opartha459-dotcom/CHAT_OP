@@ -1,10 +1,18 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { ShieldCheck, Zap, Save, ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { ShieldCheck, Zap, Save, ChevronDown, ChevronUp, Loader2, RefreshCw } from 'lucide-react';
 
 export const VerificationAutomationCard = ({ authHeaders, showMsg }) => {
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Store callbacks in refs so parent re-renders / polling never re-trigger fetch or wipe edits
+  const authHeadersRef = useRef(authHeaders);
+  const showMsgRef = useRef(showMsg);
+  authHeadersRef.current = authHeaders;
+  showMsgRef.current = showMsg;
+
   const [cfg, setCfg] = useState({
     enabled: false,
     delaySeconds: 5,
@@ -22,11 +30,12 @@ export const VerificationAutomationCard = ({ authHeaders, showMsg }) => {
   const [allowedText, setAllowedText] = useState('');
   const [blockedText, setBlockedText] = useState('tempmail.com, mailinator.com, 10minutemail.com, guerrillamail.com, yopmail.com');
 
-  const loadRules = useCallback(async () => {
+  const loadRules = useCallback(async ({ force = false } = {}) => {
+    if (!force && hasLoaded) return;
     setLoading(true);
     try {
       const res = await fetch('/api/admin/verification-codes/automation', {
-        headers: authHeaders(),
+        headers: authHeadersRef.current(),
         credentials: 'include'
       });
       const data = await res.json();
@@ -34,14 +43,17 @@ export const VerificationAutomationCard = ({ authHeaders, showMsg }) => {
         setCfg(data.automation);
         setAllowedText((data.automation.allowedDomains || []).join(', '));
         setBlockedText((data.automation.blockedDomains || []).join(', '));
+        setHasLoaded(true);
       }
     } catch {}
     setLoading(false);
-  }, [authHeaders]);
+  }, [hasLoaded]);
 
+  // Load strictly once on mount (never re-runs on parent polling/re-render)
   useEffect(() => {
     loadRules();
-  }, [loadRules]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -60,19 +72,21 @@ export const VerificationAutomationCard = ({ authHeaders, showMsg }) => {
       };
       const res = await fetch('/api/admin/verification-codes/automation', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        headers: { 'Content-Type': 'application/json', ...authHeadersRef.current() },
         credentials: 'include',
         body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (data.success) {
         setCfg(data.automation);
-        showMsg?.('Verification automation & anti-bot rules saved.');
+        setAllowedText((data.automation.allowedDomains || []).join(', '));
+        setBlockedText((data.automation.blockedDomains || []).join(', '));
+        showMsgRef.current?.('Verification automation & anti-bot rules saved.');
       } else {
-        showMsg?.(data.message || 'Failed to save rules.');
+        showMsgRef.current?.(data.message || 'Failed to save rules.');
       }
     } catch {
-      showMsg?.('Network error saving automation rules.');
+      showMsgRef.current?.('Network error saving automation rules.');
     } finally {
       setSaving(false);
     }
@@ -181,7 +195,16 @@ export const VerificationAutomationCard = ({ authHeaders, showMsg }) => {
                 </label>
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => loadRules({ force: true })}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                  <span>Reload</span>
+                </button>
                 <button
                   type="submit"
                   disabled={saving}

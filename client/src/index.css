@@ -418,15 +418,86 @@ html:not(.dark) .pulse-adaptive-surface select {
   --tw-enter-translate-x: 20px;
 }
 
-/* Smooth focus rings & interactive feedback */
+/* Smooth focus rings & interactive feedback animations */
+@keyframes pulseTickPop {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.75);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pulseCardLift {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pulseToastPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.94);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-tick-pop {
+  animation: pulseTickPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-card-in {
+  animation: pulseCardLift 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-toast-pop {
+  animation: pulseToastPop 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+button,
+[role="button"],
+a {
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+}
+
 button:not(:disabled):active,
 [role="button"]:not([aria-disabled="true"]):active {
-  transform: scale(0.985);
+  transform: scale(0.96);
+}
+
+button:not(:disabled):focus-visible,
+[role="button"]:not([aria-disabled="true"]):focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--primary-border);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fadeIn,
   .animate-in,
+  .animate-tick-pop,
+  .animate-card-in,
+  .animate-toast-pop,
   .animate-float-fade,
   .animate-status-float,
   .quantix-animated-grid,

@@ -1,15 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Briefcase, Users, RotateCcw, Trash2, History, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
-
-const DURATION_OPTIONS = [
-  { value: '1_month', label: 'Last 1 Month' },
-  { value: '3_months', label: 'Last 3 Months' },
-  { value: '6_months', label: 'Last 6 Months' },
-  { value: '1_year', label: 'Last 1 Year' },
-  { value: '2_years', label: 'Last 2 Years' },
-  { value: 'all', label: 'All Data (Full History)' },
-  { value: 'custom', label: 'Custom Date Range' }
-];
+import { DURATION_PRESETS } from '../../constants';
 
 export const AdminTrashEntitiesSection = ({ authHeaders, showMsg }) => {
   const [businesses, setBusinesses] = useState([]);
@@ -316,7 +307,7 @@ export const AdminEntityDataRequestsSection = ({ authHeaders, showMsg }) => {
                       onChange={(e) => setOverrideField(r._id, r, 'durationPreset', e.target.value)}
                       className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
                     >
-                      {DURATION_OPTIONS.map((opt) => (
+                      {DURATION_PRESETS.map((opt) => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
                       ))}
                     </select>

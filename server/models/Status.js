@@ -36,6 +36,41 @@ const statusSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    mediaType: {
+      type: String,
+      enum: ['', 'image', 'video', 'image-grid'],
+      default: ''
+    },
+    backgroundImageUrl: {
+      type: String,
+      default: ''
+    },
+    // Metadata when 2+ story images are packed into 1 single grid upload (may include per-tile CSS adjust)
+    spriteGrid: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    },
+    // Non-destructive CSS transform for single story image/video ({ scale, x, y, rotate })
+    mediaTransform: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    },
+    // Layer ordering, full-screen media toggle, and dragged positions ({ mediaFullScreen, layerOrder, positions })
+    storyLayout: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    },
+    audio: {
+      url: { type: String, default: '' },
+      title: { type: String, default: '' },
+      sourceType: {
+        type: String,
+        enum: ['', 'upload', 'youtube', 'direct'],
+        default: ''
+      },
+      youtubeId: { type: String, default: '' },
+      autoPlay: { type: Boolean, default: true }
+    },
     style: {
       background: {
         type: String,

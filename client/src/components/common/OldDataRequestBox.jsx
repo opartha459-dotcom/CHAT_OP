@@ -1,16 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { History, Download, Loader2, CheckCircle2, Clock, XCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-
-const DURATION_OPTIONS = [
-  { value: '1_month', label: 'Last 1 Month' },
-  { value: '3_months', label: 'Last 3 Months' },
-  { value: '6_months', label: 'Last 6 Months' },
-  { value: '1_year', label: 'Last 1 Year' },
-  { value: '2_years', label: 'Last 2 Years' },
-  { value: 'all', label: 'All Data (Full History)' },
-  { value: 'custom', label: 'Custom Date Range' }
-];
+import { DURATION_PRESETS } from '../../constants';
 
 export const OldDataRequestBox = ({
   title = 'Request Old Data',
@@ -131,7 +122,7 @@ export const OldDataRequestBox = ({
             onChange={(e) => setDurationPreset(e.target.value)}
             className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
           >
-            {DURATION_OPTIONS.map((opt) => (
+            {DURATION_PRESETS.map((opt) => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>

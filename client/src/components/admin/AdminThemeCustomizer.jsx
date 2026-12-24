@@ -1,7 +1,8 @@
 import React from 'react';
 import { Palette, Eye, RotateCcw, Check, Sun, Moon } from 'lucide-react';
+import { STORAGE_KEYS } from '../../constants';
 
-export const ADMIN_THEME_STORAGE_KEY = 'pulse_admin_panel_theme';
+export const ADMIN_THEME_STORAGE_KEY = STORAGE_KEYS.ADMIN_THEME;
 
 export const ADMIN_THEME_PRESETS = [
   {

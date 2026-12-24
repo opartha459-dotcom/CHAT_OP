@@ -11,6 +11,9 @@ const systemConfigSchema = new mongoose.Schema(
     featureFlags: {
       chatEnabled: { type: Boolean, default: true },
       statusesEnabled: { type: Boolean, default: true },
+      storyBackgroundImageEnabled: { type: Boolean, default: true },
+      storyMediaEnabled: { type: Boolean, default: true },
+      storyAudioEnabled: { type: Boolean, default: true },
       callsEnabled: { type: Boolean, default: true },
       fileSharingEnabled: { type: Boolean, default: true },
       userRegistrationEnabled: { type: Boolean, default: true },

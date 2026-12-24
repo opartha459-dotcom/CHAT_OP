@@ -2854,6 +2854,12 @@ const createAdminStory = async (req, res) => {
       type = 'text',
       text = '',
       mediaUrl = '',
+      mediaType = '',
+      backgroundImageUrl = '',
+      spriteGrid = null,
+      mediaTransform = null,
+      storyLayout = null,
+      audio = null,
       style,
       hasPoll = false,
       poll,
@@ -2864,8 +2870,8 @@ const createAdminStory = async (req, res) => {
     const cleanAuthorName = (officialAuthorName || 'PulseChat').trim();
     const cleanText = (text || '').trim();
 
-    if (type === 'text' && !cleanText && !hasPoll) {
-      return res.status(400).json({ success: false, message: 'Story text or poll is required.' });
+    if (type === 'text' && !cleanText && !hasPoll && !backgroundImageUrl && !audio?.url) {
+      return res.status(400).json({ success: false, message: 'Story text, media, background image, audio, or poll is required.' });
     }
 
     if (type === 'media' && !mediaUrl) {
@@ -2929,6 +2935,20 @@ const createAdminStory = async (req, res) => {
       type,
       text: cleanText,
       mediaUrl: mediaUrl || '',
+      mediaType: mediaType || '',
+      backgroundImageUrl: String(backgroundImageUrl || '').trim(),
+      spriteGrid: spriteGrid && typeof spriteGrid === 'object' ? spriteGrid : null,
+      mediaTransform: mediaTransform && typeof mediaTransform === 'object' ? mediaTransform : null,
+      storyLayout: storyLayout && typeof storyLayout === 'object' ? storyLayout : null,
+      audio: audio && audio.url
+        ? {
+            url: String(audio.url).trim(),
+            title: String(audio.title || '').trim(),
+            sourceType: ['upload', 'youtube', 'direct'].includes(audio.sourceType) ? audio.sourceType : 'direct',
+            youtubeId: String(audio.youtubeId || '').trim(),
+            autoPlay: audio.autoPlay !== false
+          }
+        : undefined,
       style: {
         ...defaultStyle,
         ...(style || {}),
@@ -3765,6 +3785,8 @@ const resolveEntityDataRequest = async (req, res) => {
       ipAddress: req.ip
     }).catch(() => {});
 
+    require('../utils/adminNotify').notifyAdminPanels(req.app.get('io'), { area: 'entity-data-requests' });
+
     return res.json({ success: true, request: requestDoc });
   } catch (err) {
     console.error('[admin] resolveEntityDataRequest:', err);
@@ -3828,6 +3850,291 @@ const updateVerificationAutomationRules = async (req, res) => {
   } catch (err) {
     console.error('[admin] updateVerificationAutomationRules:', err);
     return res.status(500).json({ success: false, message: 'Failed to save verification automation rules.' });
+  }
+};
+
+// @desc Get live pending notification counts across all admin feature tabs
+// @route GET /api/admin/notifications/summary
+const getAdminNotificationSummary = async (req, res) => {
+  try {
+    const VerificationCode = require('../models/VerificationCode');
+    const AccountRecoveryRequest = require('../models/AccountRecoveryRequest');
+    const EntityDataRequest = require('../models/EntityDataRequest');
+    const Business = require('../models/Business');
+    const AppListing = require('../models/AppListing');
+    const UserOnboarding = require('../models/UserOnboarding');
+
+    const [
+      pendingCodes,
+      pendingRecoveries,
+      pendingEntityDataRequests,
+      pendingBusinesses,
+      pendingBusinessAccess,
+      pendingApps,
+      pendingDeveloperAccess,
+      pendingOnboarding,
+      pendingReports,
+      pendingDeletions
+    ] = await Promise.all([
+      VerificationCode.countDocuments({ status: 'pending' }),
+      AccountRecoveryRequest.countDocuments({ status: { $in: ['pending', 'partial'] } }),
+      EntityDataRequest.countDocuments({ status: 'pending' }),
+      Business.countDocuments({ status: 'pending_approval' }),
+      User.countDocuments({ 'businessAccess.status': 'pending' }),
+      AppListing.countDocuments({ approvalStatus: 'pending' }),
+      User.countDocuments({ 'developerAccess.status': 'pending' }),
+      UserOnboarding.countDocuments({ status: 'submitted' }),
+      Report.countDocuments({ status: 'pending' }),
+      User.countDocuments({ deletionStatus: 'pending_deletion' })
+    ]);
+
+    const counts = {
+      codes: pendingCodes,
+      recoveries: pendingRecoveries,
+      'entity-data-requests': pendingEntityDataRequests,
+      businesses: pendingBusinesses + pendingBusinessAccess,
+      'explore-apps': pendingApps + pendingDeveloperAccess,
+      onboarding: pendingOnboarding,
+      users: pendingReports + pendingDeletions
+    };
+
+    const total = Object.values(counts).reduce((sum, n) => sum + (Number(n) || 0), 0);
+
+    return res.json({
+      success: true,
+      counts,
+      breakdown: {
+        pendingCodes,
+        pendingRecoveries,
+        pendingEntityDataRequests,
+        pendingBusinesses,
+        pendingBusinessAccess,
+        pendingApps,
+        pendingDeveloperAccess,
+        pendingOnboarding,
+        pendingReports,
+        pendingDeletions
+      },
+      total
+    });
+  } catch (err) {
+    console.error('[admin] getAdminNotificationSummary:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load admin notification summary.' });
+  }
+};
+
+// @desc Get unified Official PulseChat identity profile & contact configuration
+// @route GET /api/admin/official-data
+const getOfficialData = async (req, res) => {
+  try {
+    const SystemConfig = require('../models/SystemConfig');
+    const [officialUser, config] = await Promise.all([
+      getOrCreateOfficialUser(),
+      SystemConfig.findOne({ key: 'system_settings' }).lean()
+    ]);
+
+    return res.json({
+      success: true,
+      profile: officialUser
+        ? {
+            _id: officialUser._id,
+            username: officialUser.username,
+            nickname: officialUser.nickname || 'PulseChat',
+            avatar: officialUser.avatar || '/icons/icon-192.png',
+            bio: officialUser.bio || '',
+            email: officialUser.email || '',
+            phone: officialUser.phone || ''
+          }
+        : null,
+      contact: config?.officialContact || {}
+    });
+  } catch (err) {
+    console.error('[admin] getOfficialData:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load official data.' });
+  }
+};
+
+// @desc Update Official PulseChat system account profile & broadcast live
+// @route PUT /api/admin/official-data
+const updateOfficialData = async (req, res) => {
+  try {
+    const { nickname, avatar, bio, email, phone, syncStories = false } = req.body;
+    const officialUser = await getOrCreateOfficialUser();
+    if (!officialUser) {
+      return res.status(404).json({ success: false, message: 'Official account not found.' });
+    }
+
+    if (typeof nickname === 'string' && nickname.trim()) {
+      officialUser.nickname = nickname.trim().slice(0, 60);
+    }
+    if (typeof avatar === 'string') {
+      officialUser.avatar = avatar.trim() || '/icons/icon-192.png';
+    }
+    if (typeof bio === 'string') {
+      officialUser.bio = bio.trim().slice(0, 300);
+    }
+    if (typeof email === 'string' && email.trim()) {
+      const nextEmail = email.trim().toLowerCase();
+      if (nextEmail !== officialUser.email) {
+        const exists = await User.findOne({ email: nextEmail, _id: { $ne: officialUser._id } }).select('_id').lean();
+        if (exists) {
+          return res.status(400).json({ success: false, message: 'That email is already used by another account.' });
+        }
+        officialUser.email = nextEmail;
+      }
+    }
+    if (typeof phone === 'string') {
+      officialUser.phone = phone.trim().slice(0, 30);
+    }
+
+    await officialUser.save();
+
+    if (syncStories) {
+      await Status.updateMany(
+        { isAdminStory: true },
+        {
+          $set: {
+            officialAuthorName: officialUser.nickname,
+            officialAuthorAvatar: officialUser.avatar
+          }
+        }
+      );
+    }
+
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('system:official_data_updated', {
+        nickname: officialUser.nickname,
+        avatar: officialUser.avatar,
+        bio: officialUser.bio
+      });
+    }
+
+    await AuditLog.create({
+      actor: req.user._id,
+      action: 'OFFICIAL_DATA_UPDATED',
+      targetType: 'User',
+      targetId: officialUser._id,
+      details: { nickname: officialUser.nickname, avatar: officialUser.avatar, syncStories: Boolean(syncStories) },
+      ipAddress: req.ip
+    }).catch(() => {});
+
+    return res.json({
+      success: true,
+      message: 'Official PulseChat profile updated and synced.',
+      profile: {
+        _id: officialUser._id,
+        username: officialUser.username,
+        nickname: officialUser.nickname,
+        avatar: officialUser.avatar,
+        bio: officialUser.bio,
+        email: officialUser.email,
+        phone: officialUser.phone
+      }
+    });
+  } catch (err) {
+    console.error('[admin] updateOfficialData:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update official data.' });
+  }
+};
+
+// @desc Perform safe multi-user bulk actions (ban, unban, verify_email, delete)
+// @route POST /api/admin/users/bulk-action
+const bulkUserAction = async (req, res) => {
+  try {
+    const { ids, action, reason = '' } = req.body;
+    const allowedActions = ['ban', 'unban', 'verify_email', 'delete'];
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ success: false, message: 'Select at least one user.' });
+    }
+    if (!allowedActions.includes(action)) {
+      return res.status(400).json({ success: false, message: 'Invalid bulk action.' });
+    }
+
+    const cleanIds = [...new Set(ids.map((id) => String(id).trim()).filter(Boolean))];
+    const targets = await User.find({ _id: { $in: cleanIds } });
+
+    const succeeded = [];
+    const skipped = [];
+    const failed = [];
+    const cleanReason = String(reason || '').trim() || `Bulk ${action} by administrator`;
+
+    for (const target of targets) {
+      try {
+        if (target._id.toString() === req.user._id.toString()) {
+          skipped.push({ id: target._id, username: target.username, reason: 'Cannot act on your own account' });
+          continue;
+        }
+        if (target.role === 'admin' || target.isOfficial) {
+          skipped.push({ id: target._id, username: target.username, reason: 'Protected admin/official account' });
+          continue;
+        }
+
+        if (action === 'ban') {
+          target.isBanned = true;
+          target.banReason = cleanReason;
+          target.status = 'offline';
+          await target.save();
+          await Session.deleteMany({ user: target._id }).catch(() => {});
+        } else if (action === 'unban') {
+          target.isBanned = false;
+          target.banReason = '';
+          await target.save();
+        } else if (action === 'verify_email') {
+          target.isEmailVerified = true;
+          await target.save();
+        } else if (action === 'delete') {
+          target.deletionStatus = 'deleted_by_admin';
+          target.deletionReason = cleanReason;
+          target.deletedAt = new Date();
+          target.isBanned = true;
+          target.banReason = cleanReason;
+          target.status = 'offline';
+          await target.save();
+          await Session.deleteMany({ user: target._id }).catch(() => {});
+        }
+
+        succeeded.push(target._id.toString());
+      } catch (innerErr) {
+        failed.push({ id: target._id, username: target.username, error: innerErr.message });
+      }
+    }
+
+    await AuditLog.create({
+      actor: req.user._id,
+      action: `BULK_USER_${action.toUpperCase()}`,
+      targetType: 'User',
+      details: { action, requested: cleanIds.length, succeeded: succeeded.length, skipped: skipped.length, reason: cleanReason },
+      ipAddress: req.ip
+    }).catch(() => {});
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to('admin:room').emit('admin:stats_updated');
+      require('../utils/adminNotify').notifyAdminPanels(io, { area: 'users' });
+    }
+
+    const labelMap = {
+      ban: 'banned',
+      unban: 'unbanned',
+      verify_email: 'email-verified',
+      delete: 'moved to Trash DB'
+    };
+
+    return res.json({
+      success: true,
+      action,
+      succeededCount: succeeded.length,
+      skippedCount: skipped.length,
+      failedCount: failed.length,
+      succeeded,
+      skipped,
+      failed,
+      message: `${succeeded.length} user(s) ${labelMap[action]}${skipped.length ? `, ${skipped.length} skipped (protected)` : ''}.`
+    });
+  } catch (err) {
+    console.error('[admin] bulkUserAction:', err);
+    return res.status(500).json({ success: false, message: 'Failed to execute bulk user action.' });
   }
 };
 
@@ -3904,5 +4211,9 @@ module.exports = {
   getEntityDataRequests,
   resolveEntityDataRequest,
   getVerificationAutomationRules,
-  updateVerificationAutomationRules
+  updateVerificationAutomationRules,
+  getAdminNotificationSummary,
+  getOfficialData,
+  updateOfficialData,
+  bulkUserAction
 };

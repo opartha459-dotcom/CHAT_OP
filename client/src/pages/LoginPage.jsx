@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { PulseLogo } from '../components/common/PulseLogo';
+import { STORAGE_KEYS } from '../constants';
 
 // Map raw error messages to friendlier text
 const friendlyMessage = (raw = '') => {
@@ -45,7 +46,7 @@ export const LoginPage = () => {
   const [identifier, setIdentifier] = useState('');
   const [pendingVerifyEmail, setPendingVerifyEmail] = useState(() => {
     try {
-      const raw = localStorage.getItem('pulse_pending_email_verification');
+      const raw = localStorage.getItem(STORAGE_KEYS.PENDING_EMAIL_VERIFICATION);
       const parsed = raw ? JSON.parse(raw) : null;
       return parsed?.email || '';
     } catch {
@@ -122,7 +123,7 @@ export const LoginPage = () => {
         setPendingVerifyEmail(targetEmail);
         try {
           localStorage.setItem(
-            'pulse_pending_email_verification',
+            STORAGE_KEYS.PENDING_EMAIL_VERIFICATION,
             JSON.stringify({ email: targetEmail, status: 'pending', code: '', updatedAt: Date.now() })
           );
         } catch {}
@@ -212,7 +213,7 @@ export const LoginPage = () => {
                 type="button"
                 onClick={() => {
                   try {
-                    localStorage.removeItem('pulse_pending_email_verification');
+                    localStorage.removeItem(STORAGE_KEYS.PENDING_EMAIL_VERIFICATION);
                   } catch {}
                   setPendingVerifyEmail('');
                 }}

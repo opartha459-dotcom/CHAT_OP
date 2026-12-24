@@ -80,6 +80,11 @@ const messageSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    // Optional metadata when 2+ images are packed into a single grid/sprite upload
+    spriteGrid: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    },
     replyTo: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Message'

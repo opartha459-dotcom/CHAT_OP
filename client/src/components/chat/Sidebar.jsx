@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { STORAGE_KEYS } from '../../constants';
 import {
   MessageSquare,
   Image as MediaImageIcon,
@@ -353,7 +354,7 @@ export const Sidebar = () => {
   const [isCustomizingMenu, setIsCustomizingMenu] = useState(false);
   const [hiddenMenuIds, setHiddenMenuIds] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('pulse_sidebar_hidden_menu_items') || '[]');
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.SIDEBAR_HIDDEN_MENU_ITEMS) || '[]');
       return Array.isArray(saved) ? saved : [];
     } catch {
       return [];
@@ -363,7 +364,7 @@ export const Sidebar = () => {
     setHiddenMenuIds((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
       try {
-        localStorage.setItem('pulse_sidebar_hidden_menu_items', JSON.stringify(next));
+        localStorage.setItem(STORAGE_KEYS.SIDEBAR_HIDDEN_MENU_ITEMS, JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -371,7 +372,7 @@ export const Sidebar = () => {
   const resetMenuCustomization = () => {
     setHiddenMenuIds([]);
     try {
-      localStorage.removeItem('pulse_sidebar_hidden_menu_items');
+      localStorage.removeItem(STORAGE_KEYS.SIDEBAR_HIDDEN_MENU_ITEMS);
     } catch {}
   };
 
@@ -1694,10 +1695,19 @@ export const Sidebar = () => {
                               </span>
                             ) : (
                               <>
-                                {/* Checkmarks if sender is me */}
-                                {lastMsg && (lastMsg.sender?._id || lastMsg.sender)?.toString() === user?._id?.toString() && (
-                                  <CheckCheck className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0 inline" />
-                                )}
+                                {/* Checkmarks if sender is me: single=sent, double gray=delivered, double blue=read */}
+                                {lastMsg && (lastMsg.sender?._id || lastMsg.sender)?.toString() === user?._id?.toString() && (() => {
+                                  const myId = user?._id?.toString();
+                                  const isLastRead = Array.isArray(lastMsg.readBy) && lastMsg.readBy.some((r) => (r.user?._id || r.user || r)?.toString() !== myId);
+                                  const isLastDelivered = Array.isArray(lastMsg.deliveredTo) && lastMsg.deliveredTo.some((d) => (d.user?._id || d.user || d)?.toString() !== myId);
+                                  if (isLastRead) {
+                                    return <CheckCheck className="w-3.5 h-3.5 text-sky-400 flex-shrink-0 inline animate-tick-pop" title="Read" />;
+                                  }
+                                  if (isLastDelivered) {
+                                    return <CheckCheck className="w-3.5 h-3.5 text-slate-400 flex-shrink-0 inline" title="Delivered" />;
+                                  }
+                                  return <Check className="w-3.5 h-3.5 text-slate-400/80 flex-shrink-0 inline" title="Sent" />;
+                                })()}
                                 <span className="truncate">
                                   {lastMsg?.messageType === 'poll'
                                     ? `📊 ${lastMsg.poll?.question || 'Poll'}`
