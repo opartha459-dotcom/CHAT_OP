@@ -179,7 +179,7 @@ export default function App() {
     const isEditableOrSelectable = (target) => {
       if (!target || typeof target.closest !== 'function') return false;
       return Boolean(
-        target.closest('input, textarea, select, [contenteditable="true"], .select-text, code, pre')
+        target.closest('input, textarea, select, [data-allow-context="true"], code, pre')
       );
     };
 

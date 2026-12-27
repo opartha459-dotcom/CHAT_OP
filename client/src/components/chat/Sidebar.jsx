@@ -1568,6 +1568,9 @@ export const Sidebar = () => {
                   const hasStatus = !isGroup && hasActiveStatus(otherUserId);
                   const hasUnviewed = !isGroup && hasUnviewedStatus(otherUserId);
                   const isPartiallyViewed = !isGroup && hasPartiallyViewedStatus(otherUserId);
+                  const convStatusGroup = hasStatus
+                    ? otherStatusGroups.find((g) => g.user?._id?.toString() === otherUserId)
+                    : null;
 
                   const rawTypers = typingMap[conv._id] || [];
                   const isTyping = rawTypers.length > 0;
@@ -1644,6 +1647,8 @@ export const Sidebar = () => {
                           hasStatus={hasStatus}
                           hasUnviewed={hasUnviewed}
                           isPartiallyViewed={isPartiallyViewed}
+                          segmentCount={Array.isArray(convStatusGroup?.statuses) ? convStatusGroup.statuses.length : 1}
+                          segments={Array.isArray(convStatusGroup?.statuses) ? convStatusGroup.statuses.map((s) => Boolean(s?.hasViewed)) : null}
                           isOfficial={Boolean(conv.otherUser?.isOfficial || (title || '').toLowerCase().includes('pulsechat'))}
                           onClick={hasStatus ? (e) => {
                             e.stopPropagation();
@@ -1893,6 +1898,8 @@ export const Sidebar = () => {
                           myStatusGroup.statuses.some((s) => s.hasViewed) &&
                           myStatusGroup.statuses.some((s) => !s.hasViewed)
                         )}
+                        segmentCount={Array.isArray(myStatusGroup?.statuses) ? myStatusGroup.statuses.length : 1}
+                        segments={Array.isArray(myStatusGroup?.statuses) ? myStatusGroup.statuses.map((s) => Boolean(s?.hasViewed)) : null}
                         isOwn={true}
                         showAddBadge={true}
                         onAddClick={(e) => {
@@ -1957,6 +1964,8 @@ export const Sidebar = () => {
                                     group.statuses.some((s) => s.hasViewed) &&
                                     group.statuses.some((s) => !s.hasViewed)
                                   )}
+                                  segmentCount={Array.isArray(group.statuses) ? group.statuses.length : 1}
+                                  segments={Array.isArray(group.statuses) ? group.statuses.map((s) => Boolean(s?.hasViewed)) : null}
                                   isOfficial={Boolean(group.isOfficial)}
                                   onClick={() => setActiveUserId(group.user?._id?.toString())}
                                   title={`View ${displayName}'s story`}
@@ -2028,6 +2037,8 @@ export const Sidebar = () => {
                                 size="md"
                                 hasStatus={true}
                                 hasUnviewed={Boolean(bg.hasUnviewed)}
+                                segmentCount={Array.isArray(bg.stories) ? bg.stories.length : (bg.count || 1)}
+                                segments={Array.isArray(bg.stories) ? bg.stories.map((s) => Boolean(s?.hasViewed)) : null}
                                 isBusiness={true}
                                 title={`View ${biz.name}'s stories`}
                               >
@@ -2088,6 +2099,8 @@ export const Sidebar = () => {
                                     size="md"
                                     hasStatus={true}
                                     hasUnviewed={false}
+                                    segmentCount={Array.isArray(group.statuses) ? group.statuses.length : 1}
+                                    segments={Array.isArray(group.statuses) ? group.statuses.map(() => true) : null}
                                     isOfficial={Boolean(group.isOfficial)}
                                     onClick={() => setActiveUserId(group.user?._id?.toString())}
                                     title={`View ${displayName}'s story`}

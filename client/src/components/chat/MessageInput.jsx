@@ -356,12 +356,12 @@ export const MessageInput = () => {
   };
 
   // ── WYSIWYG Selection Formatting (no raw HTML tags shown in chat box) ──────
-  const handleTextSelect = () => {
+  const handleTextSelect = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
-      if (formatBar.show) setFormatBar({ show: false, menu: 'none' });
+      setFormatBar((prev) => (prev.show ? { show: false, menu: 'none' } : prev));
       return;
     }
     const range = sel.getRangeAt(0);
@@ -370,10 +370,17 @@ export const MessageInput = () => {
     if (selectedText && selectedText.trim().length > 0) {
       savedRangeRef.current = range.cloneRange();
       setFormatBar((prev) => ({ show: true, menu: prev.show ? prev.menu : 'none' }));
-    } else if (formatBar.show) {
-      setFormatBar({ show: false, menu: 'none' });
+    } else {
+      setFormatBar((prev) => (prev.show ? { show: false, menu: 'none' } : prev));
     }
-  };
+  }, []);
+
+  // Listen to native selectionchange so mouse drag, double-click, touch handles & Shift+Arrow ALL trigger the popup
+  useEffect(() => {
+    const onSelectionChange = () => handleTextSelect();
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => document.removeEventListener('selectionchange', onSelectionChange);
+  }, [handleTextSelect]);
 
   const restoreSavedSelection = () => {
     const el = textareaRef.current;
@@ -867,6 +874,14 @@ export const MessageInput = () => {
                 onKeyDown={handleKeyDown}
                 onMouseUp={handleTextSelect}
                 onKeyUp={handleTextSelect}
+                onTouchEnd={handleTextSelect}
+                onContextMenu={(e) => {
+                  const sel = window.getSelection();
+                  if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+                    e.preventDefault();
+                    handleTextSelect();
+                  }
+                }}
                 className="flex-1 min-w-0 w-full max-h-32 min-h-[40px] overflow-y-auto pr-3 pl-1 py-2 text-sm bg-transparent border-0 text-slate-800 dark:text-white focus:outline-none leading-relaxed break-words [overflow-wrap:anywhere] select-text"
               />
             </div>
