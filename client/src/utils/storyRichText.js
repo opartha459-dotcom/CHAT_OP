@@ -5,33 +5,68 @@
 
 const URL_REGEX = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
 
+const ALLOWED_TAGS = new Set(['a', 'b', 'strong', 'i', 'em', 'u', 's', 'br', 'p', 'div', 'span']);
+
 /**
- * Autolinks bare URLs in text or HTML without modifying existing <a> tags or attributes.
+ * Sanitizes HTML to allow only safe formatting tags and http(s) links,
+ * stripping <script>, <style>, <iframe>, <svg>, inline on* handlers, and javascript: URLs.
+ */
+export function sanitizeStoryHtml(input) {
+  if (!input || typeof input !== 'string') return '';
+
+  // Remove dangerous elements along with their inner content
+  let cleaned = input
+    .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template)[^>]*\/?>/gi, '');
+
+  return cleaned.replace(/<\/?([a-zA-Z0-9-]+)([^>]*)>/g, (full, rawTag, rawAttrs) => {
+    const tag = rawTag.toLowerCase();
+    const isClosing = full.startsWith('</');
+    if (!ALLOWED_TAGS.has(tag)) return '';
+    if (isClosing) return tag === 'br' ? '' : `</${tag}>`;
+    if (tag === 'br') return '<br/>';
+
+    if (tag === 'a') {
+      const hrefMatch = rawAttrs.match(/href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const rawHref = (hrefMatch ? (hrefMatch[1] || hrefMatch[2] || hrefMatch[3]) : '').trim();
+      const safeHref = /^(https?:\/\/|mailto:|tel:|\/)/i.test(rawHref) ? rawHref : '';
+      if (!safeHref) return '<span>';
+      const escapedHref = safeHref.replace(/"/g, '&quot;');
+      return `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer" class="story-link underline text-sky-400 hover:text-sky-300 font-semibold cursor-pointer">`;
+    }
+
+    // Preserve only safe inline color/font-weight/style without url()/expression()
+    const styleMatch = rawAttrs.match(/style\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    let safeStyleAttr = '';
+    if (styleMatch) {
+      const rawStyle = styleMatch[1] || styleMatch[2] || '';
+      if (!/url\s*\(|expression\s*\(|javascript:/i.test(rawStyle)) {
+        safeStyleAttr = ` style="${rawStyle.replace(/"/g, '&quot;')}"`;
+      }
+    }
+    return `<${tag}${safeStyleAttr}>`;
+  });
+}
+
+/**
+ * Autolinks bare URLs in text or HTML after strict XSS sanitization.
  */
 export function autolinkStoryHtml(input) {
   if (!input || typeof input !== 'string') return '';
 
-  // If input already contains HTML tags, we only parse text segments outside tags
+  // If input already contains HTML tags, sanitize first then autolink outside <a> tags
   if (/<[a-z][\s\S]*>/i.test(input)) {
-    const tokens = input.split(/(<[^>]+>)/g);
+    const sanitized = sanitizeStoryHtml(input);
+    const tokens = sanitized.split(/(<[^>]+>)/g);
     let insideAnchor = false;
 
     return tokens
       .map((token) => {
         if (!token) return '';
 
-        // Check if token is an opening or closing <a> tag
         if (/^<a[\s>]/i.test(token)) {
           insideAnchor = true;
-          // Ensure target="_blank" and rel="noopener noreferrer"
-          let modifiedTag = token;
-          if (!/target\s*=/i.test(modifiedTag)) {
-            modifiedTag = modifiedTag.replace(/^<a/i, '<a target="_blank" rel="noopener noreferrer"');
-          }
-          if (!/class\s*=/i.test(modifiedTag)) {
-            modifiedTag = modifiedTag.replace(/^<a/i, '<a class="story-link underline text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"');
-          }
-          return modifiedTag;
+          return token;
         }
 
         if (/^<\/a>/i.test(token)) {
@@ -39,16 +74,14 @@ export function autolinkStoryHtml(input) {
           return token;
         }
 
-        // If it's another HTML tag, keep it as-is
         if (token.startsWith('<') && token.endsWith('>')) {
           return token;
         }
 
-        // Text content outside <a> tags: convert bare URLs to links
         if (!insideAnchor) {
           return token.replace(URL_REGEX, (urlMatch) => {
             const href = urlMatch.startsWith('http') ? urlMatch : `https://${urlMatch}`;
-            return `<a href="${href}" target="_blank" rel="noopener noreferrer" class="story-link underline text-sky-400 hover:text-sky-300 font-semibold cursor-pointer">${urlMatch}</a>`;
+            return `<a href="${href.replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer" class="story-link underline text-sky-400 hover:text-sky-300 font-semibold cursor-pointer">${urlMatch}</a>`;
           });
         }
 
@@ -57,10 +90,15 @@ export function autolinkStoryHtml(input) {
       .join('');
   }
 
-  // Pure plain text: autolink URLs and replace newlines with <br/>
-  const linked = input.replace(URL_REGEX, (urlMatch) => {
+  // Pure plain text: escape HTML entities, autolink URLs, and replace newlines with <br/>
+  const escaped = input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+  const linked = escaped.replace(URL_REGEX, (urlMatch) => {
     const href = urlMatch.startsWith('http') ? urlMatch : `https://${urlMatch}`;
-    return `<a href="${href}" target="_blank" rel="noopener noreferrer" class="story-link underline text-sky-400 hover:text-sky-300 font-semibold cursor-pointer">${urlMatch}</a>`;
+    return `<a href="${href.replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer" class="story-link underline text-sky-400 hover:text-sky-300 font-semibold cursor-pointer">${urlMatch}</a>`;
   });
 
   return linked.replace(/\n/g, '<br/>');

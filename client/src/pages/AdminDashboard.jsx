@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ShieldAlert,
@@ -212,17 +212,19 @@ export const AdminDashboard = () => {
   const navigate = useNavigate();
   const { socket } = useSocket();
 
-  // Fail-safe auth headers extractor
-  const authHeaders = (isJson = true) => {
-    if (typeof auth.authHeaders === 'function') {
-      return auth.authHeaders(isJson);
+  // Fail-safe memoized auth headers extractor (prevents child admin tabs from re-fetching on every render)
+  const authHeadersRef = useRef(auth.authHeaders);
+  authHeadersRef.current = auth.authHeaders;
+  const authHeaders = useCallback((isJson = true) => {
+    if (typeof authHeadersRef.current === 'function') {
+      return authHeadersRef.current(isJson);
     }
     const stored = token || localStorage.getItem('pulsechat_token');
     const headers = {};
     if (isJson) headers['Content-Type'] = 'application/json';
     if (stored) headers['Authorization'] = `Bearer ${stored}`;
     return headers;
-  };
+  }, [token]);
 
   const [activeTab, setActiveTab] = useState(() => {
     try {
@@ -505,10 +507,21 @@ export const AdminDashboard = () => {
   const [officialResponseText, setOfficialResponseText] = useState('');
   const [sendingOfficialResponse, setSendingOfficialResponse] = useState(false);
 
-  const showMsg = (msg) => {
+  const feedbackTimerRef = useRef(null);
+  const showMsg = useCallback((msg) => {
     setFeedback(msg);
-    setTimeout(() => setFeedback(''), 4000);
-  };
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = setTimeout(() => {
+      setFeedback('');
+      feedbackTimerRef.current = null;
+    }, 4000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    };
+  }, []);
 
   // Guard: non-admins redirected to 404/chat
   useEffect(() => {
@@ -670,6 +683,7 @@ export const AdminDashboard = () => {
         if (d.settings?.loaderConfig) {
           setLoaderForm(prev => ({ ...prev, ...d.settings.loaderConfig }));
           setSavedLoaderForm(prev => ({ ...prev, ...d.settings.loaderConfig }));
+          try { localStorage.setItem('pulsechat_loader_config_v1', JSON.stringify(d.settings.loaderConfig)); } catch {}
         } else {
           setSavedLoaderForm(loaderForm);
         }
@@ -827,6 +841,10 @@ export const AdminDashboard = () => {
       if (hasAnyPermission(user, ['system.manage_settings', 'system.manage_features'])) tasks.push(loadSystemSettings());
     } else if (tabId === 'databases') {
       if (hasAnyPermission(user, ['database.view', 'analytics.view'])) tasks.push(loadDbStatus());
+      if (hasPermission(user, 'users.manage_deletion_requests')) tasks.push(loadTrashAccounts());
+      if (hasAnyPermission(user, ['system.manage_settings', 'system.manage_features'])) tasks.push(loadSystemSettings());
+    } else if (tabId === 'maintenance') {
+      if (hasPermission(user, 'system.manage_maintenance')) tasks.push(loadMaintenance());
     }
     loadedTabsRef.current.add(tabId);
     if (tasks.length) {
@@ -865,11 +883,13 @@ export const AdminDashboard = () => {
     setRefreshing(false);
   };
 
+  const initialAdminLoadedRef = useRef(false);
   useEffect(() => {
-    if (hasAdminAccess(user)) {
+    if (hasAdminAccess(user) && !initialAdminLoadedRef.current) {
+      initialAdminLoadedRef.current = true;
       loadDashboard();
     }
-  }, [token, user]);
+  }, [token, user?._id]);
 
   useEffect(() => {
     if (hasAdminAccess(user) && !loadedTabsRef.current.has(activeTab)) {
@@ -1206,30 +1226,13 @@ export const AdminDashboard = () => {
     };
   }, [socket, token]);
 
+  // Silent background polling ONLY for live Code Dispatch queue (no full-tab reload flicker)
   useEffect(() => {
-    if (activeTab === 'users') loadUsers();
-    else if (activeTab === 'codes') {
-      loadVerificationCodes();
-      const interval = setInterval(() => {
-        loadVerificationCodes(true);
-      }, 4000);
-      return () => clearInterval(interval);
-    }
-    else if (activeTab === 'groups') loadGroups();
-    else if (activeTab === 'stories') {
-      loadAdminStories();
-      loadAdminStoryReplies();
-    }
-    else if (activeTab === 'announcements') loadAnnouncements();
-    else if (activeTab === 'databases') {
-      loadDbStatus();
-      loadTrashAccounts();
-      loadSystemSettings();
-    }
-    else if (activeTab === 'audit') loadAuditLogs();
-    else if (activeTab === 'settings') loadSystemSettings();
-    else if (activeTab === 'recoveries') loadRecoveries();
-    else if (activeTab === 'maintenance') loadMaintenance();
+    if (activeTab !== 'codes') return undefined;
+    const interval = setInterval(() => {
+      loadVerificationCodes(true);
+    }, 4000);
+    return () => clearInterval(interval);
   }, [activeTab]);
 
   // Actions: User Management
@@ -3407,25 +3410,25 @@ export const AdminDashboard = () => {
               </div>
 
               {/* ── CRAVEAT TOP ROW: 5 KPI STAT CARDS ─────────────────────── */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
                 {/* 1. Total Users */}
                 <div
                   onClick={() => setActiveTab('users')}
-                  className="p-4 sm:p-5 bg-[#231C38] border border-violet-900/30 rounded-2xl sm:rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.35)] hover:border-violet-500/50 transition flex items-center justify-between group cursor-pointer"
+                  className="p-4 sm:p-5 bg-[#111827] border border-slate-800 rounded-2xl shadow-sm hover:border-indigo-500/50 transition flex items-center justify-between group cursor-pointer animate-card-in"
                 >
                   <div>
                     <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono leading-tight tracking-tight">
                       {stats?.totalUsers !== undefined ? stats.totalUsers : (users.length || 0)}
                     </div>
-                    <div className="text-[11px] font-semibold text-violet-300/70 uppercase tracking-wider mt-1">
+                    <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mt-1">
                       Total Users
                     </div>
-                    <div className="text-[10px] text-emerald-400 font-medium mt-1 flex items-center space-x-1">
+                    <div className="text-[10px] text-emerald-400 font-medium mt-1 flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                      <span>{stats?.activeToday || 1} active today</span>
+                      <span>{stats?.activeToday ?? 0} active today</span>
                     </div>
                   </div>
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-violet-500/20 to-fuchsia-500/20 border border-violet-500/30 text-violet-300 flex items-center justify-center group-hover:scale-110 transition shadow-inner shrink-0">
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 flex items-center justify-center group-hover:scale-105 transition shrink-0">
                     <Users className="w-5 h-5" />
                   </div>
                 </div>
@@ -3433,20 +3436,20 @@ export const AdminDashboard = () => {
                 {/* 2. Active Channels */}
                 <div
                   onClick={() => setActiveTab('groups')}
-                  className="p-4 sm:p-5 bg-[#231C38] border border-violet-900/30 rounded-2xl sm:rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.35)] hover:border-violet-500/50 transition flex items-center justify-between group cursor-pointer"
+                  className="p-4 sm:p-5 bg-[#111827] border border-slate-800 rounded-2xl shadow-sm hover:border-violet-500/50 transition flex items-center justify-between group cursor-pointer animate-card-in"
                 >
                   <div>
                     <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono leading-tight tracking-tight">
                       {allChats.length || stats?.totalGroups || 0}
                     </div>
-                    <div className="text-[11px] font-semibold text-violet-300/70 uppercase tracking-wider mt-1">
+                    <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mt-1">
                       Total Channels
                     </div>
-                    <div className="text-[10px] text-fuchsia-400 font-medium mt-1">
+                    <div className="text-[10px] text-violet-400 font-medium mt-1">
                       {groups.length} communities
                     </div>
                   </div>
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-fuchsia-500/20 to-pink-500/20 border border-fuchsia-500/30 text-fuchsia-300 flex items-center justify-center group-hover:scale-110 transition shadow-inner shrink-0">
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-violet-500/15 border border-violet-500/30 text-violet-300 flex items-center justify-center group-hover:scale-105 transition shrink-0">
                     <MessageSquare className="w-5 h-5" />
                   </div>
                 </div>
@@ -3454,20 +3457,22 @@ export const AdminDashboard = () => {
                 {/* 3. Messages Sent */}
                 <div
                   onClick={() => setActiveTab('groups')}
-                  className="p-4 sm:p-5 bg-[#231C38] border border-violet-900/30 rounded-2xl sm:rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.35)] hover:border-violet-500/50 transition flex items-center justify-between group cursor-pointer"
+                  className="p-4 sm:p-5 bg-[#111827] border border-slate-800 rounded-2xl shadow-sm hover:border-sky-500/50 transition flex items-center justify-between group cursor-pointer animate-card-in"
                 >
                   <div>
                     <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono leading-tight tracking-tight">
-                      {stats?.totalMessages ? (stats.totalMessages > 1000 ? `${(stats.totalMessages / 1000).toFixed(1)}k` : stats.totalMessages) : '1.2k'}
+                      {stats?.totalMessages !== undefined
+                        ? (stats.totalMessages >= 1000 ? `${(stats.totalMessages / 1000).toFixed(1)}k` : stats.totalMessages)
+                        : '0'}
                     </div>
-                    <div className="text-[11px] font-semibold text-violet-300/70 uppercase tracking-wider mt-1">
+                    <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mt-1">
                       Total Messages
                     </div>
-                    <div className="text-[10px] text-cyan-400 font-medium mt-1">
+                    <div className="text-[10px] text-sky-400 font-medium mt-1">
                       All-time traffic
                     </div>
                   </div>
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-sky-500/20 border border-cyan-500/30 text-cyan-300 flex items-center justify-center group-hover:scale-110 transition shadow-inner shrink-0">
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-sky-500/15 border border-sky-500/30 text-sky-300 flex items-center justify-center group-hover:scale-105 transition shrink-0">
                     <TrendingUp className="w-5 h-5" />
                   </div>
                 </div>
@@ -3475,41 +3480,41 @@ export const AdminDashboard = () => {
                 {/* 4. Verification Codes */}
                 <div
                   onClick={() => setActiveTab('codes')}
-                  className="p-4 sm:p-5 bg-[#231C38] border border-violet-900/30 rounded-2xl sm:rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.35)] hover:border-violet-500/50 transition flex items-center justify-between group cursor-pointer"
+                  className="p-4 sm:p-5 bg-[#111827] border border-slate-800 rounded-2xl shadow-sm hover:border-amber-500/50 transition flex items-center justify-between group cursor-pointer animate-card-in"
                 >
                   <div>
                     <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono leading-tight tracking-tight">
-                      {verificationCodes.filter((c) => c.status === 'pending').length}
+                      {getTabBadgeCount('codes')}
                     </div>
-                    <div className="text-[11px] font-semibold text-violet-300/70 uppercase tracking-wider mt-1">
+                    <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mt-1">
                       Pending Codes
                     </div>
                     <div className="text-[10px] text-amber-400 font-medium mt-1">
                       Awaiting dispatch
                     </div>
                   </div>
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-500/20 to-orange-500/20 border border-amber-500/30 text-amber-300 flex items-center justify-center group-hover:scale-110 transition shadow-inner shrink-0">
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center group-hover:scale-105 transition shrink-0">
                     <KeyRound className="w-5 h-5" />
                   </div>
                 </div>
 
-                {/* 5. Announcements / Retention Trash */}
+                {/* 5. Announcements / Broadcasts */}
                 <div
                   onClick={() => setActiveTab('announcements')}
-                  className="p-4 sm:p-5 bg-[#231C38] border border-violet-900/30 rounded-2xl sm:rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.35)] hover:border-violet-500/50 transition flex items-center justify-between group cursor-pointer col-span-2 sm:col-span-1"
+                  className="p-4 sm:p-5 bg-[#111827] border border-slate-800 rounded-2xl shadow-sm hover:border-rose-500/50 transition flex items-center justify-between group cursor-pointer col-span-2 sm:col-span-1 animate-card-in"
                 >
                   <div>
                     <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono leading-tight tracking-tight">
                       {announcements.length}
                     </div>
-                    <div className="text-[11px] font-semibold text-violet-300/70 uppercase tracking-wider mt-1">
+                    <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mt-1">
                       Broadcasts
                     </div>
-                    <div className="text-[10px] text-pink-400 font-medium mt-1">
-                      Active community polls
+                    <div className="text-[10px] text-rose-400 font-medium mt-1">
+                      Active announcements
                     </div>
                   </div>
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-pink-500/20 to-rose-500/20 border border-pink-500/30 text-pink-300 flex items-center justify-center group-hover:scale-110 transition shadow-inner shrink-0">
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300 flex items-center justify-center group-hover:scale-105 transition shrink-0">
                     <Bell className="w-5 h-5" />
                   </div>
                 </div>

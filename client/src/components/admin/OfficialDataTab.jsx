@@ -13,19 +13,23 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { OfficialContactSettingsCard } from './OfficialContactSettingsCard';
+import { getTabCache, setTabCache } from '../../utils/tabCache';
 
 export const OfficialDataTab = ({ authHeaders, showMsg, token }) => {
-  const [form, setForm] = useState({
-    username: 'pulsechat_official',
-    nickname: 'PulseChat',
-    avatar: '/icons/icon-192.png',
-    bio: '',
-    email: '',
-    phone: ''
-  });
-  const [savedForm, setSavedForm] = useState(null);
+  const cachedOfficial = getTabCache('admin:official-data');
+  const [form, setForm] = useState(
+    cachedOfficial || {
+      username: 'pulsechat_official',
+      nickname: 'PulseChat',
+      avatar: '/icons/icon-192.png',
+      bio: '',
+      email: '',
+      phone: ''
+    }
+  );
+  const [savedForm, setSavedForm] = useState(cachedOfficial || null);
   const [syncStories, setSyncStories] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedOfficial);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [error, setError] = useState('');
@@ -57,6 +61,7 @@ export const OfficialDataTab = ({ authHeaders, showMsg, token }) => {
         };
         setForm(next);
         setSavedForm(next);
+        setTabCache('admin:official-data', next);
       } else {
         setError(data.message || 'Could not load official account profile.');
       }
@@ -131,6 +136,7 @@ export const OfficialDataTab = ({ authHeaders, showMsg, token }) => {
         };
         setForm(updated);
         setSavedForm(updated);
+        setTabCache('admin:official-data', updated);
         setSuccess('Official PulseChat profile saved & synced across the platform.');
         showMsg?.('Official PulseChat profile updated!');
       } else {

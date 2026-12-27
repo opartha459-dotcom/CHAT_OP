@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { getTabCache, setTabCache } from '../../utils/tabCache';
 import {
   ToggleLeft, ToggleRight, Loader2, Save, Heart, MapPin, Grid3x3,
   Image as ImageIcon, Sliders, MessageSquare, Phone, CircleDashed,
@@ -157,6 +158,88 @@ const FEATURE_GROUPS = [
     ]
   },
   {
+    title: 'Business Module Sub-Controls',
+    items: [
+      {
+        key: 'businessVerificationRequired',
+        label: 'Business Creator Verification',
+        desc: 'Require admin verification before users can create Business Rooms',
+        icon: ShieldCheck,
+        color: 'indigo'
+      },
+      {
+        key: 'businessApprovalRequired',
+        label: 'Manual Business Approval',
+        desc: 'Hold newly created businesses in pending approval queue',
+        icon: ShieldCheck,
+        color: 'violet'
+      },
+      {
+        key: 'businessCustomersEnabled',
+        label: 'Business CRM & Customers',
+        desc: 'Enable customer management inside Business Rooms',
+        icon: Users,
+        color: 'emerald'
+      },
+      {
+        key: 'businessProductsEnabled',
+        label: 'Business Products',
+        desc: 'Enable product catalog management',
+        icon: Briefcase,
+        color: 'cyan'
+      },
+      {
+        key: 'businessInventoryEnabled',
+        label: 'Inventory & Stock Tracking',
+        desc: 'Enable stock adjustments and low-stock alerts',
+        icon: Sliders,
+        color: 'indigo'
+      },
+      {
+        key: 'businessGstEnabled',
+        label: 'Indian GST Billing',
+        desc: 'Enable CGST / SGST / IGST calculations on invoices',
+        icon: FileText,
+        color: 'emerald'
+      },
+      {
+        key: 'businessUpiQrEnabled',
+        label: 'UPI QR Code on Invoices',
+        desc: 'Allow business owners to upload and display UPI payment QR images',
+        icon: ImageIcon,
+        color: 'cyan'
+      },
+      {
+        key: 'businessPdfEnabled',
+        label: 'Invoice PDF & Print',
+        desc: 'Allow generating printable PDF and thermal invoices',
+        icon: FileText,
+        color: 'violet'
+      },
+      {
+        key: 'businessAnnouncementsEnabled',
+        label: 'Business Announcements',
+        desc: 'Allow businesses to publish notices to customers',
+        icon: Bell,
+        color: 'indigo'
+      },
+      {
+        key: 'businessStaffEnabled',
+        label: 'Staff & Role Permissions',
+        desc: 'Allow owners to invite employees with custom permissions',
+        icon: Users,
+        color: 'cyan'
+      },
+      {
+        key: 'businessAnalyticsEnabled',
+        label: 'Business Analytics',
+        desc: 'Show sales and payment insights inside Business Dashboards',
+        icon: BarChart2,
+        color: 'emerald'
+      }
+    ]
+  },
+  {
     title: 'Platform, Security & Access',
     items: [
       {
@@ -206,13 +289,14 @@ const colorMap = {
 };
 
 export const FeatureManagementTab = ({ token, onSettingsSaved, showMsg }) => {
-  const [flags, setFlags] = useState({});
-  const [radius, setRadius] = useState({ default: 50, max: 500 });
-  const [loading, setLoading] = useState(true);
+  const cachedFlags = getTabCache('admin:feature-flags');
+  const [flags, setFlags] = useState(cachedFlags?.flags || {});
+  const [radius, setRadius] = useState(cachedFlags?.radius || { default: 50, max: 500 });
+  const [loading, setLoading] = useState(!cachedFlags);
   const [saving, setSaving] = useState(false);
 
-  const loadFlags = useCallback(async () => {
-    setLoading(true);
+  const loadFlags = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch('/api/admin/settings', {
         headers: { Authorization: `Bearer ${token}` }
@@ -220,19 +304,22 @@ export const FeatureManagementTab = ({ token, onSettingsSaved, showMsg }) => {
       const data = await res.json();
       if (data.success && data.settings) {
         const f = data.settings.featureFlags || {};
-        setFlags(f);
-        setRadius({
+        const r = {
           default: f.defaultMatchingRadius ?? 50,
           max: f.maximumMatchingRadius ?? 500
-        });
+        };
+        setFlags(f);
+        setRadius(r);
+        setTabCache('admin:feature-flags', { flags: f, radius: r });
       }
     } catch {}
     setLoading(false);
   }, [token]);
 
   useEffect(() => {
-    loadFlags();
-  }, [loadFlags]);
+    loadFlags(Boolean(cachedFlags));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   const handleToggle = (key) => {
     setFlags((f) => ({ ...f, [key]: f[key] === false }));
@@ -254,6 +341,18 @@ export const FeatureManagementTab = ({ token, onSettingsSaved, showMsg }) => {
       });
       const data = await res.json();
       if (data.success) {
+        const nextFlags = data.settings?.featureFlags || {
+          ...flags,
+          defaultMatchingRadius: Number(radius.default) || 50,
+          maximumMatchingRadius: Number(radius.max) || 500
+        };
+        const nextRadius = {
+          default: nextFlags.defaultMatchingRadius ?? 50,
+          max: nextFlags.maximumMatchingRadius ?? 500
+        };
+        setFlags(nextFlags);
+        setRadius(nextRadius);
+        setTabCache('admin:feature-flags', { flags: nextFlags, radius: nextRadius });
         showMsg('Feature settings saved!');
         if (onSettingsSaved) onSettingsSaved(data.settings);
       } else {

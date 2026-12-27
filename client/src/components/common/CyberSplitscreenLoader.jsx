@@ -36,26 +36,45 @@ const DEFAULT_CONFIG = {
   minDuration:    2000,
 };
 
+const LOADER_CACHE_KEY = 'pulsechat_loader_config_v1';
+
+const getCachedLoaderConfig = () => {
+  try {
+    const raw = localStorage.getItem(LOADER_CACHE_KEY);
+    if (!raw) return DEFAULT_CONFIG;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_CONFIG;
+    return { ...DEFAULT_CONFIG, ...parsed };
+  } catch {
+    return DEFAULT_CONFIG;
+  }
+};
+
 /**
  * CyberSplitscreenLoader
  * - Fully admin-configurable: rain chars, colors, text, style, etc.
- * - 01 green binary digital cloud stream canvas (default)
- * - Holographic HUD with quantum encryption telemetry
- * - Stays for a minimum duration AND until application data is loaded
- * - Laser divide seam ignites ONLY when splitting open
+ * - Reads cached admin config synchronously on first frame so saved colors show immediately
+ * - Refreshes live from /api/system/loader and updates cache for next visit
  */
 export const CyberSplitscreenLoader = ({ onComplete }) => {
   const { loading: authLoading, isAuthenticated } = useAuth();
   const { loadingConversations } = useChat();
 
-  // Fetch loader config from public endpoint (works for visitors & logged-in users alike)
-  const [cfg, setCfg] = useState(DEFAULT_CONFIG);
+  // Hydrate synchronously from localStorage so first frame uses admin's saved colors (not default green)
+  const [cfg, setCfg] = useState(getCachedLoaderConfig);
+  const cfgRef = useRef(cfg);
+  cfgRef.current = cfg;
+
   useEffect(() => {
-    fetch('/api/system/loader')
+    fetch('/api/system/loader', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null)
       .then(d => {
         if (d?.loaderConfig && Object.keys(d.loaderConfig).length > 0) {
-          setCfg(prev => ({ ...prev, ...d.loaderConfig }));
+          setCfg(prev => {
+            const next = { ...prev, ...d.loaderConfig };
+            try { localStorage.setItem(LOADER_CACHE_KEY, JSON.stringify(next)); } catch {}
+            return next;
+          });
         }
       })
       .catch(() => {});
