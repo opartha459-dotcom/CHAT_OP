@@ -1326,16 +1326,19 @@ export const StatusViewerModal = ({
             const idx = layerOrder.indexOf(key);
             return idx >= 0 ? idx : 0;
           };
+          const hiddenLayers = Array.isArray(layout.hiddenLayers) ? layout.hiddenLayers : [];
+          const isViewerHidden = (key) => hiddenLayers.includes(key);
           const mediaFull = Boolean(layout.mediaFullScreen);
           const mediaPos = layout.positions?.media || { x: 0, y: 0 };
           const textPos = layout.positions?.text || { x: 0, y: 0 };
+          const pollPos = layout.positions?.poll || { x: 0, y: 0 };
 
           return (
         <div
           className="flex-1 flex flex-col items-center justify-center p-3 text-center text-white relative z-10 isolate overflow-y-auto no-scrollbar space-y-3 max-h-[75dvh]"
         >
           {/* Media Display (Full-Screen or Card, Portrait/Landscape Images & Videos) */}
-          {activeStatus.mediaUrl && (
+          {activeStatus.mediaUrl && !isViewerHidden('media') && (
             <div
               className={
                 mediaFull
@@ -1425,7 +1428,13 @@ export const StatusViewerModal = ({
                   <img
                     src={parsedFgMedia.cleanUrl || activeStatus.mediaUrl}
                     alt="Status media"
-                    className={mediaFull ? 'w-full h-full object-cover pointer-events-none' : 'max-w-full max-h-[52dvh] sm:max-h-[420px] w-auto h-auto object-contain rounded-2xl pointer-events-none'}
+                    className={
+                      mediaFull
+                        ? (layout.mediaFit === 'contain'
+                            ? 'max-w-full max-h-full object-contain pointer-events-none'
+                            : 'w-full h-full object-cover pointer-events-none')
+                        : 'max-w-full max-h-[52dvh] sm:max-h-[420px] w-auto h-auto object-contain rounded-2xl pointer-events-none'
+                    }
                     style={
                       activeStatus.mediaTransform
                         ? {
@@ -1492,7 +1501,7 @@ export const StatusViewerModal = ({
               ) : null}
             </button>
           )}
-          {activeStatus.text && (() => {
+          {activeStatus.text && !isViewerHidden('text') && (() => {
             const plainStoryText = getPlainTextFromHtml(activeStatus.text);
             const isLongText = Boolean(
               plainStoryText.length > (activeStatus.hasPoll ? 60 : 130) ||
@@ -1582,14 +1591,51 @@ export const StatusViewerModal = ({
             );
           })()}
 
+          {/* Independent Extra Text Layers */}
+          {Array.isArray(layout.textLayers) &&
+            layout.textLayers
+              .filter((l) => l && typeof l.text === 'string' && l.text.trim() && !isViewerHidden(l.id))
+              .map((layer) => {
+                const fontCls =
+                  layer.font === 'serif'
+                    ? 'font-serif'
+                    : layer.font === 'mono'
+                    ? 'font-mono'
+                    : 'font-sans';
+                return (
+                  <div
+                    key={layer.id || layer.text}
+                    className={`absolute left-1/2 top-1/2 max-w-[85%] text-center pointer-events-none px-2 py-1 break-words ${fontCls}`}
+                    style={{
+                      zIndex: getViewerZ(layer.id),
+                      transform: `translate3d(calc(-50% + ${layer.x || 0}px), calc(-50% + ${layer.y || 0}px), 0)`,
+                      fontSize: `${layer.fontSize || 22}px`,
+                      ...getStoryTextStyle({
+                        textColor: layer.textColor || '#ffffff',
+                        textGradient: layer.textGradient || '',
+                        bold: Boolean(layer.bold),
+                        italic: Boolean(layer.italic)
+                      })
+                    }}
+                  >
+                    {layer.text}
+                  </div>
+                );
+              })}
+
           {/* Status Poll Widget */}
-          {activeStatus.hasPoll && poll && (
+          {activeStatus.hasPoll && poll && !isViewerHidden('poll') && (
             <div
               data-no-gesture="true"
               onClick={(e) => e.stopPropagation()}
               onMouseEnter={() => setIsPaused(true)}
               onMouseLeave={() => setIsPaused(false)}
-              className="w-full max-w-sm max-h-[290px] overflow-y-auto no-scrollbar p-3.5 bg-black/60 backdrop-blur-xl border border-white/25 rounded-2xl text-left space-y-2.5 z-30 shadow-2xl relative select-none flex-shrink-0"
+              className="w-full max-w-sm max-h-[290px] overflow-y-auto no-scrollbar p-3.5 bg-black/60 backdrop-blur-xl border border-white/25 rounded-2xl text-left space-y-2.5 shadow-2xl relative select-none flex-shrink-0"
+              style={{
+                zIndex: getViewerZ('poll'),
+                order: getViewerOrder('poll'),
+                transform: pollPos.x || pollPos.y ? `translate3d(${pollPos.x}px, ${pollPos.y}px, 0)` : undefined
+              }}
             >
               {/* Poll Header */}
               <div className="flex items-center justify-between text-[11px] font-semibold text-white/80 border-b border-white/15 pb-2">

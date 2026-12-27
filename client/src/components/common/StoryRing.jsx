@@ -1,13 +1,13 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { Plus } from 'lucide-react';
 import { useStoryRing } from '../../context/StoryRingContext';
 
 const SIZES = {
-  xs: { outer: 30, inner: 26, avatar: 'xs' },
-  sm: { outer: 38, inner: 34, avatar: 'sm' },
-  md: { outer: 48, inner: 43, avatar: 'md' },
-  lg: { outer: 58, inner: 52, avatar: 'lg' },
-  xl: { outer: 76, inner: 70, avatar: 'xl' }
+  xs: { outer: 30, inner: 26, avatar: 'xs', stroke: 2 },
+  sm: { outer: 38, inner: 34, avatar: 'sm', stroke: 2.25 },
+  md: { outer: 48, inner: 43, avatar: 'md', stroke: 2.5 },
+  lg: { outer: 58, inner: 52, avatar: 'lg', stroke: 2.75 },
+  xl: { outer: 76, inner: 70, avatar: 'xl', stroke: 3 }
 };
 
 export const StoryRing = ({
@@ -16,6 +16,8 @@ export const StoryRing = ({
   hasStatus = false,
   hasUnviewed = true,
   isPartiallyViewed = false,
+  segmentCount = 1,
+  segments = null,
   isOfficial = false,
   isBusiness = false,
   isOwn = false,
@@ -27,15 +29,43 @@ export const StoryRing = ({
   customConfig = null
 }) => {
   const { getRingBackground, storyRingConfig } = useStoryRing();
+  const gradId = useId().replace(/:/g, '');
 
   const sizeSpec = typeof size === 'number'
-    ? { outer: size + 8, inner: size + 2 }
+    ? { outer: size + 8, inner: size + 2, stroke: 2.5 }
     : SIZES[size] || SIZES.md;
 
   const outerPx = sizeSpec.outer;
   const innerPx = sizeSpec.inner;
+  const strokeWidth = sizeSpec.stroke || 2.5;
 
-  // Compute ring styling
+  const normalizedSegments = Array.isArray(segments) && segments.length > 0
+    ? segments.map(Boolean)
+    : Array.from({ length: Math.max(1, Number(segmentCount) || 1) }, () => !hasUnviewed);
+  const count = normalizedSegments.length;
+  const useSegmentedSvg = hasStatus && count > 1;
+
+  // Determine gradient stops for unseen SVG arcs
+  const getUnseenGradientStops = () => {
+    if (customConfig?.gradientColors?.length >= 2) {
+      return customConfig.gradientColors;
+    }
+    if (customConfig?.type === 'solid' && customConfig.solidColor) {
+      return [customConfig.solidColor, customConfig.solidColor];
+    }
+    if (isBusiness) return ['#f97316', '#f59e0b', '#fbbf24'];
+    if (isOfficial) return ['#8b5cf6', '#a855f7', '#6366f1'];
+    const bgStr = getRingBackground(isOfficial, true, isBusiness) || '';
+    const matches = bgStr.match(/#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)/g);
+    if (matches && matches.length >= 2) return matches;
+    if (matches && matches.length === 1) return [matches[0], matches[0]];
+    return ['var(--primary, #6366f1)', '#8b5cf6'];
+  };
+
+  const gradientStops = getUnseenGradientStops();
+  const viewedStroke = storyRingConfig?.viewedColor || '#94a3b8';
+
+  // Compute ring styling (single circle or dashed own state)
   const getComputedStyle = () => {
     if (!hasStatus) {
       if (isOwn) {
@@ -47,11 +77,15 @@ export const StoryRing = ({
       return {};
     }
 
+    if (useSegmentedSvg) {
+      return { backgroundColor: 'transparent' };
+    }
+
     if (!hasUnviewed) {
       // Fully viewed: muted clean border ring
       return {
         border: '2px solid',
-        borderColor: storyRingConfig?.viewedColor || '#94a3b8',
+        borderColor: viewedStroke,
         backgroundColor: 'transparent',
         opacity: 0.65
       };
@@ -91,6 +125,13 @@ export const StoryRing = ({
     );
   }
 
+  // Geometry for equal segmented SVG ring
+  const center = outerPx / 2;
+  const radius = center - strokeWidth / 2;
+  const circumference = 2 * Math.PI * radius;
+  const gapPx = Math.min(5, Math.max(2.5, circumference / (count * 6)));
+  const segLen = Math.max(1, circumference / count - gapPx);
+
   return (
     <div
       onClick={onClick}
@@ -108,10 +149,51 @@ export const StoryRing = ({
         boxSizing: 'border-box'
       }}
     >
+      {/* Equal Segmented SVG Ring when user has 2+ stories */}
+      {useSegmentedSvg && (
+        <svg
+          width={outerPx}
+          height={outerPx}
+          viewBox={`0 0 ${outerPx} ${outerPx}`}
+          className="absolute inset-0 -rotate-90 pointer-events-none"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id={`ring-grad-${gradId}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              {gradientStops.map((stop, i) => (
+                <stop
+                  key={`${stop}-${i}`}
+                  offset={`${gradientStops.length === 1 ? 0 : (i / (gradientStops.length - 1)) * 100}%`}
+                  stopColor={stop}
+                />
+              ))}
+            </linearGradient>
+          </defs>
+          {normalizedSegments.map((isViewed, idx) => {
+            const offset = -(idx * (circumference / count));
+            return (
+              <circle
+                key={idx}
+                cx={center}
+                cy={center}
+                r={radius}
+                fill="none"
+                stroke={isViewed ? viewedStroke : `url(#ring-grad-${gradId})`}
+                strokeWidth={strokeWidth}
+                strokeDasharray={`${segLen} ${circumference - segLen}`}
+                strokeDashoffset={offset}
+                strokeLinecap="round"
+                opacity={isViewed ? 0.55 : 1}
+              />
+            );
+          })}
+        </svg>
+      )}
+
       {/* Outer Ring Circle: Guaranteed 1:1 Aspect Ratio */}
       <div
         className={`w-full h-full rounded-full flex items-center justify-center shrink-0 flex-shrink-0 aspect-square overflow-hidden transition-all duration-300 ${
-          isPartiallyViewed ? 'ring-2 ring-indigo-400/50 ring-offset-1 ring-offset-slate-950' : ''
+          !useSegmentedSvg && isPartiallyViewed ? 'ring-2 ring-accent/50 ring-offset-1 ring-offset-slate-950' : ''
         }`}
         style={{
           width: `${outerPx}px`,
@@ -148,7 +230,7 @@ export const StoryRing = ({
               onAddClick(e);
             }
           }}
-          className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center border-2 border-white dark:border-slate-950 shadow-md cursor-pointer transition-transform active:scale-90 z-20"
+          className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-accent bg-accent-hover text-white flex items-center justify-center border-2 border-white dark:border-slate-950 shadow-md cursor-pointer transition-transform active:scale-90 z-20"
           title="Add a Pulse Story"
         >
           <Plus className="w-3 h-3 stroke-[3]" />

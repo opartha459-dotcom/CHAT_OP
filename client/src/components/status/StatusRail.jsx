@@ -112,6 +112,8 @@ export const StatusRail = () => {
           hasStatus={isOwn ? Boolean(myStatusGroup) : true}
           hasUnviewed={hasUnviewed}
           isPartiallyViewed={isPartiallyViewed}
+          segmentCount={Array.isArray(group?.statuses) ? group.statuses.length : 1}
+          segments={Array.isArray(group?.statuses) ? group.statuses.map((s) => Boolean(s?.hasViewed)) : null}
           isOfficial={Boolean(person?.isOfficial)}
           isOwn={isOwn}
           showAddBadge={isOwn}
