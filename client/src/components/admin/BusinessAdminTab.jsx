@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
+import { UnsavedChangesBar } from '../common/UnsavedChangesBar';
 
 const BUSINESS_FEATURE_TOGGLES = [
   { key: 'businessManagementEnabled', label: 'Business Management Module (Master)', desc: 'Enable or disable the entire Business Management module globally.' },
@@ -714,33 +715,16 @@ export const BusinessAdminTab = ({ authHeaders, showMsg }) => {
         </div>
       )}
 
-      {/* Floating Unsaved Changes Save Modal */}
-      {hasUnsavedChanges && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 backdrop-blur-xl border border-orange-500/40 shadow-2xl rounded-2xl px-4 py-2.5 flex items-center gap-3 text-xs text-white">
-          <div className="flex items-center gap-2 pr-3 border-r border-slate-700">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-            <span className="font-semibold text-orange-200">Unsaved Changes</span>
-          </div>
-          <button
-            type="button"
-            disabled={savingSettings}
-            onClick={discardFeatureChanges}
-            className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
-          >
-            Discard
-          </button>
-          <button
-            type="button"
-            disabled={savingSettings}
-            onClick={commitFeatureChanges}
-            style={{ backgroundColor: bizAccent }}
-            className="px-4 py-1.5 rounded-xl text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            {savingSettings ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-            <span>{savingSettings ? 'Saving...' : 'Save & Publish'}</span>
-          </button>
-        </div>
-      )}
+      {/* Floating Unsaved Changes Save Bar (with Hide toggle) */}
+      <UnsavedChangesBar
+        visible={hasUnsavedChanges}
+        saving={savingSettings}
+        saveLabel="Save & Publish"
+        savingLabel="Saving..."
+        discardLabel="Discard"
+        onSave={commitFeatureChanges}
+        onDiscard={discardFeatureChanges}
+      />
 
       {/* Full Seller/Owner Business Inspector Modal */}
       {inspectorOpen && (

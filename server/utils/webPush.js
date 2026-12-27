@@ -93,7 +93,78 @@ const sendCallPushNotification = async (targetUserId, callData) => {
   }
 };
 
+const stripHtmlForNotification = (raw = '') =>
+  String(raw || '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * Send a generic Web Push notification (new chat message, admin alert, etc.)
+ */
+const sendGenericPushNotification = async (targetUserId, data = {}) => {
+  if (!targetUserId) return;
+
+  try {
+    const user = await User.findById(targetUserId).select('pushSubscriptions');
+    if (!user || !user.pushSubscriptions || user.pushSubscriptions.length === 0) {
+      return;
+    }
+
+    const payload = JSON.stringify({
+      type: data.type || 'message',
+      title: stripHtmlForNotification(data.title || 'PulseChat'),
+      body: stripHtmlForNotification(data.body || 'You have a new notification').slice(0, 180),
+      url: data.url || '/chat',
+      tag: data.tag || undefined,
+      icon: data.icon || '/icons/icon-192.png',
+      timestamp: Date.now()
+    });
+
+    const options = {
+      TTL: 3600,
+      urgency: data.urgency || 'normal'
+    };
+
+    const expiredEndpoints = [];
+
+    await Promise.allSettled(
+      user.pushSubscriptions.map(async (sub) => {
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: sub.endpoint,
+              keys: {
+                p256dh: sub.keys.p256dh,
+                auth: sub.keys.auth
+              }
+            },
+            payload,
+            options
+          );
+        } catch (err) {
+          if (err.statusCode === 404 || err.statusCode === 410) {
+            expiredEndpoints.push(sub.endpoint);
+          }
+        }
+      })
+    );
+
+    if (expiredEndpoints.length > 0) {
+      await User.findByIdAndUpdate(targetUserId, {
+        $pull: {
+          pushSubscriptions: { endpoint: { $in: expiredEndpoints } }
+        }
+      });
+    }
+  } catch (err) {
+    console.warn('[WebPush] sendGenericPushNotification failed:', err.message);
+  }
+};
+
 module.exports = {
   getVapidPublicKey,
-  sendCallPushNotification
+  sendCallPushNotification,
+  sendGenericPushNotification
 };

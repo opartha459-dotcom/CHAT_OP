@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { UnsavedChangesBar } from '../common/UnsavedChangesBar';
 import {
   User,
   Shield,
@@ -3044,39 +3045,29 @@ export const SettingsPanel = ({
         </div>
       )}
 
-      {/* Profile Tab — Unsaved Changes Floating Dock */}
-      {profileHasChanges && activeTab === 'profile' && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#1E1833]/95 backdrop-blur-xl border border-violet-500/40 shadow-2xl rounded-2xl px-4 py-2.5 flex items-center space-x-3 text-xs text-white animate-fadeIn">
-          <div className="flex items-center space-x-2 pr-3 border-r border-violet-900/40">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shadow-[0_0_6px_#FBBF24]" />
-            <span className="font-semibold text-violet-200">Unsaved Changes</span>
-          </div>
-          <button type="button" onClick={handleCancelProfile} className="px-3.5 py-1.5 bg-[#231C38] hover:bg-[#2A2242] text-violet-300 hover:text-white rounded-xl border border-violet-900/30 transition cursor-pointer">
-            Cancel / Discard
-          </button>
-          <button type="button" disabled={loading} onClick={handleSaveProfile} className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white font-bold rounded-xl shadow-lg shadow-violet-900/50 flex items-center space-x-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer">
-            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-            <span>{loading ? 'Saving...' : 'Save & Publish'}</span>
-          </button>
-        </div>
-      )}
+      {/* Profile Tab — Unsaved Changes Floating Dock (with Hide toggle) */}
+      <UnsavedChangesBar
+        visible={profileHasChanges && activeTab === 'profile'}
+        saving={loading}
+        label="Unsaved Profile Changes"
+        saveLabel="Save & Publish"
+        savingLabel="Saving..."
+        discardLabel="Cancel / Discard"
+        onSave={handleSaveProfile}
+        onDiscard={handleCancelProfile}
+      />
 
-      {/* Privacy Tab — Unsaved Changes Floating Dock */}
-      {privacyHasChanges && activeTab === 'privacy' && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#1E1833]/95 backdrop-blur-xl border border-violet-500/40 shadow-2xl rounded-2xl px-4 py-2.5 flex items-center space-x-3 text-xs text-white animate-fadeIn">
-          <div className="flex items-center space-x-2 pr-3 border-r border-violet-900/40">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shadow-[0_0_6px_#FBBF24]" />
-            <span className="font-semibold text-violet-200">Unsaved Changes</span>
-          </div>
-          <button type="button" onClick={handleCancelPrivacy} className="px-3.5 py-1.5 bg-[#231C38] hover:bg-[#2A2242] text-violet-300 hover:text-white rounded-xl border border-violet-900/30 transition cursor-pointer">
-            Cancel / Discard
-          </button>
-          <button type="button" disabled={loading} onClick={handleSavePrivacy} className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white font-bold rounded-xl shadow-lg shadow-violet-900/50 flex items-center space-x-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer">
-            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-            <span>{loading ? 'Saving...' : 'Save & Publish'}</span>
-          </button>
-        </div>
-      )}
+      {/* Privacy Tab — Unsaved Changes Floating Dock (with Hide toggle) */}
+      <UnsavedChangesBar
+        visible={privacyHasChanges && activeTab === 'privacy'}
+        saving={loading}
+        label="Unsaved Privacy Changes"
+        saveLabel="Save & Publish"
+        savingLabel="Saving..."
+        discardLabel="Cancel / Discard"
+        onSave={handleSavePrivacy}
+        onDiscard={handleCancelPrivacy}
+      />
     </div>
   );
 };

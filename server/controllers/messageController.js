@@ -210,6 +210,37 @@ const sendMessage = async (req, res) => {
         });
       });
 
+      // 3. Fire-and-forget Web Push for backgrounded/offline recipients (respects non-self)
+      try {
+        const { sendGenericPushNotification } = require('../utils/webPush');
+        const senderLabel =
+          populatedMessage.sender?.nickname ||
+          populatedMessage.sender?.username ||
+          'New message';
+        const previewBody = isEncrypted
+          ? 'Encrypted message'
+          : messageType === 'image'
+            ? 'Sent a photo'
+            : messageType === 'video'
+              ? 'Sent a video'
+              : messageType === 'audio'
+                ? 'Sent a voice message'
+                : messageType === 'file'
+                  ? `Sent a file: ${fileName || 'Attachment'}`
+                  : (populatedMessage.content || 'New message');
+        conversation.participants.forEach((pId) => {
+          if (pId.toString() !== currentUserId.toString()) {
+            sendGenericPushNotification(pId, {
+              type: 'message',
+              title: senderLabel,
+              body: previewBody,
+              url: '/chat',
+              tag: `chat-${convIdStr}`
+            }).catch(() => {});
+          }
+        });
+      } catch {}
+
       // 3. If official conversation, synchronize in real time to admin dashboard
       if (conversation.isOfficial) {
         io.to('admin:room').emit('admin:official_reply_sent', {

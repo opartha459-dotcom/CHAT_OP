@@ -479,6 +479,34 @@ export const ChatProvider = ({ children }) => {
             const targetConv = currentConvs.find((c) => c._id?.toString() === incomingConvId);
             if (!targetConv?.isMuted) {
               playMessageReceivedSound();
+              try {
+                if (
+                  typeof window !== 'undefined' &&
+                  'Notification' in window &&
+                  Notification.permission === 'granted' &&
+                  (document.hidden || activeConversationRef.current?._id?.toString() !== incomingConvId)
+                ) {
+                  const senderName =
+                    processedMessage.sender?.nickname ||
+                    processedMessage.sender?.username ||
+                    'New message';
+                  const rawBody = processedMessage.isEncrypted
+                    ? 'Encrypted message'
+                    : (processedMessage.content || 'Sent an attachment')
+                        .replace(/<[^>]+>/g, '')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+                  const notif = new Notification(senderName, {
+                    body: rawBody.slice(0, 140),
+                    icon: '/icons/icon-192.png',
+                    tag: `chat-${incomingConvId}`
+                  });
+                  notif.onclick = () => {
+                    try { window.focus(); } catch {}
+                    notif.close();
+                  };
+                }
+              } catch {}
             }
             return currentConvs;
           });

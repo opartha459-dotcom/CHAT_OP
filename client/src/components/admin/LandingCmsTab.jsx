@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { UnsavedChangesBar } from '../common/UnsavedChangesBar';
 import {
   Globe,
   Upload,
@@ -4371,33 +4372,16 @@ export const LandingCmsTab = ({ authHeaders, showFeedback, token }) => {
   )}
 </div>
 
-      {/* Floating Bottom Action Dock - Positioned at bottom center, never blocks page content */}
-      {hasChanges && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-[#1E1833]/95 backdrop-blur-xl border border-violet-500/40 shadow-2xl rounded-2xl px-4 py-2.5 flex items-center space-x-3 text-xs text-white animate-fadeIn">
-          <div className="flex items-center space-x-2 pr-3 border-r border-violet-900/40">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shadow-[0_0_6px_#FBBF24]" />
-            <span className="font-semibold text-violet-200">Unsaved Changes</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleCancelChanges}
-            className="px-3.5 py-1.5 bg-[#231C38] hover:bg-[#2A2242] text-violet-300 hover:text-white rounded-xl border border-violet-900/30 transition cursor-pointer"
-          >
-            Cancel / Discard
-          </button>
-
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSave}
-            className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white font-bold rounded-xl shadow-lg shadow-violet-900/50 flex items-center space-x-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer"
-          >
-            {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-            <span>{saving ? 'Publishing...' : 'Save & Publish'}</span>
-          </button>
-        </div>
-      )}
+      {/* Floating Unsaved Changes Save Bar (with Hide toggle) */}
+      <UnsavedChangesBar
+        visible={hasChanges}
+        saving={saving}
+        saveLabel="Save & Publish"
+        savingLabel="Publishing..."
+        discardLabel="Cancel / Discard"
+        onSave={handleSave}
+        onDiscard={handleCancelChanges}
+      />
     </div>
   );
 };

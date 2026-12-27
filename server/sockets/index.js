@@ -433,18 +433,27 @@ const setupSockets = (io) => {
       } catch (e) { }
     };
 
+    const isAdminSocketUser = (u) => {
+      if (!u) return false;
+      if (u.role === 'admin' || u.role === 'super_admin') return true;
+      if (u.customRole) return true;
+      if (Array.isArray(u.directPermissions) && u.directPermissions.length > 0) return true;
+      return false;
+    };
+
     socket.on('admin:join', async (payload = {}) => {
       try {
         const token = payload.token || socket.handshake.auth?.token;
         if (token) {
           const decoded = verifyToken(token);
           if (decoded && (decoded.userId || decoded.id)) {
-            const user = await User.findById(decoded.userId || decoded.id);
-            if (user && user.role === 'admin') {
+            const user = await User.findById(decoded.userId || decoded.id)
+              .select('role customRole directPermissions');
+            if (isAdminSocketUser(user)) {
               socket.join('admin:room');
             }
           }
-        } else if (socket.user && socket.user.role === 'admin') {
+        } else if (isAdminSocketUser(socket.user)) {
           socket.join('admin:room');
         }
       } catch (e) { }
@@ -488,7 +497,7 @@ const setupSockets = (io) => {
         socket.join(`username:${socket.user.username.toLowerCase().trim()}`);
       }
 
-      if (socket.user.role === 'admin') {
+      if (isAdminSocketUser(socket.user)) {
         socket.join('admin:room');
       }
 
