@@ -21,7 +21,7 @@ import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useMaintenance } from '../../context/MaintenanceContext';
 import { packImagesIntoSprite } from '../../utils/imageSpritePacker';
 import { ImageDrawModal } from '../common/ImageDrawModal';
-import { sanitizeStoryHtml } from '../../utils/storyRichText';
+import { sanitizeStoryHtml, getPlainTextFromHtml } from '../../utils/storyRichText';
 
 const EMOJI_LIST = [
   '😀', '😂', '😍', '🥳', '😎', '👍', '🔥', '🎉',
@@ -544,7 +544,7 @@ export const MessageInput = () => {
               Replying to {replyMessage.sender?.nickname || replyMessage.sender?.username}:{' '}
             </span>
             <span className="text-slate-600 dark:text-slate-300">
-              {replyMessage.content || 'Attachment'}
+              {replyMessage.content ? getPlainTextFromHtml(replyMessage.content) : 'Attachment'}
             </span>
           </div>
           <button

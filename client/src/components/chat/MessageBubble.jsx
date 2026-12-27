@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { autolinkStoryHtml } from '../../utils/storyRichText';
+import { autolinkStoryHtml, getPlainTextFromHtml } from '../../utils/storyRichText';
 import {
   Check,
   CheckCheck,
@@ -905,7 +905,7 @@ export const MessageBubble = ({
                 {message.replyTo.sender?.nickname || message.replyTo.sender?.username || 'Replied message'}
               </div>
               <div className="text-slate-500 dark:text-slate-400 text-xs truncate">
-                {message.replyTo.content || 'Attachment'}
+                {message.replyTo.content ? getPlainTextFromHtml(message.replyTo.content) : 'Attachment'}
               </div>
             </div>
           )}

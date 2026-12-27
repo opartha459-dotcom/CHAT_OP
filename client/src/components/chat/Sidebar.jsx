@@ -84,6 +84,7 @@ import { usePushNotifications } from '../../hooks/usePushNotifications';
 import { StatusRail } from '../status/StatusRail';
 import { StatusViewerModal } from '../status/StatusViewerModal';
 import { StoryRing } from '../common/StoryRing';
+import { getPlainTextFromHtml } from '../../utils/storyRichText';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { getShortcuts, matchesShortcut, isTypingTarget } from '../../utils/shortcuts';
 import {
@@ -1718,7 +1719,9 @@ export const Sidebar = () => {
                                     ? `📊 ${lastMsg.poll?.question || 'Poll'}`
                                     : lastMsg?.messageType === 'call'
                                       ? `📞 Call`
-                                      : lastMsg?.content || 'No messages yet'}
+                                      : lastMsg?.content
+                                        ? getPlainTextFromHtml(lastMsg.content)
+                                        : 'No messages yet'}
                                 </span>
                               </>
                             )}
