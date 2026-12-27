@@ -1158,7 +1158,7 @@ export const StatusViewerModal = ({
           </div>
         )}
         {/* Top Segmented Progress Bars */}
-        <div className="flex items-center space-x-1.5 relative z-30">
+        <div className="flex items-center space-x-1.5 relative z-[70]">
           {statuses.map((s, idx) => {
             const isCompleted = idx < currentIndex;
             const isCurrent = idx === currentIndex;
@@ -1184,7 +1184,7 @@ export const StatusViewerModal = ({
         </div>
 
         {/* Header: User Info & Controls */}
-        <div className="flex items-center justify-between text-white mt-3 relative z-30">
+        <div className="flex items-center justify-between text-white mt-3 relative z-[70]">
           <div className="flex items-center space-x-2.5">
             <StoryRing
               size="sm"
@@ -1318,16 +1318,33 @@ export const StatusViewerModal = ({
           const layerOrder = Array.isArray(layout.layerOrder) && layout.layerOrder.length > 0
             ? layout.layerOrder
             : ['media', 'text', 'poll'];
+          const customLayers = Array.isArray(layout.customLayers) && layout.customLayers.length > 0
+            ? layout.customLayers
+            : null;
+          const itemLayerMap = layout.itemLayerMap || {};
           const getViewerZ = (key) => {
-            const idx = layerOrder.indexOf(key);
-            return (idx >= 0 ? idx : 0) + 1;
+            const subIdx = Math.max(0, layerOrder.indexOf(key));
+            if (customLayers) {
+              const mappedId = itemLayerMap[key];
+              const layerIdx = Math.max(0, customLayers.findIndex((l) => l.id === mappedId));
+              return (layerIdx + 1) * 10 + subIdx + 1;
+            }
+            return subIdx + 1;
           };
           const getViewerOrder = (key) => {
             const idx = layerOrder.indexOf(key);
             return idx >= 0 ? idx : 0;
           };
           const hiddenLayers = Array.isArray(layout.hiddenLayers) ? layout.hiddenLayers : [];
-          const isViewerHidden = (key) => hiddenLayers.includes(key);
+          const isViewerHidden = (key) => {
+            if (hiddenLayers.includes(key)) return true;
+            if (customLayers) {
+              const mappedId = itemLayerMap[key];
+              const l = customLayers.find((cl) => cl.id === mappedId) || customLayers[0];
+              if (l?.hidden) return true;
+            }
+            return false;
+          };
           const mediaFull = Boolean(layout.mediaFullScreen);
           const mediaPos = layout.positions?.media || { x: 0, y: 0 };
           const textPos = layout.positions?.text || { x: 0, y: 0 };
@@ -1910,7 +1927,7 @@ export const StatusViewerModal = ({
 
         {/* Bottom Bar */}
         {isOwnerOrAdmin ? (
-          <div data-no-gesture="true" className="relative z-30 flex items-center justify-center space-x-2">
+          <div data-no-gesture="true" className="relative z-[70] flex items-center justify-center space-x-2">
             <button
               type="button"
               onClick={() => {
@@ -1966,7 +1983,7 @@ export const StatusViewerModal = ({
             )}
           </div>
         ) : (
-          <div data-no-gesture="true" className="relative z-30 w-full max-w-sm mx-auto flex flex-col items-center space-y-2.5 px-3">
+          <div data-no-gesture="true" className="relative z-[70] w-full max-w-sm mx-auto flex flex-col items-center space-y-2.5 px-3">
             {/* Quick emoji reaction bar */}
             <div className="flex items-center justify-center space-x-2 bg-black/50 backdrop-blur-xl border border-white/20 py-1.5 px-3 rounded-full shadow-xl">
               {QUICK_EMOJIS.map((emoji) => {
@@ -2051,7 +2068,7 @@ export const StatusViewerModal = ({
             onClick={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
-            className="absolute inset-x-0 bottom-0 max-h-96 bg-slate-900/95 backdrop-blur-2xl border-t border-slate-700/80 rounded-t-3xl p-5 z-40 animate-in slide-in-from-bottom duration-200 flex flex-col shadow-2xl"
+            className="absolute inset-x-0 bottom-0 max-h-96 bg-slate-900/95 backdrop-blur-2xl border-t border-slate-700/80 rounded-t-3xl p-5 z-[90] animate-in slide-in-from-bottom duration-200 flex flex-col shadow-2xl"
           >
             {/* Sheet Tabs Header */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-800 text-white">

@@ -145,12 +145,15 @@ export const CreateStatusModal = ({
     });
   };
 
-  // Story Layout: full-screen media toggle, media fit mode, layer z-order, visibility, drag positions, extra text layers
+  // Story Layout: full-screen media toggle, media fit mode, true layers (Photoshop-style), drag positions, extra text layers
   const DEFAULT_STORY_LAYOUT = {
     mediaFullScreen: false,
     mediaFit: 'cover', // 'cover' | 'contain'
-    layerOrder: ['media', 'text', 'poll'], // bottom -> top
+    layerOrder: ['media', 'text', 'poll'], // legacy/sub-order fallback
     hiddenLayers: [],
+    customLayers: [{ id: 'layer_1', name: 'Layer 1', hidden: false }], // ordered bottom -> top
+    activeLayerId: 'layer_1',
+    itemLayerMap: {}, // { [itemKey]: layerId }
     positions: {
       media: { x: 0, y: 0 },
       text: { x: 0, y: 0 },
@@ -160,6 +163,7 @@ export const CreateStatusModal = ({
   };
   const [storyLayout, setStoryLayout] = useState(DEFAULT_STORY_LAYOUT);
   const [selectedTextId, setSelectedTextId] = useState(null); // null = main text, string = extra textLayer.id
+  const [editingTextId, setEditingTextId] = useState(null); // which extra text box is in active typing mode
   const [dragLayerState, setDragLayerState] = useState(null); // { key, startX, startY, origX, origY }
   const [dragTextLayerState, setDragTextLayerState] = useState(null); // { id, startX, startY, origX, origY }
   const [adjustPanelPos, setAdjustPanelPos] = useState({ x: 0, y: 0 });
@@ -203,7 +207,7 @@ export const CreateStatusModal = ({
     const offsetStep = ((extraTextLayers.length % 4) - 1.5) * 28;
     const newLayer = {
       id,
-      text: 'Tap to edit',
+      text: '',
       x: 0,
       y: Math.round(offsetStep),
       font: FONTS[fontIndex]?.id || 'sans',
@@ -213,28 +217,126 @@ export const CreateStatusModal = ({
       textColor: '#ffffff',
       textGradient: ''
     };
-    setStoryLayout((prev) => ({
-      ...prev,
-      layerOrder: [...(prev.layerOrder || ['media', 'text', 'poll']), id],
-      textLayers: [...(prev.textLayers || []), newLayer]
-    }));
+    setStoryLayout((prev) => {
+      const targetLayerId = prev.activeLayerId || (prev.customLayers?.[0]?.id) || 'layer_1';
+      return {
+        ...prev,
+        layerOrder: [...(prev.layerOrder || ['media', 'text', 'poll']), id],
+        itemLayerMap: { ...(prev.itemLayerMap || {}), [id]: targetLayerId },
+        textLayers: [...(prev.textLayers || []), newLayer]
+      };
+    });
     setSelectedTextId(id);
+    setEditingTextId(id);
     setShowFormattingToolbars(true);
-    setActiveToolbar('text');
+    setActiveToolbar('none');
   };
 
   const handleRemoveTextLayer = (id) => {
-    setStoryLayout((prev) => ({
-      ...prev,
-      layerOrder: (prev.layerOrder || ['media', 'text', 'poll']).filter((k) => k !== id),
-      hiddenLayers: (prev.hiddenLayers || []).filter((k) => k !== id),
-      textLayers: (prev.textLayers || []).filter((t) => t.id !== id)
-    }));
+    setStoryLayout((prev) => {
+      const nextMap = { ...(prev.itemLayerMap || {}) };
+      delete nextMap[id];
+      return {
+        ...prev,
+        layerOrder: (prev.layerOrder || ['media', 'text', 'poll']).filter((k) => k !== id),
+        hiddenLayers: (prev.hiddenLayers || []).filter((k) => k !== id),
+        itemLayerMap: nextMap,
+        textLayers: (prev.textLayers || []).filter((t) => t.id !== id)
+      };
+    });
     if (selectedTextId === id) setSelectedTextId(null);
   };
 
-  const isLayerHidden = (key) =>
-    Array.isArray(storyLayout.hiddenLayers) && storyLayout.hiddenLayers.includes(key);
+  // True layer-group helpers (bottom -> top in customLayers; top = highest zIndex)
+  const getCustomLayers = () => {
+    const list = Array.isArray(storyLayout.customLayers) && storyLayout.customLayers.length > 0
+      ? storyLayout.customLayers
+      : [{ id: 'layer_1', name: 'Layer 1', hidden: false }];
+    return list;
+  };
+
+  const getActiveLayerId = () => {
+    const list = getCustomLayers();
+    return list.some((l) => l.id === storyLayout.activeLayerId)
+      ? storyLayout.activeLayerId
+      : list[list.length - 1].id;
+  };
+
+  const getItemLayerId = (itemKey) => {
+    const list = getCustomLayers();
+    const mapped = storyLayout.itemLayerMap?.[itemKey];
+    if (mapped && list.some((l) => l.id === mapped)) return mapped;
+    return list[0].id;
+  };
+
+  const handleAddCustomLayer = () => {
+    const list = getCustomLayers();
+    const nextNum = list.length + 1;
+    const newId = `layer_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const newLayer = { id: newId, name: `Layer ${nextNum}`, hidden: false };
+    setStoryLayout((prev) => ({
+      ...prev,
+      customLayers: [...getCustomLayers(), newLayer],
+      activeLayerId: newId
+    }));
+  };
+
+  const handleDeleteCustomLayer = (layerId) => {
+    const list = getCustomLayers();
+    if (list.length <= 1) return;
+    const remaining = list.filter((l) => l.id !== layerId);
+    const fallbackId = remaining[0].id;
+    setStoryLayout((prev) => {
+      const nextMap = { ...(prev.itemLayerMap || {}) };
+      Object.keys(nextMap).forEach((k) => {
+        if (nextMap[k] === layerId) nextMap[k] = fallbackId;
+      });
+      return {
+        ...prev,
+        customLayers: remaining,
+        activeLayerId: prev.activeLayerId === layerId ? fallbackId : prev.activeLayerId,
+        itemLayerMap: nextMap
+      };
+    });
+  };
+
+  const handleMoveCustomLayer = (layerId, direction) => {
+    setStoryLayout((prev) => {
+      const list = [...getCustomLayers()];
+      const idx = list.findIndex((l) => l.id === layerId);
+      if (idx === -1) return prev;
+      const targetIdx = direction === 'up' ? idx + 1 : idx - 1;
+      if (targetIdx < 0 || targetIdx >= list.length) return prev;
+      const [moved] = list.splice(idx, 1);
+      list.splice(targetIdx, 0, moved);
+      return { ...prev, customLayers: list };
+    });
+  };
+
+  const handleToggleCustomLayerVisibility = (layerId) => {
+    setStoryLayout((prev) => ({
+      ...prev,
+      customLayers: getCustomLayers().map((l) =>
+        l.id === layerId ? { ...l, hidden: !l.hidden } : l
+      )
+    }));
+  };
+
+  const handleAssignItemToLayer = (itemKey, targetLayerId) => {
+    setStoryLayout((prev) => ({
+      ...prev,
+      itemLayerMap: { ...(prev.itemLayerMap || {}), [itemKey]: targetLayerId }
+    }));
+  };
+
+  const isLayerHidden = (key) => {
+    if (Array.isArray(storyLayout.hiddenLayers) && storyLayout.hiddenLayers.includes(key)) {
+      return true;
+    }
+    const layerId = getItemLayerId(key);
+    const layer = getCustomLayers().find((l) => l.id === layerId);
+    return Boolean(layer?.hidden);
+  };
 
   const toggleLayerVisibility = (key) => {
     setStoryLayout((prev) => {
@@ -282,8 +384,11 @@ export const CreateStatusModal = ({
   };
 
   const getLayerZ = (key) => {
-    const idx = getFullLayerOrder().indexOf(key);
-    return (idx >= 0 ? idx : 0) + 1;
+    const layers = getCustomLayers();
+    const layerId = getItemLayerId(key);
+    const layerIdx = Math.max(0, layers.findIndex((l) => l.id === layerId));
+    const subIdx = Math.max(0, getFullLayerOrder().indexOf(key));
+    return (layerIdx + 1) * 10 + subIdx + 1;
   };
 
   const getLayerFlexOrder = (key) => {
@@ -543,6 +648,10 @@ export const CreateStatusModal = ({
       setSelectedTileIdx(0);
       setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
       setShowMediaAdjust(true);
+      setStoryLayout((prev) => ({
+        ...prev,
+        itemLayerMap: { ...(prev.itemLayerMap || {}), media: getActiveLayerId() }
+      }));
       setActiveToolbar('none');
     } catch (err) {
       setError(err.message || 'Failed to upload story image(s).');
@@ -563,6 +672,10 @@ export const CreateStatusModal = ({
       setStoryMediaType('video');
       setStorySpriteGrid(null);
       setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
+      setStoryLayout((prev) => ({
+        ...prev,
+        itemLayerMap: { ...(prev.itemLayerMap || {}), media: getActiveLayerId() }
+      }));
       setActiveToolbar('none');
     } catch (err) {
       setError(err.message || 'Failed to upload story video.');
@@ -1161,7 +1274,7 @@ export const CreateStatusModal = ({
           </div>
         )}
         {/* Top Studio Bar */}
-        <div className="space-y-1.5 text-white relative z-30 min-w-0 pt-[env(safe-area-inset-top)]">
+        <div className="space-y-1.5 text-white relative z-[70] min-w-0 pt-[env(safe-area-inset-top)]">
           {/* Header row: Close / Discard on left, + Text & Toggle Tools on right */}
           <div className="flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-1.5 shrink-0">
@@ -1258,11 +1371,22 @@ export const CreateStatusModal = ({
 
                 <button
                   type="button"
-                  onClick={() => setHasPoll((prev) => !prev)}
+                  onClick={() =>
+                    setHasPoll((prev) => {
+                      const next = !prev;
+                      if (next) {
+                        setStoryLayout((l) => ({
+                          ...l,
+                          itemLayerMap: { ...(l.itemLayerMap || {}), poll: getActiveLayerId() }
+                        }));
+                      }
+                      return next;
+                    })
+                  }
                   className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
                     hasPoll ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                   }`}
-                  title={hasPoll ? 'Remove Poll' : 'Add Poll to Status'}
+                  title={hasPoll ? 'Remove Poll' : 'Add Poll to Active Layer'}
                 >
                   <Vote className="w-4 h-4" />
                 </button>
@@ -1340,7 +1464,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Background Gradients & Colors */}
         {activeToolbar === 'bg' && (
-          <div className="absolute top-[116px] inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
+          <div className="absolute top-[116px] inset-x-4 z-[80] p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <div className="flex items-center space-x-1">
                 <button
@@ -1590,7 +1714,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Story Media (Multi-image Grid or Video) */}
         {activeToolbar === 'media' && canStoryMedia && (
-          <div className="absolute top-[116px] inset-x-4 z-40 p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+          <div className="absolute top-[116px] inset-x-4 z-[80] p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <span className="font-bold flex items-center gap-1.5"><ImageIcon className="w-3.5 h-3.5 text-accent" /> Story Photo(s) &amp; Video</span>
               <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
@@ -1641,7 +1765,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Audio / Direct Sound URL / YouTube Song */}
         {activeToolbar === 'audio' && canStoryAudio && (
-          <div className="absolute top-[116px] inset-x-4 z-40 p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+          <div className="absolute top-[116px] inset-x-4 z-[80] p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <span className="font-bold flex items-center gap-1.5"><Volume2 className="w-3.5 h-3.5 text-accent" /> Story Audio &amp; Music</span>
               <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
@@ -1799,7 +1923,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Text Color & Gradients */}
         {activeToolbar === 'text' && (
-          <div className="absolute top-[116px] inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
+          <div className="absolute top-[116px] inset-x-4 z-[80] p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <div className="flex items-center space-x-1">
                 <button
@@ -2014,19 +2138,30 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Layers, Full-Screen & Drag Arrange */}
         {activeToolbar === 'layers' && (
-          <div className="absolute top-[116px] inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+          <div className="absolute top-[116px] inset-x-4 z-[80] p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <span className="font-bold flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-accent" />
-                <span>Layers &amp; Visibility</span>
+                <span>Layers ({getCustomLayers().length})</span>
               </span>
-              <button
-                type="button"
-                onClick={() => setActiveToolbar('none')}
-                className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleAddCustomLayer}
+                  className="px-2 py-1 rounded-lg bg-accent bg-accent-hover text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer transition"
+                  title="Create a new separate layer"
+                >
+                  <Plus className="w-3 h-3 stroke-[2.5]" />
+                  <span>New Layer</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveToolbar('none')}
+                  className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             {storyMediaUrl && (
@@ -2035,7 +2170,7 @@ export const CreateStatusModal = ({
                 onClick={() =>
                   setStoryLayout((prev) => ({ ...prev, mediaFullScreen: !prev.mediaFullScreen }))
                 }
-                className={`w-full px-3 py-2 rounded-xl font-semibold flex items-center justify-between border cursor-pointer transition ${
+                className={`w-full px-3 py-1.5 rounded-xl font-semibold flex items-center justify-between border cursor-pointer transition ${
                   storyLayout.mediaFullScreen
                     ? 'bg-accent-light border-accent text-white'
                     : 'bg-white/10 border-white/15 text-white hover:bg-white/15'
@@ -2049,79 +2184,127 @@ export const CreateStatusModal = ({
               </button>
             )}
 
-            <div className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
-              <p className="text-[10px] text-white/60 font-semibold">Layer Stack (Top = Front / Most Visible)</p>
-              {[...getFullLayerOrder()]
-                .filter((key) => {
-                  if (key === 'media') return Boolean(storyMediaUrl);
-                  if (key === 'poll') return Boolean(hasPoll);
-                  return true;
-                })
-                .reverse()
-                .map((key, revIdx, arr) => {
-                  const extraLayer = extraTextLayers.find((t) => t.id === key);
-                  const label = key === 'media'
-                    ? 'Media (Photo/Video)'
-                    : key === 'text'
-                    ? 'Main Text / Caption'
-                    : key === 'poll'
-                    ? 'Poll Widget'
-                    : `Text: "${(extraLayer?.text || 'Empty').slice(0, 18)}"`;
-                  const hidden = isLayerHidden(key);
-                  const isSelText = (key === 'text' && selectedTextId === null) || (extraLayer && selectedTextId === key);
-                  const canUp = revIdx > 0;
-                  const canDown = revIdx < arr.length - 1;
-                  return (
-                    <div
-                      key={key}
-                      onClick={() => {
-                        if (key === 'text') setSelectedTextId(null);
-                        else if (extraLayer) setSelectedTextId(key);
-                      }}
-                      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border transition cursor-pointer ${
-                        isSelText && extraTextLayers.length > 0
-                          ? 'bg-accent-light border-accent-subtle'
-                          : 'bg-white/10 border-white/10'
-                      } ${hidden ? 'opacity-50' : ''}`}
-                    >
-                      <span className="font-semibold text-[11px] truncate flex-1">{label}</span>
+            {/* Real Layer Stack (Top = highest z-index, Bottom = lowest z-index) */}
+            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+              <p className="text-[10px] text-white/60 font-semibold">
+                Select a layer, then add Poll / Text / Media to it. Top layer renders on top.
+              </p>
+              {[...getCustomLayers()].reverse().map((layer, revIdx, arr) => {
+                const isActive = getActiveLayerId() === layer.id;
+                const canUp = revIdx > 0;
+                const canDown = revIdx < arr.length - 1;
+                const itemsOnLayer = getFullLayerOrder().filter((k) => {
+                  if (k === 'media' && !storyMediaUrl) return false;
+                  if (k === 'poll' && !hasPoll) return false;
+                  return getItemLayerId(k) === layer.id;
+                });
+
+                return (
+                  <div
+                    key={layer.id}
+                    onClick={() => setStoryLayout((prev) => ({ ...prev, activeLayerId: layer.id }))}
+                    className={`p-2 rounded-xl border transition cursor-pointer space-y-1.5 ${
+                      isActive
+                        ? 'bg-accent-light border-accent shadow-sm'
+                        : 'bg-white/10 border-white/10 hover:bg-white/15'
+                    } ${layer.hidden ? 'opacity-55' : ''}`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${isActive ? 'bg-accent' : 'bg-white/30'}`} />
+                        <span className="font-bold text-[11px] truncate">{layer.name}</span>
+                        {isActive && (
+                          <span className="px-1.5 py-0.5 rounded bg-white/15 text-[9px] font-bold uppercase shrink-0">
+                            Active
+                          </span>
+                        )}
+                      </div>
                       <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
-                          onClick={() => toggleLayerVisibility(key)}
+                          onClick={() => handleToggleCustomLayerVisibility(layer.id)}
                           className={`p-1 rounded-lg transition cursor-pointer ${
-                            hidden ? 'bg-rose-500/25 text-rose-200' : 'bg-white/10 hover:bg-white/25 text-white'
+                            layer.hidden ? 'bg-rose-500/25 text-rose-200' : 'bg-white/10 hover:bg-white/25 text-white'
                           }`}
-                          title={hidden ? 'Show layer' : 'Hide layer'}
+                          title={layer.hidden ? 'Show layer' : 'Hide layer'}
                         >
-                          {hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                          {layer.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                         </button>
                         <button
                           type="button"
                           disabled={!canUp}
-                          onClick={() => moveLayer(key, 'up')}
+                          onClick={() => handleMoveCustomLayer(layer.id, 'up')}
                           className="p-1 rounded-lg bg-white/10 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
-                          title="Bring Forward (higher visibility)"
+                          title="Move layer UP (in front)"
                         >
                           <ArrowUp className="w-3 h-3" />
                         </button>
                         <button
                           type="button"
                           disabled={!canDown}
-                          onClick={() => moveLayer(key, 'down')}
+                          onClick={() => handleMoveCustomLayer(layer.id, 'down')}
                           className="p-1 rounded-lg bg-white/10 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
-                          title="Send Backward"
+                          title="Move layer DOWN (behind)"
                         >
                           <ArrowDown className="w-3 h-3" />
                         </button>
+                        {getCustomLayers().length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomLayer(layer.id)}
+                            className="p-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 cursor-pointer"
+                            title="Delete layer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
                       </div>
                     </div>
-                  );
-                })}
+
+                    {/* Items currently living inside this layer + quick move-to-layer dropdown */}
+                    {itemsOnLayer.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                        {itemsOnLayer.map((key) => {
+                          const extra = extraTextLayers.find((t) => t.id === key);
+                          const label = key === 'media'
+                            ? 'Media'
+                            : key === 'text'
+                            ? 'Main Text'
+                            : key === 'poll'
+                            ? 'Poll'
+                            : `Txt: ${(extra?.text || 'Empty').slice(0, 10)}`;
+                          return (
+                            <div
+                              key={key}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-black/45 border border-white/15 text-[9px]"
+                            >
+                              <span className="font-semibold text-white/90">{label}</span>
+                              {getCustomLayers().length > 1 && (
+                                <select
+                                  value={layer.id}
+                                  onChange={(e) => handleAssignItemToLayer(key, e.target.value)}
+                                  className="bg-transparent text-white/70 outline-none cursor-pointer text-[9px]"
+                                  title="Move item to another layer"
+                                >
+                                  {getCustomLayers().map((opt) => (
+                                    <option key={opt.id} value={opt.id} className="bg-slate-900 text-white">
+                                      → {opt.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             <div className="flex items-center justify-between pt-1 border-t border-white/10 text-[10px] text-white/65">
-              <span>Drag any layer freely on canvas.</span>
+              <span>Drag items freely anywhere on canvas.</span>
               <button
                 type="button"
                 onClick={() =>
@@ -2393,19 +2576,28 @@ export const CreateStatusModal = ({
           {/* Independent Movable Extra Text Layers */}
           {extraTextLayers.filter((layer) => !isLayerHidden(layer.id)).map((layer) => {
             const isSel = selectedTextId === layer.id;
+            const isEditing = editingTextId === layer.id;
             const fontObj = FONTS.find((f) => f.id === layer.font) || FONTS[0];
             return (
               <div
                 key={layer.id}
-                onPointerDown={(e) => startExtraTextDrag(layer, e)}
+                onPointerDown={(e) => {
+                  if (isEditing && e.target?.tagName === 'INPUT') return;
+                  startExtraTextDrag(layer, e);
+                }}
                 onClick={(e) => {
                   e.stopPropagation();
                   setSelectedTextId(layer.id);
                 }}
-                className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 min-w-[120px] max-w-[85%] px-2.5 py-1.5 rounded-xl cursor-grab active:cursor-grabbing touch-none transition ${
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedTextId(layer.id);
+                  setEditingTextId(layer.id);
+                }}
+                className={`absolute left-1/2 top-1/2 min-w-[130px] max-w-[85%] px-3 py-2 rounded-xl cursor-grab active:cursor-grabbing touch-none transition ${
                   isSel
-                    ? 'ring-2 ring-white bg-black/40 backdrop-blur-sm shadow-xl'
-                    : 'hover:ring-1 hover:ring-white/40 bg-black/15'
+                    ? 'ring-2 ring-white bg-black/45 backdrop-blur-sm shadow-xl'
+                    : 'hover:ring-1 hover:ring-white/40 bg-black/20'
                 }`}
                 style={{
                   zIndex: getLayerZ(layer.id),
@@ -2413,14 +2605,35 @@ export const CreateStatusModal = ({
                 }}
               >
                 {isSel && (
-                  <div className="absolute -top-6 right-0 flex items-center gap-1 z-40">
+                  <div className="absolute -top-7 left-1/2 -translate-x-1/2 flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-black/80 backdrop-blur-md border border-white/20 shadow-lg z-[5]">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => startExtraTextDrag(layer, e)}
+                      className="p-1 rounded text-white/90 hover:bg-white/20 cursor-grab active:cursor-grabbing touch-none"
+                      title="Drag to move anywhere"
+                    >
+                      <Move className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingTextId((prev) => (prev === layer.id ? null : layer.id));
+                      }}
+                      className={`p-1 rounded cursor-pointer transition ${
+                        isEditing ? 'bg-accent text-white' : 'text-white/90 hover:bg-white/20'
+                      }`}
+                      title={isEditing ? 'Done typing (drag mode)' : 'Edit text'}
+                    >
+                      <Type className="w-3 h-3" />
+                    </button>
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         setActiveToolbar('text');
                       }}
-                      className="p-1 rounded-md bg-accent text-white shadow cursor-pointer"
+                      className="p-1 rounded bg-accent text-white shadow cursor-pointer"
                       title="Style this text box"
                     >
                       <Sparkles className="w-3 h-3" />
@@ -2431,7 +2644,7 @@ export const CreateStatusModal = ({
                         e.stopPropagation();
                         handleRemoveTextLayer(layer.id);
                       }}
-                      className="p-1 rounded-md bg-rose-600/90 hover:bg-rose-500 text-white shadow cursor-pointer"
+                      className="p-1 rounded bg-rose-600/90 hover:bg-rose-500 text-white shadow cursor-pointer"
                       title="Delete text box"
                     >
                       <Trash2 className="w-3 h-3" />
@@ -2441,7 +2654,21 @@ export const CreateStatusModal = ({
                 <input
                   type="text"
                   value={layer.text}
-                  onFocus={() => setSelectedTextId(layer.id)}
+                  readOnly={!isEditing}
+                  autoFocus={isEditing}
+                  onFocus={() => {
+                    if (layer.text === 'Tap to edit') {
+                      setStoryLayout((prev) => ({
+                        ...prev,
+                        textLayers: (prev.textLayers || []).map((t) =>
+                          t.id === layer.id ? { ...t, text: '' } : t
+                        )
+                      }));
+                    }
+                  }}
+                  onBlur={() => {
+                    if (editingTextId === layer.id) setEditingTextId(null);
+                  }}
                   onChange={(e) =>
                     setStoryLayout((prev) => ({
                       ...prev,
@@ -2450,8 +2677,10 @@ export const CreateStatusModal = ({
                       )
                     }))
                   }
-                  placeholder="Type text..."
-                  className={`w-full bg-transparent text-center outline-none placeholder-white/50 ${fontObj.class}`}
+                  placeholder={isEditing ? 'Type your text...' : 'Double-tap to edit'}
+                  className={`w-full bg-transparent text-center outline-none placeholder-white/50 ${
+                    isEditing ? 'cursor-text select-text' : 'cursor-grab active:cursor-grabbing select-none pointer-events-none'
+                  } ${fontObj.class}`}
                   style={{
                     fontSize: `${layer.fontSize || 22}px`,
                     ...getStoryTextStyle({
@@ -2592,7 +2821,7 @@ export const CreateStatusModal = ({
             return (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-3 inset-x-2 z-[60] p-2.5 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/25 shadow-2xl space-y-2 text-[10px] text-white pointer-events-auto animate-card-in"
+                className="absolute bottom-3 inset-x-2 z-[90] p-2.5 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/25 shadow-2xl space-y-2 text-[10px] text-white pointer-events-auto animate-card-in"
                 style={{
                   transform: `translate3d(${adjustPanelPos.x}px, ${adjustPanelPos.y}px, 0)`
                 }}
@@ -2753,7 +2982,7 @@ export const CreateStatusModal = ({
           })()}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/15 relative z-30 select-none">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/15 relative z-[70] select-none">
           <div className="flex items-center gap-1.5 flex-wrap">
             {businessId ? (
               <div className="flex items-center space-x-1.5 px-2.5 py-1 bg-black/40 rounded-xl text-white text-xs font-medium border border-white/20">
@@ -2827,7 +3056,7 @@ export const CreateStatusModal = ({
         {lifeSheetOpen && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute inset-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-2xl rounded-3xl p-5 flex flex-col justify-between animate-in fade-in zoom-in-95 duration-150 text-slate-900 dark:text-white"
+            className="absolute inset-0 z-[95] bg-white/95 dark:bg-slate-950/95 backdrop-blur-2xl rounded-3xl p-5 flex flex-col justify-between animate-in fade-in zoom-in-95 duration-150 text-slate-900 dark:text-white"
           >
             <div>
               <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
@@ -2942,7 +3171,7 @@ export const CreateStatusModal = ({
         {privacySheetOpen && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="pulse-adaptive-surface absolute inset-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-2xl rounded-3xl p-5 flex flex-col justify-between animate-in fade-in zoom-in-95 duration-150 text-slate-900 dark:text-white"
+            className="pulse-adaptive-surface absolute inset-0 z-[95] bg-white/95 dark:bg-slate-950/95 backdrop-blur-2xl rounded-3xl p-5 flex flex-col justify-between animate-in fade-in zoom-in-95 duration-150 text-slate-900 dark:text-white"
           >
             <div>
               <div className="flex items-center justify-between pb-3 border-b border-slate-800">
@@ -3226,6 +3455,10 @@ export const CreateStatusModal = ({
               setStorySpriteGrid(null);
               setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
               setShowMediaAdjust(false);
+              setStoryLayout((prev) => ({
+                ...prev,
+                itemLayerMap: { ...(prev.itemLayerMap || {}), media: getActiveLayerId() }
+              }));
             } else {
               const parsed = parseCssImageUrl(resultUrl);
               setStoryMediaUrl(parsed.cleanUrl);
