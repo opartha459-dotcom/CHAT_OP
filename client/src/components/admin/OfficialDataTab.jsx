@@ -10,9 +10,11 @@ import {
   Mail,
   Phone,
   Sparkles,
-  MessageSquare
+  MessageSquare,
+  Sliders
 } from 'lucide-react';
 import { OfficialContactSettingsCard } from './OfficialContactSettingsCard';
+import { ImageCropModal, parseCssImageUrl } from '../common/ImageCropModal';
 import { getTabCache, setTabCache } from '../../utils/tabCache';
 
 export const OfficialDataTab = ({ authHeaders, showMsg, token }) => {
@@ -32,6 +34,7 @@ export const OfficialDataTab = ({ authHeaders, showMsg, token }) => {
   const [loading, setLoading] = useState(!cachedOfficial);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarAdjustOpen, setAvatarAdjustOpen] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const fileRef = useRef(null);
@@ -273,6 +276,17 @@ export const OfficialDataTab = ({ authHeaders, showMsg, token }) => {
                     {uploadingAvatar ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4 text-indigo-400" />}
                     <span>{uploadingAvatar ? 'Uploading...' : 'Upload Logo'}</span>
                   </button>
+                  {form.avatar && (
+                    <button
+                      type="button"
+                      onClick={() => setAvatarAdjustOpen(true)}
+                      className="px-3.5 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                      title="Adjust zoom, position & rotation with CSS (no re-upload)"
+                    >
+                      <Sliders className="w-4 h-4" />
+                      <span>Adjust</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -371,14 +385,17 @@ export const OfficialDataTab = ({ authHeaders, showMsg, token }) => {
             </div>
             <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
               <div className="flex items-center gap-3">
-                <img
-                  src={form.avatar || '/icons/icon-192.png'}
-                  alt="Official preview"
-                  onError={(e) => {
-                    e.currentTarget.src = '/icons/icon-192.png';
-                  }}
-                  className="w-12 h-12 rounded-2xl object-cover ring-2 ring-indigo-500/40 bg-slate-800"
-                />
+                <div className="w-12 h-12 rounded-2xl overflow-hidden ring-2 ring-indigo-500/40 bg-slate-800 shrink-0">
+                  <img
+                    src={parseCssImageUrl(form.avatar).cleanUrl || '/icons/icon-192.png'}
+                    alt="Official preview"
+                    onError={(e) => {
+                      e.currentTarget.src = '/icons/icon-192.png';
+                    }}
+                    className="w-full h-full object-cover"
+                    style={parseCssImageUrl(form.avatar).style}
+                  />
+                </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="font-bold text-sm text-white truncate">{form.nickname || 'PulseChat'}</span>
@@ -401,6 +418,18 @@ export const OfficialDataTab = ({ authHeaders, showMsg, token }) => {
 
       {/* Reused Official Contact & Support Line Card */}
       <OfficialContactSettingsCard authHeaders={authHeaders} showFeedback={showMsg} />
+
+      <ImageCropModal
+        isOpen={avatarAdjustOpen}
+        onClose={() => setAvatarAdjustOpen(false)}
+        imageSrc={form.avatar}
+        initialAspectRatio="1:1"
+        token={token}
+        title="Adjust Official Avatar / Logo"
+        onCropComplete={(adjustedUrl) => {
+          if (adjustedUrl) setForm((p) => ({ ...p, avatar: adjustedUrl }));
+        }}
+      />
     </div>
   );
 };

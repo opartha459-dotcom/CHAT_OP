@@ -135,8 +135,45 @@ export const StatusProvider = ({ children }) => {
       }
     };
 
+    const handleStoryUpdated = (payload) => {
+      const updated = payload?.story || payload?.status;
+      const updatedId = (updated?._id || payload?.statusId)?.toString();
+      if (!updatedId || !updated) {
+        fetchFeed();
+        return;
+      }
+      setFeed((prevFeed) =>
+        prevFeed.map((group) => {
+          const statuses = group.statuses || [];
+          if (!statuses.some((s) => s._id?.toString() === updatedId)) return group;
+          return {
+            ...group,
+            user:
+              updated.isAdminStory && updated.officialAuthorName
+                ? {
+                    ...group.user,
+                    nickname: updated.officialAuthorName,
+                    avatar: updated.officialAuthorAvatar || group.user?.avatar
+                  }
+                : group.user,
+            statuses: statuses.map((s) =>
+              s._id?.toString() === updatedId
+                ? {
+                    ...s,
+                    ...updated,
+                    hasViewed: s.hasViewed // Preserve viewer's own seen/unseen state
+                  }
+                : s
+            )
+          };
+        })
+      );
+    };
+
     socket.on('status:new', handleFeedUpdate);
     socket.on('status:deleted', handleFeedUpdate);
+    socket.on('status:updated', handleStoryUpdated);
+    socket.on('status:admin_story_updated', handleStoryUpdated);
     socket.on('status:viewed_by_me', handleSelfViewed);
     socket.on('status:reaction', handleFeedUpdate);
     socket.on('status:poll_voted', handleFeedUpdate);
@@ -147,6 +184,8 @@ export const StatusProvider = ({ children }) => {
     return () => {
       socket.off('status:new', handleFeedUpdate);
       socket.off('status:deleted', handleFeedUpdate);
+      socket.off('status:updated', handleStoryUpdated);
+      socket.off('status:admin_story_updated', handleStoryUpdated);
       socket.off('status:viewed_by_me', handleSelfViewed);
       socket.off('status:reaction', handleFeedUpdate);
       socket.off('status:poll_voted', handleFeedUpdate);

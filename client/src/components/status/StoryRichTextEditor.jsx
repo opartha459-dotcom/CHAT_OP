@@ -455,154 +455,10 @@ export const StoryRichTextEditor = ({
       className={`relative w-full flex flex-col justify-between ${className}`}
       style={containerStyle}
     >
-      {/* ─── Top Action Formatting Bar (Desktop & Touch) ─── */}
-      {showToolbar && (
+      {/* ─── Floating Formatting & Alignment Toolbar (appears only when text is selected) ─── */}
+      {showToolbar && floatingToolbar.show && (
         <div
-          className="w-full flex items-center justify-between flex-wrap gap-1 px-3 py-1.5 bg-black/55 backdrop-blur-xl border border-white/20 text-white z-30 select-none text-xs rounded-2xl shadow-lg shrink-0 mb-2"
-          onMouseDown={(e) => {
-            // Prevent stealing focus from editor
-            e.preventDefault();
-          }}
-        >
-        <div className="flex items-center space-x-1">
-          {/* Bold */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('bold')}
-            className={`p-1.5 rounded-lg transition hover:bg-white/20 cursor-pointer ${
-              activeFormats.bold ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-200'
-            }`}
-            title="Bold"
-          >
-            <Bold className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Italic */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('italic')}
-            className={`p-1.5 rounded-lg transition hover:bg-white/20 cursor-pointer ${
-              activeFormats.italic ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-200'
-            }`}
-            title="Italic"
-          >
-            <Italic className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Underline */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('underline')}
-            className={`p-1.5 rounded-lg transition hover:bg-white/20 cursor-pointer ${
-              activeFormats.underline ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-200'
-            }`}
-            title="Underline"
-          >
-            <Underline className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Strikethrough */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('strikeThrough')}
-            className={`p-1.5 rounded-lg transition hover:bg-white/20 cursor-pointer ${
-              activeFormats.strike ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-200'
-            }`}
-            title="Strikethrough"
-          >
-            <Strikethrough className="w-3.5 h-3.5" />
-          </button>
-
-          <div className="w-[1px] h-4 bg-white/20 mx-1" />
-
-          {/* Text Alignment */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('justifyLeft')}
-            className="p-1.5 rounded-lg transition hover:bg-white/20 text-slate-200 cursor-pointer"
-            title="Align Left"
-          >
-            <AlignLeft className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('justifyCenter')}
-            className="p-1.5 rounded-lg transition hover:bg-white/20 text-slate-200 cursor-pointer"
-            title="Align Center"
-          >
-            <AlignCenter className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('justifyRight')}
-            className="p-1.5 rounded-lg transition hover:bg-white/20 text-slate-200 cursor-pointer"
-            title="Align Right"
-          >
-            <AlignRight className="w-3.5 h-3.5" />
-          </button>
-
-          <div className="w-[1px] h-4 bg-white/20 mx-1" />
-
-          {/* Lists */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('insertUnorderedList')}
-            className="p-1.5 rounded-lg transition hover:bg-white/20 text-slate-200 cursor-pointer"
-            title="Bulleted List"
-          >
-            <List className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('insertOrderedList')}
-            className="p-1.5 rounded-lg transition hover:bg-white/20 text-slate-200 cursor-pointer"
-            title="Numbered List"
-          >
-            <ListOrdered className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Hyperlink & Format Clearing */}
-        <div className="flex items-center space-x-1">
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={handleOpenLinkModal}
-            className={`p-1.5 rounded-lg transition hover:bg-white/20 flex items-center space-x-1 cursor-pointer ${
-              activeFormats.hasLink || activeMenu === 'link' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-200'
-            }`}
-            title="Insert Hyperlink"
-          >
-            <LinkIcon className="w-3.5 h-3.5" />
-            <span className="text-[10px] font-semibold hidden sm:inline">Link</span>
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={handleClearFormat}
-            className="p-1.5 rounded-lg transition hover:bg-white/20 text-slate-300 hover:text-white cursor-pointer"
-            title="Clear Formatting"
-          >
-            <RemoveFormatting className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-      )}
-
-      {/* ─── Floating Formatting Toolbar on Text Selection ─── */}
-      {floatingToolbar.show && (
-        <div
-          className="absolute z-50 flex items-center bg-[#130E24]/95 backdrop-blur-2xl border border-white/25 rounded-2xl px-2.5 py-1.5 shadow-2xl space-x-1 animate-in fade-in zoom-in-95 duration-150 select-none text-white text-xs"
+          className="absolute z-50 flex items-center justify-center flex-wrap gap-0.5 max-w-[96%] bg-[#130E24]/95 backdrop-blur-2xl border border-white/25 rounded-2xl px-2 py-1.5 shadow-2xl animate-in fade-in zoom-in-95 duration-150 select-none text-white text-xs"
           style={{
             top: `${floatingToolbar.top}px`,
             left: `${floatingToolbar.left}px`,
@@ -619,7 +475,7 @@ export const StoryRichTextEditor = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execFormat('bold')}
             className={`p-1.5 rounded-xl transition cursor-pointer hover:bg-white/20 ${
-              activeFormats.bold ? 'bg-indigo-600 text-white' : 'text-slate-200'
+              activeFormats.bold ? 'bg-accent text-white' : 'text-slate-200'
             }`}
             title="Bold"
           >
@@ -632,7 +488,7 @@ export const StoryRichTextEditor = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execFormat('italic')}
             className={`p-1.5 rounded-xl transition cursor-pointer hover:bg-white/20 ${
-              activeFormats.italic ? 'bg-indigo-600 text-white' : 'text-slate-200'
+              activeFormats.italic ? 'bg-accent text-white' : 'text-slate-200'
             }`}
             title="Italic"
           >
@@ -645,7 +501,7 @@ export const StoryRichTextEditor = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execFormat('underline')}
             className={`p-1.5 rounded-xl transition cursor-pointer hover:bg-white/20 ${
-              activeFormats.underline ? 'bg-indigo-600 text-white' : 'text-slate-200'
+              activeFormats.underline ? 'bg-accent text-white' : 'text-slate-200'
             }`}
             title="Underline"
           >
@@ -658,14 +514,65 @@ export const StoryRichTextEditor = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execFormat('strikeThrough')}
             className={`p-1.5 rounded-xl transition cursor-pointer hover:bg-white/20 ${
-              activeFormats.strike ? 'bg-indigo-600 text-white' : 'text-slate-200'
+              activeFormats.strike ? 'bg-accent text-white' : 'text-slate-200'
             }`}
             title="Strikethrough"
           >
             <Strikethrough className="w-3.5 h-3.5" />
           </button>
 
-          <div className="w-[1px] h-4 bg-white/20 mx-1" />
+          <div className="w-[1px] h-4 bg-white/20 mx-0.5" />
+
+          {/* Text Alignment */}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execFormat('justifyLeft')}
+            className="p-1.5 rounded-xl transition hover:bg-white/20 text-slate-200 cursor-pointer"
+            title="Align Left"
+          >
+            <AlignLeft className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execFormat('justifyCenter')}
+            className="p-1.5 rounded-xl transition hover:bg-white/20 text-slate-200 cursor-pointer"
+            title="Align Center"
+          >
+            <AlignCenter className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execFormat('justifyRight')}
+            className="p-1.5 rounded-xl transition hover:bg-white/20 text-slate-200 cursor-pointer"
+            title="Align Right"
+          >
+            <AlignRight className="w-3.5 h-3.5" />
+          </button>
+
+          {/* Lists */}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execFormat('insertUnorderedList')}
+            className="p-1.5 rounded-xl transition hover:bg-white/20 text-slate-200 cursor-pointer"
+            title="Bulleted List"
+          >
+            <List className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execFormat('insertOrderedList')}
+            className="p-1.5 rounded-xl transition hover:bg-white/20 text-slate-200 cursor-pointer"
+            title="Numbered List"
+          >
+            <ListOrdered className="w-3.5 h-3.5" />
+          </button>
+
+          <div className="w-[1px] h-4 bg-white/20 mx-0.5" />
 
           {/* Font Size Menu Trigger */}
           <div className="relative">
@@ -674,7 +581,7 @@ export const StoryRichTextEditor = ({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setActiveMenu(activeMenu === 'fontSize' ? null : 'fontSize')}
               className={`p-1.5 rounded-xl transition cursor-pointer hover:bg-white/20 flex items-center space-x-0.5 ${
-                activeMenu === 'fontSize' ? 'bg-indigo-600 text-white' : 'text-slate-200'
+                activeMenu === 'fontSize' ? 'bg-accent text-white' : 'text-slate-200'
               }`}
               title="Font Size"
             >
@@ -697,7 +604,7 @@ export const StoryRichTextEditor = ({
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => applyFontSize(fs.size)}
-                    className="px-2.5 py-1 text-left text-xs text-white hover:bg-violet-600 rounded-lg transition cursor-pointer font-medium"
+                    className="px-2.5 py-1 text-left text-xs text-white hover:bg-accent rounded-lg transition cursor-pointer font-medium"
                   >
                     {fs.label}
                   </button>
@@ -713,7 +620,7 @@ export const StoryRichTextEditor = ({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setActiveMenu(activeMenu === 'color' ? null : 'color')}
               className={`p-1.5 rounded-xl transition cursor-pointer hover:bg-white/20 flex items-center space-x-0.5 ${
-                activeMenu === 'color' ? 'bg-indigo-600 text-white' : 'text-slate-200'
+                activeMenu === 'color' ? 'bg-accent text-white' : 'text-slate-200'
               }`}
               title="Text Color"
             >
@@ -768,7 +675,7 @@ export const StoryRichTextEditor = ({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setActiveMenu(activeMenu === 'highlight' ? null : 'highlight')}
               className={`p-1.5 rounded-xl transition cursor-pointer hover:bg-white/20 flex items-center space-x-0.5 ${
-                activeMenu === 'highlight' ? 'bg-indigo-600 text-white' : 'text-slate-200'
+                activeMenu === 'highlight' ? 'bg-accent text-white' : 'text-slate-200'
               }`}
               title="Highlight Glow"
             >
@@ -826,7 +733,7 @@ export const StoryRichTextEditor = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={handleOpenLinkModal}
             className={`p-1.5 rounded-xl transition cursor-pointer hover:bg-white/20 ${
-              activeFormats.hasLink ? 'bg-sky-600 text-white' : 'text-slate-200'
+              activeFormats.hasLink ? 'bg-accent text-white' : 'text-slate-200'
             }`}
             title="Attach Link"
           >

@@ -34,6 +34,7 @@ import { StoryRing } from '../common/StoryRing';
 import { getStoryTextStyle } from '../../utils/storyStyles';
 import { autolinkStoryHtml, getPlainTextFromHtml } from '../../utils/storyRichText';
 import { getSpriteTileFrameStyle } from '../../utils/imageSpritePacker';
+import { parseCssImageUrl } from '../common/ImageCropModal';
 import {
   getYouTubeEmbedUrl,
   startBuiltInTrack,
@@ -1118,13 +1119,11 @@ export const StatusViewerModal = ({
     Number(activeStatus.spriteGrid?.atlasWidth) > 0 &&
     Number(activeStatus.spriteGrid?.atlasHeight) > 0;
   const activeAudio = activeStatus.audio?.url ? activeStatus.audio : null;
-  const containerBgStyle = activeStatus.backgroundImageUrl
-    ? {
-        backgroundImage: `linear-gradient(rgba(0,0,0,0.42), rgba(0,0,0,0.52)), url("${activeStatus.backgroundImageUrl}")`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center'
-      }
-    : { background: bgStyle };
+  const parsedBgImg = parseCssImageUrl(activeStatus.backgroundImageUrl);
+  const parsedFgMedia = parseCssImageUrl(activeStatus.mediaUrl);
+  const containerBgStyle = !activeStatus.backgroundImageUrl
+    ? { background: bgStyle }
+    : { backgroundColor: '#09090b' };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/95 backdrop-blur-xl animate-in fade-in duration-200 select-none overscroll-none">
@@ -1143,6 +1142,21 @@ export const StatusViewerModal = ({
           handleNext();
         }}
       >
+        {/* Background Image Layer with CSS Adjust Support */}
+        {parsedBgImg.cleanUrl && (
+          <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
+            <img
+              src={parsedBgImg.cleanUrl}
+              alt=""
+              className="w-full h-full object-cover"
+              style={parsedBgImg.style}
+            />
+            <div
+              className="absolute inset-0"
+              style={{ background: 'linear-gradient(rgba(0,0,0,0.42), rgba(0,0,0,0.52))' }}
+            />
+          </div>
+        )}
         {/* Top Segmented Progress Bars */}
         <div className="flex items-center space-x-1.5 relative z-30">
           {statuses.map((s, idx) => {
@@ -1409,7 +1423,7 @@ export const StatusViewerModal = ({
               ) : (
                 <div className={mediaFull ? 'w-full h-full overflow-hidden flex items-center justify-center' : 'overflow-hidden rounded-2xl shadow-xl max-w-full max-h-[52dvh] sm:max-h-[420px] flex items-center justify-center'}>
                   <img
-                    src={activeStatus.mediaUrl}
+                    src={parsedFgMedia.cleanUrl || activeStatus.mediaUrl}
                     alt="Status media"
                     className={mediaFull ? 'w-full h-full object-cover pointer-events-none' : 'max-w-full max-h-[52dvh] sm:max-h-[420px] w-auto h-auto object-contain rounded-2xl pointer-events-none'}
                     style={
@@ -1417,7 +1431,7 @@ export const StatusViewerModal = ({
                         ? {
                             transform: `translate(${activeStatus.mediaTransform.x || 0}%, ${activeStatus.mediaTransform.y || 0}%) scale(${activeStatus.mediaTransform.scale || 1}) rotate(${activeStatus.mediaTransform.rotate || 0}deg)`
                           }
-                        : undefined
+                        : parsedFgMedia.style
                     }
                     onError={() => setMediaError(true)}
                   />
@@ -1998,7 +2012,7 @@ export const StatusViewerModal = ({
                   type="button"
                   onClick={() => setSheetTab('viewers')}
                   className={`flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition ${sheetTab === 'viewers'
-                    ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                    ? 'bg-accent-light text-accent border border-accent-subtle'
                     : 'text-slate-400 hover:text-white'
                     }`}
                 >
@@ -2025,7 +2039,7 @@ export const StatusViewerModal = ({
                     type="button"
                     onClick={() => setSheetTab('poll')}
                     className={`flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition ${sheetTab === 'poll'
-                      ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
+                      ? 'bg-accent-light text-accent border border-accent-subtle'
                       : 'text-slate-400 hover:text-white'
                       }`}
                   >
@@ -2039,7 +2053,7 @@ export const StatusViewerModal = ({
                     type="button"
                     onClick={() => setSheetTab('replies')}
                     className={`flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition ${sheetTab === 'replies'
-                      ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+                      ? 'bg-accent-light text-accent border border-accent-subtle'
                       : 'text-slate-400 hover:text-white'
                       }`}
                   >
@@ -2152,7 +2166,7 @@ export const StatusViewerModal = ({
                       >
                         <div className="flex items-center justify-between text-xs text-white">
                           <span className="font-bold flex items-center space-x-2">
-                            <span className="w-2 h-2 rounded-full bg-purple-400" />
+                            <span className="w-2 h-2 rounded-full bg-accent" />
                             <span>{opt.text}</span>
                           </span>
 

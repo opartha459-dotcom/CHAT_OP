@@ -8,7 +8,25 @@ export const STORY_MUSIC_LIBRARY = [
   { id: 'ocean-calm', title: 'Ocean Breeze', mood: 'Ambient', url: 'builtin:ocean-calm', notes: [196.0, 246.94, 293.66, 392.0], tempoMs: 820, wave: 'sine' },
   { id: 'neon-arcade', title: 'Neon Groove', mood: 'Upbeat', url: 'builtin:neon-arcade', notes: [293.66, 349.23, 440.0, 523.25], tempoMs: 360, wave: 'triangle' },
   { id: 'morning-glow', title: 'Morning Glow', mood: 'Warm', url: 'builtin:morning-glow', notes: [246.94, 293.66, 369.99, 440.0], tempoMs: 620, wave: 'sine' },
-  { id: 'cosmic-drift', title: 'Cosmic Drift', mood: 'Dreamy', url: 'builtin:cosmic-drift', notes: [174.61, 220.0, 261.63, 349.23], tempoMs: 760, wave: 'sine' }
+  { id: 'cosmic-drift', title: 'Cosmic Drift', mood: 'Dreamy', url: 'builtin:cosmic-drift', notes: [174.61, 220.0, 261.63, 349.23], tempoMs: 760, wave: 'sine' },
+  { id: 'rainy-cafe', title: 'Rainy Cafe', mood: 'Lo-Fi', url: 'builtin:rainy-cafe', notes: [220.0, 246.94, 293.66, 329.63], tempoMs: 700, wave: 'sine' },
+  { id: 'city-lights', title: 'City Lights', mood: 'Night', url: 'builtin:city-lights', notes: [261.63, 311.13, 392.0, 466.16], tempoMs: 500, wave: 'triangle' },
+  { id: 'golden-hour', title: 'Golden Hour', mood: 'Acoustic', url: 'builtin:golden-hour', notes: [293.66, 369.99, 440.0, 587.33], tempoMs: 580, wave: 'sine' },
+  { id: 'retro-wave', title: 'Retro Wave', mood: 'Retro', url: 'builtin:retro-wave', notes: [196.0, 293.66, 349.23, 440.0], tempoMs: 390, wave: 'triangle' },
+  { id: 'soft-clouds', title: 'Soft Clouds', mood: 'Calm', url: 'builtin:soft-clouds', notes: [261.63, 329.63, 349.23, 392.0], tempoMs: 880, wave: 'sine' },
+  { id: 'velvet-sky', title: 'Velvet Sky', mood: 'Romantic', url: 'builtin:velvet-sky', notes: [220.0, 277.18, 329.63, 415.3], tempoMs: 650, wave: 'sine' },
+  { id: 'pixel-dash', title: 'Pixel Dash', mood: 'Energetic', url: 'builtin:pixel-dash', notes: [329.63, 392.0, 493.88, 659.25], tempoMs: 300, wave: 'square' },
+  { id: 'deep-focus', title: 'Deep Focus', mood: 'Focus', url: 'builtin:deep-focus', notes: [164.81, 196.0, 246.94, 329.63], tempoMs: 900, wave: 'sine' },
+  { id: 'summer-vibes', title: 'Summer Vibes', mood: 'Pop', url: 'builtin:summer-vibes', notes: [261.63, 329.63, 392.0, 523.25], tempoMs: 420, wave: 'triangle' },
+  { id: 'desert-mirage', title: 'Desert Mirage', mood: 'Cinematic', url: 'builtin:desert-mirage', notes: [196.0, 233.08, 293.66, 392.0], tempoMs: 740, wave: 'triangle' },
+  { id: 'starlight-echo', title: 'Starlight Echo', mood: 'Dreamy', url: 'builtin:starlight-echo', notes: [246.94, 329.63, 392.0, 493.88], tempoMs: 720, wave: 'sine' },
+  { id: 'cyber-funk', title: 'Cyber Funk', mood: 'Synth', url: 'builtin:cyber-funk', notes: [146.83, 220.0, 261.63, 329.63], tempoMs: 340, wave: 'sawtooth' },
+  { id: 'forest-mist', title: 'Forest Mist', mood: 'Ambient', url: 'builtin:forest-mist', notes: [174.61, 207.65, 261.63, 311.13], tempoMs: 860, wave: 'sine' },
+  { id: 'morning-coffee', title: 'Morning Coffee', mood: 'Chill', url: 'builtin:morning-coffee', notes: [293.66, 329.63, 392.0, 440.0], tempoMs: 600, wave: 'sine' },
+  { id: 'electric-dream', title: 'Electric Dream', mood: 'Upbeat', url: 'builtin:electric-dream', notes: [246.94, 311.13, 369.99, 493.88], tempoMs: 370, wave: 'triangle' },
+  { id: 'midnight-rain', title: 'Midnight Rain', mood: 'Lo-Fi', url: 'builtin:midnight-rain', notes: [196.0, 246.94, 293.66, 369.99], tempoMs: 780, wave: 'sine' },
+  { id: 'horizon-bloom', title: 'Horizon Bloom', mood: 'Warm', url: 'builtin:horizon-bloom', notes: [261.63, 293.66, 349.23, 440.0], tempoMs: 640, wave: 'sine' },
+  { id: 'night-drive', title: 'Night Drive', mood: 'Night', url: 'builtin:night-drive', notes: [185.0, 220.0, 277.18, 369.99], tempoMs: 440, wave: 'triangle' }
 ];
 
 export const extractYouTubeId = (rawUrl = '') => {

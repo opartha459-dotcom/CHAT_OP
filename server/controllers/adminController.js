@@ -3079,11 +3079,19 @@ const updateAdminStory = async (req, res) => {
   try {
     const { id } = req.params;
     const {
+      type,
       text,
       mediaUrl,
+      mediaType,
+      backgroundImageUrl,
+      spriteGrid,
+      mediaTransform,
+      storyLayout,
+      audio,
       style,
       officialAuthorName,
       officialAuthorAvatar,
+      poll,
       durationHours,
       customExpiresAt
     } = req.body;
@@ -3093,8 +3101,68 @@ const updateAdminStory = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Official story not found.' });
     }
 
+    if (type !== undefined && ['text', 'media'].includes(type)) story.type = type;
     if (text !== undefined) story.text = (text || '').trim();
-    if (mediaUrl !== undefined) story.mediaUrl = (mediaUrl || '').trim();
+    if (mediaUrl !== undefined) {
+      story.mediaUrl = (mediaUrl || '').trim();
+      if (!story.mediaUrl && type === undefined) {
+        story.type = 'text';
+        story.mediaType = '';
+        story.spriteGrid = null;
+        story.mediaTransform = null;
+      } else if (story.mediaUrl && type === undefined) {
+        story.type = 'media';
+      }
+    }
+    if (mediaType !== undefined) story.mediaType = mediaType || '';
+    if (backgroundImageUrl !== undefined) story.backgroundImageUrl = String(backgroundImageUrl || '').trim();
+    if (spriteGrid !== undefined) {
+      story.spriteGrid = spriteGrid && typeof spriteGrid === 'object' ? spriteGrid : null;
+      story.markModified('spriteGrid');
+    }
+    if (mediaTransform !== undefined) {
+      story.mediaTransform = mediaTransform && typeof mediaTransform === 'object' ? mediaTransform : null;
+      story.markModified('mediaTransform');
+    }
+    if (storyLayout !== undefined) {
+      story.storyLayout = storyLayout && typeof storyLayout === 'object' ? storyLayout : null;
+      story.markModified('storyLayout');
+    }
+    if (audio !== undefined) {
+      if (audio && audio.url) {
+        story.audio = {
+          url: String(audio.url).trim(),
+          title: String(audio.title || '').trim(),
+          sourceType: ['upload', 'youtube', 'direct', 'builtin'].includes(audio.sourceType) ? audio.sourceType : 'direct',
+          youtubeId: String(audio.youtubeId || '').trim(),
+          autoPlay: audio.autoPlay !== false
+        };
+      } else {
+        story.audio = { url: '', title: '', sourceType: '', youtubeId: '', autoPlay: true };
+      }
+      story.markModified('audio');
+    }
+    if (poll !== undefined && story.hasPoll && story.poll) {
+      if (typeof poll.question === 'string' && poll.question.trim()) {
+        story.poll.question = poll.question.trim();
+      }
+      if (Array.isArray(poll.options)) {
+        const existingOpts = story.poll.options || [];
+        const updatedOpts = [];
+        poll.options.forEach((opt, idx) => {
+          const optText = (typeof opt === 'string' ? opt : opt?.text || '').trim();
+          if (!optText) return;
+          updatedOpts.push({
+            text: optText,
+            votes: existingOpts[idx]?.votes || []
+          });
+        });
+        if (updatedOpts.length >= 2 && updatedOpts.length <= 6) {
+          story.poll.options = updatedOpts;
+        }
+      }
+      story.markModified('poll');
+    }
     if (officialAuthorName !== undefined) story.officialAuthorName = (officialAuthorName || '').trim() || 'PulseChat';
     if (officialAuthorAvatar !== undefined) story.officialAuthorAvatar = (officialAuthorAvatar || '').trim();
     if (style) {

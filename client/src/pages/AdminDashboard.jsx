@@ -103,6 +103,7 @@ import { AdminThemeCustomizer, getSavedAdminTheme } from '../components/admin/Ad
 import { AdminTrashEntitiesSection, AdminEntityDataRequestsSection } from '../components/admin/AdminEntityTrashAndDataPanel';
 import { VerificationAutomationCard } from '../components/admin/VerificationAutomationCard';
 import { RoleAssignmentModal } from '../components/admin/RoleAssignmentModal';
+import { ImageCropModal } from '../components/common/ImageCropModal';
 import { AccessDenied } from '../components/admin/AdminSharedUI';
 import {
   hasAdminAccess,
@@ -479,6 +480,14 @@ export const AdminDashboard = () => {
   const [editStoryAuthor, setEditStoryAuthor] = useState('');
   const [editStoryText, setEditStoryText] = useState('');
   const [editStoryMediaUrl, setEditStoryMediaUrl] = useState('');
+  const [editStoryBgImageUrl, setEditStoryBgImageUrl] = useState('');
+  const [editStoryAudio, setEditStoryAudio] = useState(null);
+  const [editStoryAudioUrlInput, setEditStoryAudioUrlInput] = useState('');
+  const [editStoryAudioTitleInput, setEditStoryAudioTitleInput] = useState('');
+  const [editStoryPollQuestion, setEditStoryPollQuestion] = useState('');
+  const [editStoryPollOptions, setEditStoryPollOptions] = useState([]);
+  const [editStoryDuration, setEditStoryDuration] = useState(''); // '' = keep current
+  const [editStoryCustomExpiry, setEditStoryCustomExpiry] = useState('');
   const [editStoryBg, setEditStoryBg] = useState('');
   const [editStoryBgTab, setEditStoryBgTab] = useState('presets'); // 'presets' | 'gradient' | 'solid'
   const [editStoryCustomBg1, setEditStoryCustomBg1] = useState('#ec4899');
@@ -799,6 +808,7 @@ export const AdminDashboard = () => {
 
   const [customRoles, setCustomRoles] = useState([]);
   const [assignRoleUser, setAssignRoleUser] = useState(null);
+  const [urlAdjustTarget, setUrlAdjustTarget] = useState(null); // { src, aspect, title, onApply }
 
   const loadCustomRoles = async () => {
     if (!isSuperAdminUser(user) && !hasPermission(user, 'roles.manage')) return;
@@ -2002,6 +2012,14 @@ export const AdminDashboard = () => {
     setEditStoryAuthor(story.officialAuthorName || 'PulseChat');
     setEditStoryText(story.text || '');
     setEditStoryMediaUrl(story.mediaUrl || '');
+    setEditStoryBgImageUrl(story.backgroundImageUrl || '');
+    setEditStoryAudio(story.audio?.url ? story.audio : null);
+    setEditStoryAudioUrlInput(story.audio?.sourceType === 'builtin' ? '' : (story.audio?.url || ''));
+    setEditStoryAudioTitleInput(story.audio?.title || '');
+    setEditStoryPollQuestion(story.poll?.question || '');
+    setEditStoryPollOptions((story.poll?.options || []).map((o) => o.text || ''));
+    setEditStoryDuration('');
+    setEditStoryCustomExpiry('');
     setEditStoryBg(story.style?.background || PRESET_BACKGROUNDS[0].style);
     setEditStoryBgTab('presets');
     setEditStoryTextColor(story.style?.textColor || '#ffffff');
@@ -2026,6 +2044,29 @@ export const AdminDashboard = () => {
           officialAuthorName: editStoryAuthor.trim(),
           text: editStoryText.trim(),
           mediaUrl: editStoryMediaUrl.trim(),
+          backgroundImageUrl: editStoryBgImageUrl.trim(),
+          audio: editStoryAudio || null,
+          ...(editingStory.hasPoll
+            ? {
+                poll: {
+                  question: editStoryPollQuestion.trim(),
+                  options: editStoryPollOptions.map((o) => o.trim()).filter(Boolean)
+                }
+              }
+            : {}),
+          ...(editStoryDuration
+            ? {
+                durationHours:
+                  editStoryDuration === 'never'
+                    ? 'never'
+                    : editStoryDuration === 'custom'
+                    ? 'custom'
+                    : Number(editStoryDuration) || 24,
+                ...(editStoryDuration === 'custom' && editStoryCustomExpiry
+                  ? { customExpiresAt: new Date(editStoryCustomExpiry).toISOString() }
+                  : {})
+              }
+            : {}),
           style: {
             ...(editingStory.style || {}),
             background: editStoryBg,
@@ -7818,19 +7859,37 @@ export const AdminDashboard = () => {
                     <label htmlFor="admin-official-story-media-url" className="block font-bold text-slate-300 text-xs">
                       Media Image / Video URL (or Upload Below)
                     </label>
-                    <input
-                      id="admin-official-story-media-url"
-                      type="url"
-                      required={!storyMediaUrl}
-                      value={storyMediaUrl}
-                      onChange={(e) => {
-                        setStoryMediaUrl(e.target.value);
-                        setStoryMediaType('');
-                        setStorySpriteGrid(null);
-                      }}
-                      placeholder="https://example.com/story-banner.jpg"
-                      className="w-full px-3.5 py-2.5 bg-[#1C1530] border border-violet-900/40 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500/50"
-                    />
+                    <div className="flex gap-1.5">
+                      <input
+                        id="admin-official-story-media-url"
+                        type="url"
+                        required={!storyMediaUrl}
+                        value={storyMediaUrl}
+                        onChange={(e) => {
+                          setStoryMediaUrl(e.target.value);
+                          setStoryMediaType('');
+                          setStorySpriteGrid(null);
+                        }}
+                        placeholder="https://example.com/story-banner.jpg"
+                        className="flex-1 min-w-0 px-3.5 py-2.5 bg-[#1C1530] border border-violet-900/40 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500/50"
+                      />
+                      {storyMediaUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setUrlAdjustTarget({
+                              src: storyMediaUrl,
+                              aspect: '9:16',
+                              title: 'Adjust Official Story Image',
+                              onApply: (nextUrl) => setStoryMediaUrl(nextUrl)
+                            })
+                          }
+                          className="px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-500/35 text-sky-200 font-semibold text-xs cursor-pointer shrink-0"
+                        >
+                          Adjust
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -7887,13 +7946,29 @@ export const AdminDashboard = () => {
                         className="flex-1 min-w-0 px-3 py-1.5 bg-[#1C1530] border border-violet-900/40 rounded-lg text-white placeholder-slate-500 text-[11px]"
                       />
                       {storyBgImageUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setStoryBgImageUrl('')}
-                          className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-semibold text-[11px] cursor-pointer shrink-0"
-                        >
-                          Clear
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setUrlAdjustTarget({
+                                src: storyBgImageUrl,
+                                aspect: '9:16',
+                                title: 'Adjust Story Background Image',
+                                onApply: (nextUrl) => setStoryBgImageUrl(nextUrl)
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 font-semibold text-[11px] cursor-pointer shrink-0"
+                          >
+                            Adjust
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStoryBgImageUrl('')}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-semibold text-[11px] cursor-pointer shrink-0"
+                          >
+                            Clear
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -8776,18 +8851,218 @@ export const AdminDashboard = () => {
                 />
               </div>
 
-              {editingStory.type === 'media' && (
-                <div>
-                  <label className="block font-bold text-slate-300 mb-1">Media Image URL</label>
+              <div className="space-y-2 p-3 bg-[#18112e] rounded-2xl border border-violet-900/40">
+                <label htmlFor="edit-official-story-media" className="block font-bold text-slate-300">
+                  Media Image / Video URL (optional — leave blank for text-only)
+                </label>
+                <div className="flex gap-1.5">
                   <input
+                    id="edit-official-story-media"
                     type="url"
                     value={editStoryMediaUrl}
                     onChange={(e) => setEditStoryMediaUrl(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-[#1C1530] border border-violet-900/40 rounded-xl text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-violet-500/50"
+                    className="flex-1 min-w-0 px-3 py-2 bg-[#1C1530] border border-violet-900/40 rounded-xl text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-violet-500/50"
                     placeholder="https://..."
                   />
+                  {editStoryMediaUrl && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setUrlAdjustTarget({
+                            src: editStoryMediaUrl,
+                            aspect: '9:16',
+                            title: 'Adjust Official Story Image',
+                            onApply: (nextUrl) => setEditStoryMediaUrl(nextUrl)
+                          })
+                        }
+                        className="px-2.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 font-semibold cursor-pointer shrink-0"
+                      >
+                        Adjust
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditStoryMediaUrl('')}
+                        className="px-2.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-semibold cursor-pointer shrink-0"
+                      >
+                        Clear
+                      </button>
+                    </>
+                  )}
+                </div>
+                <label htmlFor="edit-official-story-bg-url" className="block font-bold text-slate-300 pt-1">
+                  Background Image URL (optional)
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    id="edit-official-story-bg-url"
+                    type="url"
+                    value={editStoryBgImageUrl}
+                    onChange={(e) => setEditStoryBgImageUrl(e.target.value)}
+                    className="flex-1 min-w-0 px-3 py-2 bg-[#1C1530] border border-violet-900/40 rounded-xl text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-violet-500/50"
+                    placeholder="https://example.com/bg.jpg"
+                  />
+                  {editStoryBgImageUrl && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setUrlAdjustTarget({
+                            src: editStoryBgImageUrl,
+                            aspect: '9:16',
+                            title: 'Adjust Story Background Image',
+                            onApply: (nextUrl) => setEditStoryBgImageUrl(nextUrl)
+                          })
+                        }
+                        className="px-2.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 font-semibold cursor-pointer shrink-0"
+                      >
+                        Adjust
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditStoryBgImageUrl('')}
+                        className="px-2.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-semibold cursor-pointer shrink-0"
+                      >
+                        Clear
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Audio / Song Correction */}
+              <div className="space-y-2 p-3 bg-[#18112e] rounded-2xl border border-violet-900/40">
+                <label htmlFor="edit-official-story-audio-title" className="block font-bold text-slate-300">
+                  Story Song / Audio (optional)
+                </label>
+                <input
+                  id="edit-official-story-audio-title"
+                  type="text"
+                  value={editStoryAudioTitleInput}
+                  onChange={(e) => setEditStoryAudioTitleInput(e.target.value)}
+                  placeholder="Track title"
+                  className="w-full px-3 py-1.5 bg-[#1C1530] border border-violet-900/40 rounded-lg text-white placeholder-slate-500 text-[11px]"
+                />
+                <div className="flex gap-1.5">
+                  <input
+                    type="url"
+                    value={editStoryAudioUrlInput}
+                    onChange={(e) => setEditStoryAudioUrlInput(e.target.value)}
+                    placeholder="YouTube song URL or direct .mp3 URL"
+                    className="flex-1 min-w-0 px-3 py-1.5 bg-[#1C1530] border border-violet-900/40 rounded-lg text-white placeholder-slate-500 text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const parsed = parseStoryAudioInput(editStoryAudioUrlInput, editStoryAudioTitleInput);
+                      if (!parsed) return showMsg('Enter a valid YouTube or direct audio URL.');
+                      setEditStoryAudio(parsed);
+                      showMsg('Audio updated.');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] cursor-pointer shrink-0"
+                  >
+                    Use
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {STORY_MUSIC_LIBRARY.map((track) => (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() => {
+                        setEditStoryAudio({
+                          url: track.url,
+                          title: track.title,
+                          sourceType: 'builtin',
+                          youtubeId: '',
+                          autoPlay: true
+                        });
+                        setEditStoryAudioTitleInput(track.title);
+                      }}
+                      className={`px-2 py-1 rounded-lg text-left border cursor-pointer text-[10px] ${
+                        editStoryAudio?.url === track.url
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                          : 'bg-[#1C1530] border-violet-900/40 text-slate-300 hover:bg-violet-900/30'
+                      }`}
+                    >
+                      ♪ {track.title}
+                    </button>
+                  ))}
+                </div>
+                {editStoryAudio?.url && (
+                  <div className="flex items-center justify-between text-[10px] text-amber-200 bg-amber-500/15 border border-amber-500/30 rounded-lg px-2 py-1">
+                    <span className="truncate">♪ {editStoryAudio.title || 'Story Audio'} ({editStoryAudio.sourceType})</span>
+                    <button type="button" onClick={() => setEditStoryAudio(null)} className="text-rose-300 font-bold cursor-pointer">Remove</button>
+                  </div>
+                )}
+              </div>
+
+              {/* Poll Text Correction (preserves existing votes) */}
+              {editingStory.hasPoll && (
+                <div className="space-y-2 p-3 bg-[#18112e] rounded-2xl border border-violet-900/40">
+                  <label htmlFor="edit-official-poll-q" className="block font-bold text-slate-300">
+                    Poll Question (votes are preserved)
+                  </label>
+                  <input
+                    id="edit-official-poll-q"
+                    type="text"
+                    value={editStoryPollQuestion}
+                    onChange={(e) => setEditStoryPollQuestion(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#1C1530] border border-violet-900/40 rounded-xl text-white text-xs"
+                  />
+                  <div className="space-y-1.5">
+                    {editStoryPollOptions.map((opt, idx) => (
+                      <input
+                        key={idx}
+                        type="text"
+                        value={opt}
+                        onChange={(e) =>
+                          setEditStoryPollOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
+                        }
+                        placeholder={`Option ${idx + 1}`}
+                        className="w-full px-3 py-1.5 bg-[#1C1530] border border-violet-900/40 rounded-lg text-white text-xs"
+                      />
+                    ))}
+                  </div>
                 </div>
               )}
+
+              {/* Duration / Expiry Update */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="edit-official-duration" className="block font-bold text-slate-300 mb-1">
+                    Update Expiry (optional)
+                  </label>
+                  <select
+                    id="edit-official-duration"
+                    value={editStoryDuration}
+                    onChange={(e) => setEditStoryDuration(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#1C1530] border border-violet-900/40 rounded-xl text-white text-xs cursor-pointer"
+                  >
+                    <option value="">Keep current expiry</option>
+                    <option value="24">Reset to 24 hours</option>
+                    <option value="48">Reset to 48 hours</option>
+                    <option value="72">Reset to 72 hours</option>
+                    <option value="168">Reset to 7 days</option>
+                    <option value="never">Never expire (until deleted)</option>
+                    <option value="custom">Custom date &amp; time</option>
+                  </select>
+                </div>
+                {editStoryDuration === 'custom' && (
+                  <div>
+                    <label htmlFor="edit-official-custom-expiry" className="block font-bold text-slate-300 mb-1">
+                      Custom Expiry Date
+                    </label>
+                    <input
+                      id="edit-official-custom-expiry"
+                      type="datetime-local"
+                      value={editStoryCustomExpiry}
+                      onChange={(e) => setEditStoryCustomExpiry(e.target.value)}
+                      className="w-full px-3 py-2 bg-[#1C1530] border border-violet-900/40 rounded-xl text-white text-xs"
+                    />
+                  </div>
+                )}
+              </div>
 
               {/* Typography & Formatting for Edit */}
               <div className="grid grid-cols-2 gap-3">
@@ -9434,33 +9709,36 @@ export const AdminDashboard = () => {
                   rows={2}
                   value={userForm.bio}
                   onChange={(e) => setUserForm({ ...userForm, bio: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-[#19142B] border border-violet-900/40 text-white placeholder-violet-400/40 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+                  placeholder="Short bio..."
+                  className="w-full px-3.5 py-2.5 bg-[#19142B] border border-violet-900/40 text-white placeholder-violet-400/40 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/40 resize-none"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1 text-violet-200">Account Role</label>
                   <select
                     value={userForm.role}
                     onChange={(e) => setUserForm({ ...userForm, role: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-[#19142B] border border-violet-900/40 text-white rounded-xl cursor-pointer focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+                    className="w-full px-3.5 py-2.5 bg-[#19142B] border border-violet-900/40 text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/40"
                   >
-                    <option value="user">Standard User</option>
-                    <option value="admin">Platform Administrator</option>
+                    <option value="user">User</option>
+                    <option value="moderator">Moderator</option>
+                    <option value="admin">Admin</option>
+                    {isSuperAdminUser(user) && <option value="super_admin">Super Admin</option>}
                   </select>
                 </div>
 
-                <div>
-                  <label className="block font-semibold mb-1 text-violet-200">Account Status</label>
-                  <select
-                    value={userForm.isBanned ? 'banned' : 'active'}
-                    onChange={(e) => setUserForm({ ...userForm, isBanned: e.target.value === 'banned' })}
-                    className="w-full px-3.5 py-2.5 bg-[#19142B] border border-violet-900/40 text-white rounded-xl cursor-pointer focus:outline-none focus:ring-2 focus:ring-violet-500/40"
-                  >
-                    <option value="active">Active &amp; Allowed</option>
-                    <option value="banned">Suspended / Banned</option>
-                  </select>
+                <div className="flex items-end">
+                  <label className="flex items-center space-x-2.5 w-full px-3.5 py-2.5 bg-[#19142B] border border-violet-900/40 rounded-xl cursor-pointer hover:border-rose-500/40 transition">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(userForm.isBanned)}
+                      onChange={(e) => setUserForm({ ...userForm, isBanned: e.target.checked })}
+                      className="rounded border-rose-700 bg-[#19142B] text-rose-500 cursor-pointer"
+                    />
+                    <span className="font-semibold text-rose-300">Banned / Suspended</span>
+                  </label>
                 </div>
               </div>
 
@@ -9471,27 +9749,25 @@ export const AdminDashboard = () => {
                     type="text"
                     value={userForm.banReason}
                     onChange={(e) => setUserForm({ ...userForm, banReason: e.target.value })}
-                    placeholder="Violation of terms or harassment..."
-                    className="w-full px-3.5 py-2.5 bg-[#161226] border border-rose-800/60 text-white placeholder-rose-300/40 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                    placeholder="Reason for suspension..."
+                    className="w-full px-3.5 py-2.5 bg-[#19142B] border border-rose-900/50 text-white placeholder-rose-400/40 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500/40"
                   />
                 </div>
               )}
 
-              {/* ── Direct Permission Overrides (Super Admin or roles.manage) ── */}
-              {(isSuperAdminUser(user) || hasPermission(user, 'roles.manage')) && editingUser?.role !== 'admin' && (() => {
-                // All available permission keys from the catalog (flat list)
+              {(isSuperAdminUser(user) || hasPermission(user, 'roles.manage')) && (() => {
                 const ALL_KNOWN_PERMS = [
                   'analytics.view',
-                  'users.view','users.edit','users.ban','users.unban','users.delete','users.manage_deletion_requests',
-                  'chats.view','chats.moderate_messages','chats.delete',
-                  'statuses.view','statuses.create','statuses.edit','statuses.delete','statuses.reply',
-                  'announcements.view','announcements.create','announcements.edit','announcements.delete',
-                  'reports.view','reports.resolve',
-                  'codes.view','codes.generate','codes.revoke',
-                  'recoveries.view','recoveries.resolve',
+                  'users.view', 'users.edit', 'users.ban', 'users.unban', 'users.delete', 'users.manage_deletion_requests',
+                  'chats.view', 'chats.moderate_messages', 'chats.delete',
+                  'statuses.view', 'statuses.create', 'statuses.edit', 'statuses.delete', 'statuses.reply',
+                  'announcements.view', 'announcements.create', 'announcements.edit', 'announcements.delete',
+                  'reports.view', 'reports.resolve',
+                  'codes.view', 'codes.generate', 'codes.revoke',
+                  'recoveries.view', 'recoveries.resolve',
                   'audit.view',
-                  'system.manage_settings','system.manage_features','system.manage_theme','system.manage_landing','system.manage_maintenance',
-                  'database.view','database.cleanup',
+                  'system.manage_settings', 'system.manage_features', 'system.manage_theme', 'system.manage_landing', 'system.manage_maintenance',
+                  'database.view', 'database.cleanup',
                   'roles.manage'
                 ];
                 return (
@@ -10440,6 +10716,21 @@ export const AdminDashboard = () => {
           showMsg(data.message || 'Role updated.');
           loadUsers();
           loadCustomRoles();
+        }}
+      />
+
+      <ImageCropModal
+        isOpen={Boolean(urlAdjustTarget)}
+        onClose={() => setUrlAdjustTarget(null)}
+        imageSrc={urlAdjustTarget?.src || ''}
+        initialAspectRatio={urlAdjustTarget?.aspect || '9:16'}
+        token={token}
+        title={urlAdjustTarget?.title || 'Adjust Image'}
+        onCropComplete={(adjustedUrl) => {
+          if (adjustedUrl && urlAdjustTarget?.onApply) {
+            urlAdjustTarget.onApply(adjustedUrl);
+          }
+          setUrlAdjustTarget(null);
         }}
       />
     </>

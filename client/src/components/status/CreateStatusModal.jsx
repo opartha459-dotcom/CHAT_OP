@@ -38,9 +38,13 @@ import {
   ArrowUp,
   ArrowDown,
   ChevronLeft,
-  Pen
+  Pen,
+  Crop,
+  Play,
+  Square
 } from 'lucide-react';
 import { ImageDrawModal } from '../common/ImageDrawModal';
+import { ImageCropModal, parseCssImageUrl, buildCssImageUrl } from '../common/ImageCropModal';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
@@ -116,7 +120,30 @@ export const CreateStatusModal = ({
   const [selectedTileIdx, setSelectedTileIdx] = useState(0);
   const [showMediaAdjust, setShowMediaAdjust] = useState(false);
   const [drawModalOpen, setDrawModalOpen] = useState(false);
+  const [cropState, setCropState] = useState({
+    isOpen: false,
+    src: '',
+    target: 'media', // 'media' | 'bg'
+    title: 'Crop Story Image',
+    objectUrl: null
+  });
   const [uploadingMedia, setUploadingMedia] = useState(false);
+
+  const openCropModal = ({ src, target = 'media', title = 'Crop Story Image', objectUrl = null }) => {
+    setCropState((prev) => {
+      if (prev.objectUrl && prev.objectUrl !== objectUrl) {
+        URL.revokeObjectURL(prev.objectUrl);
+      }
+      return { isOpen: true, src, target, title, objectUrl };
+    });
+  };
+
+  const closeCropModal = () => {
+    setCropState((prev) => {
+      if (prev.objectUrl) URL.revokeObjectURL(prev.objectUrl);
+      return { isOpen: false, src: '', target: 'media', title: 'Crop Story Image', objectUrl: null };
+    });
+  };
 
   // Story Layout: full-screen media toggle, layer z-order, drag positions
   const DEFAULT_STORY_LAYOUT = {
@@ -143,7 +170,10 @@ export const CreateStatusModal = ({
   };
 
   useEffect(() => {
-    if (!isOpen) stopBuiltInTrack();
+    if (!isOpen) {
+      stopBuiltInTrack();
+      setPreviewingTrackId('');
+    }
     return () => stopBuiltInTrack();
   }, [isOpen]);
 
@@ -180,7 +210,7 @@ export const CreateStatusModal = ({
   const startLayerDrag = (key, e) => {
     e.stopPropagation();
     const pos = storyLayout.positions?.[key] || { x: 0, y: 0 };
-    try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
+    try { storyCanvasRef.current?.setPointerCapture?.(e.pointerId); } catch {}
     setDragLayerState({
       key,
       startX: e.clientX,
@@ -188,6 +218,21 @@ export const CreateStatusModal = ({
       origX: pos.x,
       origY: pos.y
     });
+  };
+
+  // Allow dragging a layer from ANY non-interactive area of the component (not just the handle button)
+  const handleLayerContainerPointerDown = (key, e) => {
+    if (key === 'media' && storyLayout.mediaFullScreen) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    const target = e.target;
+    if (target && typeof target.closest === 'function') {
+      // Never hijack buttons, inputs, sliders, links, or video controls
+      if (target.closest('button, input, textarea, select, a, label, video')) return;
+      // For text editor, allow dragging if the user isn't currently focused/selecting text inside it
+      const editable = target.closest('[contenteditable="true"]');
+      if (editable && document.activeElement === editable) return;
+    }
+    startLayerDrag(key, e);
   };
 
   const onLayerDragMove = (e) => {
@@ -227,6 +272,18 @@ export const CreateStatusModal = ({
   const [audioTitleInput, setAudioTitleInput] = useState('');
   const [storyAudio, setStoryAudio] = useState(null); // { url, title, sourceType, youtubeId, autoPlay }
   const [uploadingAudio, setUploadingAudio] = useState(false);
+  const [visibleSongCount, setVisibleSongCount] = useState(6);
+  const [previewingTrackId, setPreviewingTrackId] = useState('');
+
+  const toggleSongPreview = (track) => {
+    if (previewingTrackId === track.id) {
+      stopBuiltInTrack();
+      setPreviewingTrackId('');
+    } else {
+      startBuiltInTrack(track.url, false);
+      setPreviewingTrackId(track.id);
+    }
+  };
 
   const bgImageInputRef = useRef(null);
   const storyMediaInputRef = useRef(null);
@@ -249,47 +306,46 @@ export const CreateStatusModal = ({
     return data.file?.url || data.fileUrl || data.url || '';
   };
 
-  const handleBgImageUpload = async (e) => {
+  const handleBgImageUpload = (e) => {
     const file = (e.target.files || [])[0];
     e.target.value = '';
     if (!file) return;
-    setUploadingBgImg(true);
     setError('');
-    try {
-      const url = await uploadSingleStoryAsset(file);
-      if (!url) throw new Error('No URL returned from upload.');
-      setBgImageUrl(url);
-    } catch (err) {
-      setError(err.message || 'Failed to upload background image.');
-    } finally {
-      setUploadingBgImg(false);
-    }
+    const objectUrl = URL.createObjectURL(file);
+    openCropModal({
+      src: objectUrl,
+      target: 'bg',
+      title: 'Crop Story Background Image',
+      objectUrl
+    });
   };
 
   const handleStoryImagesUpload = async (e) => {
     const selected = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
     e.target.value = '';
     if (selected.length === 0) return;
-    setUploadingMedia(true);
     setError('');
+    if (selected.length === 1) {
+      const objectUrl = URL.createObjectURL(selected[0]);
+      openCropModal({
+        src: objectUrl,
+        target: 'media',
+        title: 'Crop Story Image',
+        objectUrl
+      });
+      setActiveToolbar('none');
+      return;
+    }
+    setUploadingMedia(true);
     try {
-      if (selected.length >= 2) {
-        const { file: packedFile, spriteGrid } = await packImagesIntoSprite(selected);
-        const url = await uploadSingleStoryAsset(packedFile);
-        setStoryMediaUrl(url);
-        setStoryMediaType('image-grid');
-        setStorySpriteGrid(spriteGrid);
-        setSelectedTileIdx(0);
-        setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
-        setShowMediaAdjust(true);
-      } else {
-        const url = await uploadSingleStoryAsset(selected[0]);
-        setStoryMediaUrl(url);
-        setStoryMediaType('image');
-        setStorySpriteGrid(null);
-        setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
-        setShowMediaAdjust(false);
-      }
+      const { file: packedFile, spriteGrid } = await packImagesIntoSprite(selected);
+      const url = await uploadSingleStoryAsset(packedFile);
+      setStoryMediaUrl(url);
+      setStoryMediaType('image-grid');
+      setStorySpriteGrid(spriteGrid);
+      setSelectedTileIdx(0);
+      setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
+      setShowMediaAdjust(true);
       setActiveToolbar('none');
     } catch (err) {
       setError(err.message || 'Failed to upload story image(s).');
@@ -875,20 +931,31 @@ export const CreateStatusModal = ({
     !isHtmlEmpty(text) || storyMediaUrl || bgImageUrl || storyAudio?.url || hasPoll
   );
 
+  const parsedBgImg = parseCssImageUrl(bgImageUrl);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-slate-950/90 backdrop-blur-xl animate-in fade-in duration-200">
       <div
         className="w-full sm:max-w-[430px] h-[100dvh] sm:h-[710px] sm:rounded-[32px] overflow-hidden shadow-[0_28px_80px_-16px_rgba(0,0,0,0.9)] ring-1 ring-white/15 relative flex flex-col justify-between p-4 sm:p-5 transition-all duration-300"
-        style={
-          bgImageUrl
-            ? {
-                backgroundImage: `linear-gradient(180deg, rgba(0,0,0,0.38) 0%, rgba(0,0,0,0.18) 45%, rgba(0,0,0,0.62) 100%), url("${bgImageUrl}")`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center'
-              }
-            : { background: bgStyle }
-        }
+        style={!bgImageUrl ? { background: bgStyle } : { backgroundColor: '#09090b' }}
       >
+        {/* Background Image Layer with non-destructive CSS adjust support */}
+        {parsedBgImg.cleanUrl && (
+          <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
+            <img
+              src={parsedBgImg.cleanUrl}
+              alt=""
+              className="w-full h-full object-cover"
+              style={parsedBgImg.style}
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background: 'linear-gradient(180deg, rgba(0,0,0,0.38) 0%, rgba(0,0,0,0.18) 45%, rgba(0,0,0,0.62) 100%)'
+              }}
+            />
+          </div>
+        )}
         {/* Top Studio Bar */}
         <div className="flex items-center justify-between gap-2 text-white relative z-30 min-w-0 pt-[env(safe-area-inset-top)]">
           <div className="flex items-center gap-1.5 shrink-0">
@@ -923,7 +990,7 @@ export const CreateStatusModal = ({
                   type="button"
                   onClick={() => setActiveToolbar((prev) => (prev === 'bg' ? 'none' : 'bg'))}
                   className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer ${
-                    activeToolbar === 'bg' ? 'bg-white text-indigo-900 font-bold' : 'hover:bg-white/20 text-white'
+                    activeToolbar === 'bg' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                   }`}
                   title="Story Background (Presets, Custom Gradient, Solid)"
                 >
@@ -934,7 +1001,7 @@ export const CreateStatusModal = ({
                   type="button"
                   onClick={() => setActiveToolbar((prev) => (prev === 'text' ? 'none' : 'text'))}
                   className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer flex items-center space-x-1 ${
-                    activeToolbar === 'text' ? 'bg-white text-indigo-900 font-bold' : 'hover:bg-white/20 text-white'
+                    activeToolbar === 'text' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                   }`}
                   title="Text Color & Gradient Options"
                 >
@@ -955,12 +1022,12 @@ export const CreateStatusModal = ({
                     type="button"
                     onClick={() => setActiveToolbar((prev) => (prev === 'media' ? 'none' : 'media'))}
                     className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer relative ${
-                      activeToolbar === 'media' ? 'bg-white text-emerald-700 font-bold' : 'hover:bg-white/20 text-emerald-300'
+                      activeToolbar === 'media' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                     }`}
                     title="Attach Image(s) or Video (multi-image packs into 1 upload)"
                   >
                     <ImageIcon className="w-4 h-4" />
-                    {storyMediaUrl && <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+                    {storyMediaUrl && <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-accent ring-1 ring-black/60" />}
                   </button>
                 )}
 
@@ -969,12 +1036,12 @@ export const CreateStatusModal = ({
                     type="button"
                     onClick={() => setActiveToolbar((prev) => (prev === 'audio' ? 'none' : 'audio'))}
                     className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer relative ${
-                      activeToolbar === 'audio' ? 'bg-white text-amber-700 font-bold' : 'hover:bg-white/20 text-amber-300'
+                      activeToolbar === 'audio' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                     }`}
                     title="Add Audio, Direct Sound URL, or YouTube Song"
                   >
                     <Music className="w-4 h-4" />
-                    {storyAudio?.url && <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-amber-400" />}
+                    {storyAudio?.url && <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-accent ring-1 ring-black/60" />}
                   </button>
                 )}
 
@@ -982,7 +1049,7 @@ export const CreateStatusModal = ({
                   type="button"
                   onClick={() => setActiveToolbar((prev) => (prev === 'layers' ? 'none' : 'layers'))}
                   className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer ${
-                    activeToolbar === 'layers' ? 'bg-white text-sky-700 font-bold' : 'hover:bg-white/20 text-sky-300'
+                    activeToolbar === 'layers' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                   }`}
                   title="Layers, Full-Screen &amp; Arrange"
                 >
@@ -992,7 +1059,7 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={() => setIsBold((prev) => !prev)}
-                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer ${isBold ? 'bg-white text-indigo-900 font-bold' : 'hover:bg-white/20 text-white'
+                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer ${isBold ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                     }`}
                   title="Toggle Bold"
                 >
@@ -1002,7 +1069,7 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={() => setIsItalic((prev) => !prev)}
-                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer ${isItalic ? 'bg-white text-indigo-900 font-bold' : 'hover:bg-white/20 text-white'
+                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer ${isItalic ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                     }`}
                   title="Toggle Italic"
                 >
@@ -1012,7 +1079,7 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={() => setHasPoll((prev) => !prev)}
-                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer flex items-center space-x-1 ${hasPoll ? 'bg-purple-500 text-white font-bold' : 'hover:bg-white/20 text-white'
+                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer flex items-center space-x-1 ${hasPoll ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                     }`}
                   title={hasPoll ? 'Remove Poll' : 'Add Poll to Status'}
                 >
@@ -1033,7 +1100,7 @@ export const CreateStatusModal = ({
               className={`w-9 h-9 rounded-full flex items-center justify-center transition active:scale-95 cursor-pointer backdrop-blur-md border shadow-md ${
                 showFormattingToolbars
                   ? 'bg-black/35 hover:bg-black/55 border-white/20 text-white'
-                  : 'bg-indigo-600 hover:bg-indigo-500 border-indigo-400 text-white shadow-indigo-500/40 ring-2 ring-indigo-400/40 animate-pulse'
+                  : 'bg-accent bg-accent-hover border-accent text-white ring-2 ring-white/25 animate-pulse'
               }`}
               title={showFormattingToolbars ? 'Hide formatting tools' : 'Show formatting tools'}
             >
@@ -1239,7 +1306,7 @@ export const CreateStatusModal = ({
                           setError('Enter a valid image URL starting with http:// or https://');
                         }
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer shrink-0"
+                      className="px-3 py-1.5 rounded-xl bg-accent bg-accent-hover text-white font-bold text-xs cursor-pointer shrink-0 transition"
                     >
                       Use
                     </button>
@@ -1259,20 +1326,31 @@ export const CreateStatusModal = ({
                     onClick={() => bgImageInputRef.current?.click()}
                     className="flex-1 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    {uploadingBgImg ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4 text-sky-400" />}
+                    {uploadingBgImg ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4 text-accent" />}
                     <span>{uploadingBgImg ? 'Uploading...' : bgImageUrl ? 'Change Background Image' : 'Or Upload Background Image'}</span>
                   </button>
                   {bgImageUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBgImageUrl('');
-                        setBgImageUrlInput('');
-                      }}
-                      className="px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold cursor-pointer"
-                    >
-                      Remove
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openCropModal({ src: bgImageUrl, target: 'bg', title: 'Crop & Adjust Story Background' })}
+                        className="px-3 py-2 rounded-xl bg-accent-light hover:bg-white/20 border border-accent-subtle text-white font-semibold cursor-pointer inline-flex items-center gap-1 transition"
+                        title="Adjust zoom, position & rotation with CSS (no re-upload)"
+                      >
+                        <Sliders className="w-3.5 h-3.5" />
+                        <span>Adjust</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBgImageUrl('');
+                          setBgImageUrlInput('');
+                        }}
+                        className="px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </>
                   )}
                 </div>
                 <p className="text-[10px] text-white/60">Paste a direct image link or upload a file. Image fills the story background behind your text with a soft readable tint.</p>
@@ -1285,7 +1363,7 @@ export const CreateStatusModal = ({
         {activeToolbar === 'media' && canStoryMedia && (
           <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
-              <span className="font-bold flex items-center gap-1.5"><ImageIcon className="w-3.5 h-3.5 text-emerald-400" /> Story Photo(s) &amp; Video</span>
+              <span className="font-bold flex items-center gap-1.5"><ImageIcon className="w-3.5 h-3.5 text-accent" /> Story Photo(s) &amp; Video</span>
               <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
             </div>
             <input ref={storyMediaInputRef} type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,image/jpeg,image/png,image/gif,image/webp" onChange={handleStoryImagesUpload} className="hidden" />
@@ -1295,7 +1373,7 @@ export const CreateStatusModal = ({
                 type="button"
                 disabled={uploadingMedia}
                 onClick={() => storyMediaInputRef.current?.click()}
-                className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="px-3 py-2 rounded-xl bg-accent bg-accent-hover disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
               >
                 {uploadingMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
                 <span>Photo(s)</span>
@@ -1304,15 +1382,15 @@ export const CreateStatusModal = ({
                 type="button"
                 disabled={uploadingMedia}
                 onClick={() => storyVideoInputRef.current?.click()}
-                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
               >
-                {uploadingMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Film className="w-3.5 h-3.5" />}
+                {uploadingMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Film className="w-3.5 h-3.5 text-accent" />}
                 <span>Video</span>
               </button>
             </div>
             {storyMediaUrl && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30">
-                <span className="truncate text-[11px] text-emerald-200">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-accent-light border border-accent-subtle">
+                <span className="truncate text-[11px] text-white/90">
                   {storyMediaType === 'image-grid'
                     ? `${storySpriteGrid?.count || 2} photos packed into 1 upload`
                     : storyMediaType === 'video'
@@ -1336,7 +1414,7 @@ export const CreateStatusModal = ({
         {activeToolbar === 'audio' && canStoryAudio && (
           <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
-              <span className="font-bold flex items-center gap-1.5"><Volume2 className="w-3.5 h-3.5 text-amber-400" /> Story Audio &amp; Music</span>
+              <span className="font-bold flex items-center gap-1.5"><Volume2 className="w-3.5 h-3.5 text-accent" /> Story Audio &amp; Music</span>
               <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
             </div>
             <input ref={storyAudioInputRef} type="file" accept=".mp3,.wav,.ogg,.m4a,.aac,audio/*" onChange={handleStoryAudioUpload} className="hidden" />
@@ -1365,7 +1443,7 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={handleApplyAudioLink}
-                  className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer shrink-0"
+                  className="px-3 py-1.5 rounded-xl bg-accent bg-accent-hover text-white font-bold text-xs cursor-pointer shrink-0 transition"
                 >
                   Use
                 </button>
@@ -1377,57 +1455,112 @@ export const CreateStatusModal = ({
               onClick={() => storyAudioInputRef.current?.click()}
               className="w-full px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              {uploadingAudio ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Music className="w-3.5 h-3.5 text-amber-400" />}
+              {uploadingAudio ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Music className="w-3.5 h-3.5 text-accent" />}
               <span>{uploadingAudio ? 'Uploading Audio...' : 'Or Upload Audio File (.mp3, .wav, .ogg)'}</span>
             </button>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-semibold text-white/75">Built-In Story Songs (Instant Play)</span>
-                <button
-                  type="button"
-                  onClick={() => stopBuiltInTrack()}
-                  className="text-[10px] text-white/55 hover:text-white cursor-pointer"
-                >
-                  Stop Preview
-                </button>
+                <span className="text-[10px] font-semibold text-white/75">
+                  Built-In Story Songs ({Math.min(visibleSongCount, STORY_MUSIC_LIBRARY.length)}/{STORY_MUSIC_LIBRARY.length})
+                </span>
+                {previewingTrackId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopBuiltInTrack();
+                      setPreviewingTrackId('');
+                    }}
+                    className="text-[10px] text-amber-300 hover:text-amber-200 font-semibold cursor-pointer"
+                  >
+                    Stop Preview
+                  </button>
+                )}
               </div>
-              <div className="grid grid-cols-2 gap-1.5 max-h-28 overflow-y-auto pr-0.5">
-                {STORY_MUSIC_LIBRARY.map((track) => {
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-0.5">
+                {STORY_MUSIC_LIBRARY.slice(0, visibleSongCount).map((track) => {
                   const isSelected = storyAudio?.url === track.url;
+                  const isPreviewing = previewingTrackId === track.id;
                   return (
-                    <button
+                    <div
                       key={track.id}
-                      type="button"
-                      onClick={() => {
-                        setError('');
-                        setStoryAudio({
-                          url: track.url,
-                          title: track.title,
-                          sourceType: 'builtin',
-                          youtubeId: '',
-                          autoPlay: true
-                        });
-                        startBuiltInTrack(track.url, false);
-                      }}
-                      className={`px-2 py-1.5 rounded-xl text-left border transition cursor-pointer ${
+                      className={`flex items-center gap-1.5 px-2 py-1.5 rounded-xl border transition ${
                         isSelected
-                          ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                          ? 'bg-accent-light border-accent text-white'
+                          : isPreviewing
+                          ? 'bg-white/15 border-accent-subtle text-white'
                           : 'bg-white/10 border-white/10 text-white/85 hover:bg-white/15'
                       }`}
                     >
-                      <div className="font-bold text-[10px] truncate">♪ {track.title}</div>
-                      <div className="text-[9px] text-white/55">{track.mood}</div>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleSongPreview(track)}
+                        className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition cursor-pointer ${
+                          isPreviewing
+                            ? 'bg-accent text-white'
+                            : 'bg-white/15 hover:bg-white/25 text-white'
+                        }`}
+                        title={isPreviewing ? 'Stop preview' : 'Preview song before selecting'}
+                      >
+                        {isPreviewing ? <Square className="w-2.5 h-2.5 fill-current" /> : <Play className="w-3 h-3 fill-current ml-0.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError('');
+                          setStoryAudio({
+                            url: track.url,
+                            title: track.title,
+                            sourceType: 'builtin',
+                            youtubeId: '',
+                            autoPlay: true
+                          });
+                        }}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                        title="Select this song"
+                      >
+                        <div className="font-bold text-[10px] truncate">♪ {track.title}</div>
+                        <div className="text-[9px] text-white/55">{track.mood}</div>
+                      </button>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                    </div>
                   );
                 })}
               </div>
+              <div className="flex items-center justify-center gap-2 pt-0.5">
+                {visibleSongCount < STORY_MUSIC_LIBRARY.length && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleSongCount((c) => Math.min(c + 6, STORY_MUSIC_LIBRARY.length))}
+                    className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-bold text-white/90 transition cursor-pointer"
+                  >
+                    Load More ({STORY_MUSIC_LIBRARY.length - visibleSongCount} more)
+                  </button>
+                )}
+                {visibleSongCount > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleSongCount(6)}
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 text-[10px] font-semibold text-white/60 hover:text-white transition cursor-pointer"
+                  >
+                    Show Less
+                  </button>
+                )}
+              </div>
             </div>
             {storyAudio?.url && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30">
-                <span className="truncate text-[11px] text-amber-200">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-accent-light border border-accent-subtle">
+                <span className="truncate text-[11px] text-white/90">
                   ♪ {storyAudio.title || 'Audio'} ({storyAudio.sourceType})
                 </span>
-                <button type="button" onClick={() => { stopBuiltInTrack(); setStoryAudio(null); }} className="text-rose-300 hover:text-rose-200 font-semibold text-[11px] cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopBuiltInTrack();
+                    setPreviewingTrackId('');
+                    setStoryAudio(null);
+                  }}
+                  className="text-rose-300 hover:text-rose-200 font-semibold text-[11px] cursor-pointer"
+                >
                   Remove
                 </button>
               </div>
@@ -1654,7 +1787,7 @@ export const CreateStatusModal = ({
                 }
                 className={`w-full px-3 py-2 rounded-xl font-semibold flex items-center justify-between border cursor-pointer transition ${
                   storyLayout.mediaFullScreen
-                    ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                    ? 'bg-accent-light border-accent text-white'
                     : 'bg-white/10 border-white/15 text-white hover:bg-white/15'
                 }`}
               >
@@ -1745,10 +1878,11 @@ export const CreateStatusModal = ({
             const mFull = Boolean(storyLayout.mediaFullScreen);
             return (
               <div
+                onPointerDown={(e) => handleLayerContainerPointerDown('media', e)}
                 className={
                   mFull
                     ? 'absolute inset-0 w-full h-full pointer-events-auto'
-                    : 'w-full shrink-0 mb-2 space-y-1.5 relative'
+                    : 'w-full shrink-0 mb-2 space-y-1.5 relative cursor-grab active:cursor-grabbing touch-none'
                 }
                 style={{
                   zIndex: getLayerZ('media'),
@@ -1834,14 +1968,33 @@ export const CreateStatusModal = ({
                   {/* Quick overlay bar: Drag / Full Screen / Draw / Adjust / Remove */}
                   <div className="absolute top-1.5 right-1.5 flex items-center gap-1 z-20">
                     {storyMediaType === 'image' && (
-                      <button
-                        type="button"
-                        onClick={() => setDrawModalOpen(true)}
-                        className="p-1.5 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-white border border-indigo-400/50 cursor-pointer"
-                        title="Draw, highlight, or hide info on image"
-                      >
-                        <Pen className="w-3 h-3" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openCropModal({
+                            src: buildCssImageUrl(storyMediaUrl, {
+                              scale: storyMediaAdjust.scale,
+                              rotation: storyMediaAdjust.rotate,
+                              offsetX: storyMediaAdjust.x,
+                              offsetY: storyMediaAdjust.y
+                            }),
+                            target: 'media',
+                            title: 'Crop & Adjust Story Image'
+                          })}
+                          className="p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-white border border-white/20 cursor-pointer transition"
+                          title="Crop & adjust image (CSS · no re-upload)"
+                        >
+                          <Crop className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDrawModalOpen(true)}
+                          className="p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-white border border-white/20 cursor-pointer transition"
+                          title="Draw, highlight, or hide info on image"
+                        >
+                          <Pen className="w-3 h-3" />
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -1856,9 +2009,9 @@ export const CreateStatusModal = ({
                       onClick={() =>
                         setStoryLayout((prev) => ({ ...prev, mediaFullScreen: !prev.mediaFullScreen }))
                       }
-                      className={`p-1.5 rounded-lg backdrop-blur-md border cursor-pointer ${
+                      className={`p-1.5 rounded-lg backdrop-blur-md border cursor-pointer transition ${
                         storyLayout.mediaFullScreen
-                          ? 'bg-indigo-500 text-white border-indigo-400'
+                          ? 'bg-accent text-white border-accent'
                           : 'bg-black/60 text-white border-white/20 hover:bg-black/80'
                       }`}
                       title={storyLayout.mediaFullScreen ? 'Exit full screen' : 'Full screen image/video'}
@@ -1868,9 +2021,9 @@ export const CreateStatusModal = ({
                     <button
                       type="button"
                       onClick={() => setShowMediaAdjust((p) => !p)}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-bold backdrop-blur-md border cursor-pointer flex items-center gap-1 ${
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold backdrop-blur-md border cursor-pointer flex items-center gap-1 transition ${
                         showMediaAdjust
-                          ? 'bg-sky-500 text-white border-sky-400'
+                          ? 'bg-accent text-white border-accent'
                           : 'bg-black/60 text-white border-white/20 hover:bg-black/80'
                       }`}
                     >
@@ -1907,7 +2060,7 @@ export const CreateStatusModal = ({
                             onClick={() => setSelectedTileIdx(idx)}
                             className={`px-2 py-0.5 rounded-md font-bold shrink-0 cursor-pointer ${
                               idx === selectedTileIdx
-                                ? 'bg-sky-500 text-white'
+                                ? 'bg-accent text-white'
                                 : 'bg-white/10 text-white/70 hover:bg-white/20'
                             }`}
                           >
@@ -2005,7 +2158,8 @@ export const CreateStatusModal = ({
           })()}
 
           <div
-            className="w-full flex-1 flex flex-col min-h-0 relative"
+            onPointerDown={(e) => handleLayerContainerPointerDown('text', e)}
+            className="w-full flex-1 flex flex-col min-h-0 relative cursor-grab active:cursor-grabbing"
             style={{
               zIndex: getLayerZ('text'),
               order: getLayerFlexOrder('text'),
@@ -2039,7 +2193,8 @@ export const CreateStatusModal = ({
 
           {hasPoll && (
             <div
-              className="w-full mt-2.5 p-3.5 bg-black/55 backdrop-blur-md rounded-2xl border border-white/20 space-y-2.5 animate-in fade-in zoom-in-95 shadow-xl max-h-[260px] overflow-y-auto no-scrollbar shrink-0 relative"
+              onPointerDown={(e) => handleLayerContainerPointerDown('poll', e)}
+              className="w-full mt-2.5 p-3.5 bg-black/55 backdrop-blur-md rounded-2xl border border-white/20 space-y-2.5 animate-in fade-in zoom-in-95 shadow-xl max-h-[260px] overflow-y-auto no-scrollbar shrink-0 relative cursor-grab active:cursor-grabbing"
               style={{
                 zIndex: getLayerZ('poll'),
                 order: getLayerFlexOrder('poll'),
@@ -2244,19 +2399,19 @@ export const CreateStatusModal = ({
                   onClick={() => setLifeMode('24h')}
                   className={`w-full text-left p-3 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
                     lifeMode === '24h'
-                      ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40'
+                      ? 'border-accent bg-accent-light'
                       : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50 dark:bg-slate-900/60'
                   }`}
                 >
                   <div className="flex items-center space-x-3">
-                    <Clock className="w-5 h-5 text-sky-500 dark:text-sky-400" />
+                    <Clock className="w-5 h-5 text-accent" />
                     <div>
                       <div className="font-semibold text-xs text-slate-900 dark:text-white">24 Hours (Default)</div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">Automatically disappears after 24 hours</div>
                     </div>
                   </div>
                   <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                    lifeMode === '24h' ? 'border-indigo-500 bg-indigo-500' : 'border-slate-400 dark:border-slate-600'
+                    lifeMode === '24h' ? 'border-accent bg-accent' : 'border-slate-400 dark:border-slate-600'
                   }`}>
                     {lifeMode === '24h' && <Check className="w-2.5 h-2.5 text-white stroke-[3]" />}
                   </div>
@@ -2266,20 +2421,20 @@ export const CreateStatusModal = ({
                   onClick={() => setLifeMode('custom')}
                   className={`w-full text-left p-3 rounded-2xl border transition cursor-pointer space-y-2.5 ${
                     lifeMode === 'custom'
-                      ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40'
+                      ? 'border-accent bg-accent-light'
                       : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50 dark:bg-slate-900/60'
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-3">
-                      <Calendar className="w-5 h-5 text-amber-500 dark:text-amber-400" />
+                      <Calendar className="w-5 h-5 text-accent" />
                       <div>
                         <div className="font-semibold text-xs text-slate-900 dark:text-white">Custom Date & Time</div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400">Pick an exact expiration date and time</div>
                       </div>
                     </div>
                     <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                      lifeMode === 'custom' ? 'border-indigo-500 bg-indigo-500' : 'border-slate-400 dark:border-slate-600'
+                      lifeMode === 'custom' ? 'border-accent bg-accent' : 'border-slate-400 dark:border-slate-600'
                     }`}>
                       {lifeMode === 'custom' && <Check className="w-2.5 h-2.5 text-white stroke-[3]" />}
                     </div>
@@ -2303,19 +2458,19 @@ export const CreateStatusModal = ({
                   onClick={() => setLifeMode('forever')}
                   className={`w-full text-left p-3 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
                     lifeMode === 'forever'
-                      ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40'
+                      ? 'border-accent bg-accent-light'
                       : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50 dark:bg-slate-900/60'
                   }`}
                 >
                   <div className="flex items-center space-x-3">
-                    <InfinityIcon className="w-5 h-5 text-fuchsia-500 dark:text-fuchsia-400" />
+                    <InfinityIcon className="w-5 h-5 text-accent" />
                     <div>
                       <div className="font-semibold text-xs text-slate-900 dark:text-white">Stay Until Deleted</div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">Stays visible until you manually delete it</div>
                     </div>
                   </div>
                   <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                    lifeMode === 'forever' ? 'border-indigo-500 bg-indigo-500' : 'border-slate-400 dark:border-slate-600'
+                    lifeMode === 'forever' ? 'border-accent bg-accent' : 'border-slate-400 dark:border-slate-600'
                   }`}>
                     {lifeMode === 'forever' && <Check className="w-2.5 h-2.5 text-white stroke-[3]" />}
                   </div>
@@ -2326,7 +2481,7 @@ export const CreateStatusModal = ({
             <button
               type="button"
               onClick={() => setLifeSheetOpen(false)}
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-bold text-xs transition cursor-pointer shadow-lg"
+              className="w-full py-2.5 bg-accent bg-accent-hover text-white rounded-2xl font-bold text-xs transition cursor-pointer shadow-lg"
             >
               Done
             </button>
@@ -2358,18 +2513,18 @@ export const CreateStatusModal = ({
                   type="button"
                   onClick={() => setAudience('everyone')}
                   className={`w-full text-left p-3 rounded-2xl border transition cursor-pointer flex items-center justify-between ${audience === 'everyone'
-                    ? 'border-indigo-500 bg-indigo-950/40'
+                    ? 'border-accent bg-accent-light'
                     : 'border-slate-800 hover:border-slate-700 bg-slate-900/60'
                     }`}
                 >
                   <div className="flex items-center space-x-3">
-                    <Globe className="w-5 h-5 text-indigo-400" />
+                    <Globe className="w-5 h-5 text-accent" />
                     <div>
                       <div className="font-semibold text-xs text-white">Everyone</div>
                       <div className="text-[11px] text-slate-400">All registered users can view</div>
                     </div>
                   </div>
-                  <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${audience === 'everyone' ? 'border-indigo-400 bg-indigo-500' : 'border-slate-600'
+                  <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${audience === 'everyone' ? 'border-accent bg-accent' : 'border-slate-600'
                     }`}>
                     {audience === 'everyone' && <Check className="w-2.5 h-2.5 text-white stroke-[3]" />}
                   </div>
@@ -2460,7 +2615,7 @@ export const CreateStatusModal = ({
             <button
               type="button"
               onClick={() => setPrivacySheetOpen(false)}
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-bold text-xs transition cursor-pointer shadow-lg mt-4"
+              className="w-full py-2.5 bg-accent bg-accent-hover text-white rounded-2xl font-bold text-xs transition cursor-pointer shadow-lg mt-4"
             >
               Done
             </button>
@@ -2531,7 +2686,7 @@ export const CreateStatusModal = ({
                         type="button"
                         onClick={() => toggleContactSelection(contact)}
                         className={`w-full flex items-center justify-between p-2 rounded-xl text-left transition ${isSelected
-                          ? 'bg-indigo-950/40 border border-indigo-500/40'
+                          ? 'bg-accent-light border border-accent-subtle'
                           : 'hover:bg-slate-900/60'
                           }`}
                       >
@@ -2549,7 +2704,7 @@ export const CreateStatusModal = ({
 
                         <div className={`w-5 h-5 rounded-full border flex items-center justify-center transition ${isSelected
                           ? contactPickerMode === 'allowed'
-                            ? 'border-indigo-400 bg-indigo-500 text-white'
+                            ? 'border-accent bg-accent text-white'
                             : 'border-rose-400 bg-rose-500 text-white'
                           : 'border-slate-600 bg-slate-800'
                           }`}>
@@ -2565,7 +2720,7 @@ export const CreateStatusModal = ({
             <button
               type="button"
               onClick={() => setContactPickerMode(null)}
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-bold text-xs transition cursor-pointer shadow-lg mt-3"
+              className="w-full py-2.5 bg-accent bg-accent-hover text-white rounded-2xl font-bold text-xs transition cursor-pointer shadow-lg mt-3"
             >
               Done (
               {contactPickerMode === 'allowed'
@@ -2593,6 +2748,45 @@ export const CreateStatusModal = ({
           } finally {
             setUploadingMedia(false);
           }
+        }}
+      />
+
+      <ImageCropModal
+        isOpen={cropState.isOpen}
+        onClose={closeCropModal}
+        imageSrc={cropState.src}
+        initialAspectRatio="9:16"
+        token={token}
+        uploadEndpoint="/api/users/upload"
+        title={cropState.title}
+        onCropComplete={(resultUrl) => {
+          if (!resultUrl) {
+            closeCropModal();
+            return;
+          }
+          if (cropState.target === 'bg') {
+            setBgImageUrl(resultUrl);
+            setBgImageUrlInput(resultUrl);
+          } else {
+            const isFreshUpload = Boolean(cropState.objectUrl);
+            if (isFreshUpload) {
+              setStoryMediaUrl(resultUrl);
+              setStoryMediaType('image');
+              setStorySpriteGrid(null);
+              setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
+              setShowMediaAdjust(false);
+            } else {
+              const parsed = parseCssImageUrl(resultUrl);
+              setStoryMediaUrl(parsed.cleanUrl);
+              setStoryMediaAdjust({
+                scale: parsed.scale,
+                x: parsed.offsetX,
+                y: parsed.offsetY,
+                rotate: parsed.rotation
+              });
+            }
+          }
+          closeCropModal();
         }}
       />
     </div>
