@@ -1335,7 +1335,9 @@ export const StatusViewerModal = ({
 
           return (
         <div
-          className="flex-1 flex flex-col items-center justify-center p-3 text-center text-white relative z-10 isolate overflow-y-auto no-scrollbar space-y-3 max-h-[75dvh]"
+          className={`flex-1 flex flex-col items-center p-3 text-center text-white relative z-10 isolate overflow-y-auto no-scrollbar max-h-[75dvh] ${
+            activeStatus.hasPoll && poll ? 'justify-between gap-2' : 'justify-center space-y-3'
+          }`}
         >
           {/* Media Display (Full-Screen or Card, Portrait/Landscape Images & Videos) */}
           {activeStatus.mediaUrl && !isViewerHidden('media') && (
@@ -1630,7 +1632,7 @@ export const StatusViewerModal = ({
               onClick={(e) => e.stopPropagation()}
               onMouseEnter={() => setIsPaused(true)}
               onMouseLeave={() => setIsPaused(false)}
-              className="w-full max-w-sm max-h-[290px] overflow-y-auto no-scrollbar p-3.5 bg-black/60 backdrop-blur-xl border border-white/25 rounded-2xl text-left space-y-2.5 shadow-2xl relative select-none flex-shrink-0"
+              className="w-full max-w-sm max-h-[260px] overflow-y-auto no-scrollbar p-3.5 bg-black/60 backdrop-blur-xl border border-white/25 rounded-2xl text-left space-y-2.5 shadow-2xl relative select-none flex-shrink-0 mt-auto"
               style={{
                 zIndex: getViewerZ('poll'),
                 order: getViewerOrder('poll'),

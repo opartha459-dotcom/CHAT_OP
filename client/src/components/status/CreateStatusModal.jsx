@@ -360,11 +360,9 @@ export const CreateStatusModal = ({
 
   const startAdjustPanelDrag = (e) => {
     if (e.button !== undefined && e.button !== 0) return;
-    const target = e.target;
-    if (target && typeof target.closest === 'function') {
-      if (target.closest('button, input, textarea, select, a, label')) return;
-    }
+    if (e.target?.closest?.('button, input, textarea, select, a')) return;
     e.stopPropagation();
+    e.preventDefault();
     try { storyCanvasRef.current?.setPointerCapture?.(e.pointerId); } catch {}
     setDragPanelState({
       startX: e.clientX,
@@ -1163,81 +1161,78 @@ export const CreateStatusModal = ({
           </div>
         )}
         {/* Top Studio Bar */}
-        <div className="flex items-center justify-between gap-2 text-white relative z-30 min-w-0 pt-[env(safe-area-inset-top)]">
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-9 h-9 inline-flex items-center justify-center bg-black/40 hover:bg-black/60 backdrop-blur-md border border-white/15 rounded-full transition active:scale-95 cursor-pointer shadow-md"
-              title="Close (draft saved automatically)"
-              aria-label="Close story editor"
-            >
-              <X className="w-4.5 h-4.5" />
-            </button>
-            {!businessId && canPublish && (
+        <div className="space-y-1.5 text-white relative z-30 min-w-0 pt-[env(safe-area-inset-top)]">
+          {/* Header row: Close / Discard on left, + Text & Toggle Tools on right */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('Discard this story draft?')) clearStoryDraft();
-                }}
-                className="w-9 h-9 inline-flex items-center justify-center bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 text-rose-200 rounded-full transition cursor-pointer shadow-md"
-                title="Discard draft"
-                aria-label="Discard story draft"
+                onClick={onClose}
+                className="w-9 h-9 inline-flex items-center justify-center bg-black/40 hover:bg-black/60 backdrop-blur-md border border-white/15 rounded-full transition active:scale-95 cursor-pointer shadow-md"
+                title="Close (draft saved automatically)"
+                aria-label="Close story editor"
               >
-                <Trash2 className="w-4 h-4" />
+                <X className="w-4.5 h-4.5" />
               </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
-            {showFormattingToolbars && (
-              <div className="flex items-center gap-0.5 bg-black/45 backdrop-blur-xl px-1.5 py-1 rounded-full border border-white/15 shadow-lg animate-in fade-in zoom-in-95 shrink-0">
+              {!businessId && canPublish && (
                 <button
                   type="button"
-                  onClick={() => setActiveToolbar((prev) => (prev === 'bg' ? 'none' : 'bg'))}
-                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer ${
-                    activeToolbar === 'bg' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
-                  }`}
-                  title="Story Background (Presets, Custom Gradient, Solid)"
+                  onClick={() => {
+                    if (window.confirm('Discard this story draft?')) clearStoryDraft();
+                  }}
+                  className="w-9 h-9 inline-flex items-center justify-center bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 text-rose-200 rounded-full transition cursor-pointer shadow-md"
+                  title="Discard draft"
+                  aria-label="Discard story draft"
                 >
-                  <Palette className="w-4 h-4" />
+                  <Trash2 className="w-4 h-4" />
                 </button>
+              )}
+            </div>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveToolbar((prev) => (prev === 'text' ? 'none' : 'text'))}
-                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer flex items-center space-x-1 ${
-                    activeToolbar === 'text' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
-                  }`}
-                  title="Text Color & Gradient Options"
-                >
-                  <Sparkles className="w-4 h-4" />
-                </button>
-
+            <div className="flex items-center gap-1.5 shrink-0">
+              {showFormattingToolbars && (
                 <button
                   type="button"
                   onClick={handleAddTextLayer}
-                  className="px-2 py-1 rounded-xl bg-accent bg-accent-hover text-white font-bold text-[10px] transition active:scale-95 cursor-pointer flex items-center gap-1 shrink-0 shadow-sm"
+                  className="h-9 px-3 rounded-full bg-accent bg-accent-hover text-white font-bold text-xs transition active:scale-95 cursor-pointer flex items-center gap-1 shadow-md border border-white/15"
                   title="Add a new movable text box with its own style"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                   <span>Text</span>
                 </button>
+              )}
 
-                <button
-                  type="button"
-                  onClick={cycleFont}
-                  className="p-1.5 hover:bg-white/20 rounded-xl transition active:scale-95 text-white cursor-pointer"
-                  title={activeTextLayer ? 'Change selected text box font' : 'Change Font Family'}
-                >
-                  <Type className="w-4 h-4" />
-                </button>
+              {/* Circular Toggle Button for toolbars */}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowFormattingToolbars((prev) => {
+                    if (prev) setActiveToolbar('none');
+                    return !prev;
+                  });
+                }}
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition active:scale-95 cursor-pointer backdrop-blur-md border shadow-md shrink-0 ${
+                  showFormattingToolbars
+                    ? 'bg-black/40 hover:bg-black/60 border-white/20 text-white'
+                    : 'bg-accent bg-accent-hover border-accent text-white ring-2 ring-white/25 animate-pulse'
+                }`}
+                title={showFormattingToolbars ? 'Hide formatting tools' : 'Show formatting tools'}
+              >
+                {showFormattingToolbars ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
 
+          {/* Two clean grouped bars: Upload/Content vs Style (never overflows!) */}
+          {showFormattingToolbars && (
+            <div className="flex flex-wrap items-center justify-between gap-1.5 animate-in fade-in zoom-in-95">
+              {/* Group 1: Upload & Content */}
+              <div className="flex items-center gap-0.5 bg-black/45 backdrop-blur-xl px-1.5 py-1 rounded-full border border-white/15 shadow-lg">
                 {canStoryMedia && (
                   <button
                     type="button"
                     onClick={() => setActiveToolbar((prev) => (prev === 'media' ? 'none' : 'media'))}
-                    className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer relative ${
+                    className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer relative ${
                       activeToolbar === 'media' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                     }`}
                     title="Attach Image(s) or Video (multi-image packs into 1 upload)"
@@ -1251,7 +1246,7 @@ export const CreateStatusModal = ({
                   <button
                     type="button"
                     onClick={() => setActiveToolbar((prev) => (prev === 'audio' ? 'none' : 'audio'))}
-                    className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer relative ${
+                    className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer relative ${
                       activeToolbar === 'audio' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                     }`}
                     title="Add Audio, Direct Sound URL, or YouTube Song"
@@ -1263,20 +1258,66 @@ export const CreateStatusModal = ({
 
                 <button
                   type="button"
+                  onClick={() => setHasPoll((prev) => !prev)}
+                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
+                    hasPoll ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                  }`}
+                  title={hasPoll ? 'Remove Poll' : 'Add Poll to Status'}
+                >
+                  <Vote className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setActiveToolbar((prev) => (prev === 'layers' ? 'none' : 'layers'))}
-                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer ${
+                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
                     activeToolbar === 'layers' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
                   }`}
-                  title="Layers, Full-Screen &amp; Arrange"
+                  title="Layers, Visibility &amp; Arrange"
                 >
                   <Layers className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Group 2: Normal Style Controls */}
+              <div className="flex items-center gap-0.5 bg-black/45 backdrop-blur-xl px-1.5 py-1 rounded-full border border-white/15 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => setActiveToolbar((prev) => (prev === 'bg' ? 'none' : 'bg'))}
+                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
+                    activeToolbar === 'bg' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                  }`}
+                  title="Story Background (Presets, Custom Gradient, Solid, Image)"
+                >
+                  <Palette className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveToolbar((prev) => (prev === 'text' ? 'none' : 'text'))}
+                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
+                    activeToolbar === 'text' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                  }`}
+                  title="Text Color &amp; Gradient Options"
+                >
+                  <Sparkles className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={cycleFont}
+                  className="p-1.5 hover:bg-white/20 rounded-full transition active:scale-95 text-white cursor-pointer"
+                  title={activeTextLayer ? 'Change selected text box font' : 'Change Font Family'}
+                >
+                  <Type className="w-4 h-4" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => updateActiveTextStyle({ bold: !activeTextBold })}
-                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer ${activeTextBold ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
-                    }`}
+                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
+                    activeTextBold ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                  }`}
                   title={activeTextLayer ? 'Toggle Bold (selected text)' : 'Toggle Bold'}
                 >
                   <Bold className="w-4 h-4" />
@@ -1285,49 +1326,21 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={() => updateActiveTextStyle({ italic: !activeTextItalic })}
-                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer ${activeTextItalic ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
-                    }`}
+                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
+                    activeTextItalic ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                  }`}
                   title={activeTextLayer ? 'Toggle Italic (selected text)' : 'Toggle Italic'}
                 >
                   <Italic className="w-4 h-4" />
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => setHasPoll((prev) => !prev)}
-                  className={`p-1.5 rounded-xl transition active:scale-95 cursor-pointer flex items-center space-x-1 ${hasPoll ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
-                    }`}
-                  title={hasPoll ? 'Remove Poll' : 'Add Poll to Status'}
-                >
-                  <Vote className="w-4 h-4" />
-                </button>
               </div>
-            )}
-
-            {/* Circular Toggle Button for BOTH formatting toolbars */}
-            <button
-              type="button"
-              onClick={() => {
-                setShowFormattingToolbars((prev) => {
-                  if (prev) setActiveToolbar('none');
-                  return !prev;
-                });
-              }}
-              className={`w-9 h-9 rounded-full flex items-center justify-center transition active:scale-95 cursor-pointer backdrop-blur-md border shadow-md ${
-                showFormattingToolbars
-                  ? 'bg-black/35 hover:bg-black/55 border-white/20 text-white'
-                  : 'bg-accent bg-accent-hover border-accent text-white ring-2 ring-white/25 animate-pulse'
-              }`}
-              title={showFormattingToolbars ? 'Hide formatting tools' : 'Show formatting tools'}
-            >
-              {showFormattingToolbars ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Slide-down Toolbar: Background Gradients & Colors */}
         {activeToolbar === 'bg' && (
-          <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
+          <div className="absolute top-[116px] inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <div className="flex items-center space-x-1">
                 <button
@@ -1577,7 +1590,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Story Media (Multi-image Grid or Video) */}
         {activeToolbar === 'media' && canStoryMedia && (
-          <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+          <div className="absolute top-[116px] inset-x-4 z-40 p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <span className="font-bold flex items-center gap-1.5"><ImageIcon className="w-3.5 h-3.5 text-accent" /> Story Photo(s) &amp; Video</span>
               <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
@@ -1628,7 +1641,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Audio / Direct Sound URL / YouTube Song */}
         {activeToolbar === 'audio' && canStoryAudio && (
-          <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+          <div className="absolute top-[116px] inset-x-4 z-40 p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <span className="font-bold flex items-center gap-1.5"><Volume2 className="w-3.5 h-3.5 text-accent" /> Story Audio &amp; Music</span>
               <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
@@ -1786,7 +1799,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Text Color & Gradients */}
         {activeToolbar === 'text' && (
-          <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
+          <div className="absolute top-[116px] inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <div className="flex items-center space-x-1">
                 <button
@@ -2001,7 +2014,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Layers, Full-Screen & Drag Arrange */}
         {activeToolbar === 'layers' && (
-          <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+          <div className="absolute top-[116px] inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <span className="font-bold flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-accent" />
@@ -2334,163 +2347,6 @@ export const CreateStatusModal = ({
                     </div>
                   </div>
                 </div>
-
-                {/* Movable floating CSS adjustment panel (works in BOTH normal & full-screen mode!) */}
-                {showMediaAdjust && (
-                  <div
-                    onPointerDown={startAdjustPanelDrag}
-                    className="absolute bottom-3 inset-x-2 z-50 p-2.5 rounded-2xl bg-black/80 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2 text-[10px] text-white cursor-grab active:cursor-grabbing touch-none animate-card-in"
-                    style={{
-                      transform: `translate3d(${adjustPanelPos.x}px, ${adjustPanelPos.y}px, 0)`
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-2 pb-1 border-b border-white/10">
-                      <span className="inline-flex items-center gap-1.5 font-bold text-white/90">
-                        <Move className="w-3 h-3 text-accent" />
-                        <span>Adjust Media Layout (Drag)</span>
-                      </span>
-                      <div className="flex items-center gap-1">
-                        {mFull && !isGrid && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setStoryLayout((prev) => ({ ...prev, mediaFit: 'cover' }))}
-                              className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition ${
-                                mFit === 'cover' ? 'bg-accent text-white' : 'bg-white/10 text-white/75 hover:bg-white/20'
-                              }`}
-                            >
-                              Cover
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setStoryLayout((prev) => ({ ...prev, mediaFit: 'contain' }))}
-                              className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition ${
-                                mFit === 'contain' ? 'bg-accent text-white' : 'bg-white/10 text-white/75 hover:bg-white/20'
-                              }`}
-                            >
-                              Fit
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setShowMediaAdjust(false)}
-                          className="p-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/80 cursor-pointer"
-                          title="Close adjust panel"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {isGrid && (
-                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1 border-b border-white/10">
-                        {storySpriteGrid.tiles.map((_, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            onClick={() => setSelectedTileIdx(idx)}
-                            className={`px-2 py-0.5 rounded-md font-bold shrink-0 cursor-pointer ${
-                              idx === selectedTileIdx
-                                ? 'bg-accent text-white'
-                                : 'bg-white/10 text-white/70 hover:bg-white/20'
-                            }`}
-                          >
-                            Photo {idx + 1}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <div className="grid grid-cols-3 gap-2">
-                      <label className="space-y-0.5">
-                        <span className="flex justify-between text-white/75">
-                          <span>Size</span><span>{Math.round(activeAdj.scale * 100)}%</span>
-                        </span>
-                        <input
-                          type="range"
-                          min="0.3"
-                          max="3.5"
-                          step="0.05"
-                          value={activeAdj.scale}
-                          onChange={(e) => setAdj({ scale: Number(e.target.value) })}
-                          className="w-full"
-                          style={{ accentColor: 'var(--primary)' }}
-                        />
-                      </label>
-                      <label className="space-y-0.5">
-                        <span className="flex justify-between text-white/75">
-                          <span>X</span><span>{activeAdj.x}%</span>
-                        </span>
-                        <input
-                          type="range"
-                          min="-100"
-                          max="100"
-                          step="1"
-                          value={activeAdj.x}
-                          onChange={(e) => setAdj({ x: Number(e.target.value) })}
-                          className="w-full"
-                          style={{ accentColor: 'var(--primary)' }}
-                        />
-                      </label>
-                      <label className="space-y-0.5">
-                        <span className="flex justify-between text-white/75">
-                          <span>Y</span><span>{activeAdj.y}%</span>
-                        </span>
-                        <input
-                          type="range"
-                          min="-100"
-                          max="100"
-                          step="1"
-                          value={activeAdj.y}
-                          onChange={(e) => setAdj({ y: Number(e.target.value) })}
-                          className="w-full"
-                          style={{ accentColor: 'var(--primary)' }}
-                        />
-                      </label>
-                    </div>
-                    <div className="flex items-center justify-between pt-0.5 flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setAdj({ rotate: (activeAdj.rotate + 90) % 360 })}
-                        className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 font-semibold cursor-pointer"
-                      >
-                        Rotate 90° ({activeAdj.rotate}°)
-                      </button>
-                      {isGrid && (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={selectedTileIdx <= 0}
-                            onClick={() => moveGridTile(selectedTileIdx, -1)}
-                            className="p-1 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
-                            title="Move photo left"
-                          >
-                            <ChevronLeft className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={selectedTileIdx >= storySpriteGrid.tiles.length - 1}
-                            onClick={() => moveGridTile(selectedTileIdx, 1)}
-                            className="p-1 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
-                            title="Move photo right"
-                          >
-                            <ChevronRight className="w-3 h-3" />
-                          </button>
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAdj({ ...DEFAULT_ADJUST });
-                          setAdjustPanelPos({ x: 0, y: 0 });
-                        }}
-                        className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/80 font-semibold cursor-pointer"
-                      >
-                        Reset
-                      </button>
-                    </div>
-                  </div>
-                )}
               </>
             );
           })()}
@@ -2716,6 +2572,182 @@ export const CreateStatusModal = ({
                     Limit Reached
                   </span>
                 )}
+              </div>
+            );
+          })()}
+          {/* Top-level Movable Floating Media Adjust Panel (never clipped, sliders never hijacked!) */}
+          {storyMediaUrl && showMediaAdjust && (() => {
+            const isGrid = storyMediaType === 'image-grid' && storySpriteGrid?.tiles?.length > 1;
+            const activeTile = isGrid ? storySpriteGrid.tiles[selectedTileIdx] || storySpriteGrid.tiles[0] : null;
+            const activeAdj = isGrid
+              ? { ...DEFAULT_ADJUST, ...(activeTile?.adjust || {}) }
+              : { ...DEFAULT_ADJUST, ...storyMediaAdjust };
+            const setAdj = (patch) => {
+              if (isGrid) updateTileAdjust(selectedTileIdx, patch);
+              else setStoryMediaAdjust((prev) => ({ ...prev, ...patch }));
+            };
+            const mFull = Boolean(storyLayout.mediaFullScreen);
+            const mFit = storyLayout.mediaFit === 'contain' ? 'contain' : 'cover';
+
+            return (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute bottom-3 inset-x-2 z-[60] p-2.5 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/25 shadow-2xl space-y-2 text-[10px] text-white pointer-events-auto animate-card-in"
+                style={{
+                  transform: `translate3d(${adjustPanelPos.x}px, ${adjustPanelPos.y}px, 0)`
+                }}
+              >
+                {/* Dedicated drag handle header */}
+                <div
+                  onPointerDown={startAdjustPanelDrag}
+                  className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/15 cursor-grab active:cursor-grabbing touch-none select-none"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-bold text-white/95">
+                    <Move className="w-3 h-3 text-accent" />
+                    <span>Adjust Media (Drag Header)</span>
+                  </span>
+                  <div className="flex items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
+                    {mFull && !isGrid && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setStoryLayout((prev) => ({ ...prev, mediaFit: 'cover' }))}
+                          className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition ${
+                            mFit === 'cover' ? 'bg-accent text-white' : 'bg-white/10 text-white/75 hover:bg-white/20'
+                          }`}
+                        >
+                          Cover
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStoryLayout((prev) => ({ ...prev, mediaFit: 'contain' }))}
+                          className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition ${
+                            mFit === 'contain' ? 'bg-accent text-white' : 'bg-white/10 text-white/75 hover:bg-white/20'
+                          }`}
+                        >
+                          Fit
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowMediaAdjust(false)}
+                      className="p-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/85 cursor-pointer"
+                      title="Close adjust panel"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {isGrid && (
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1 border-b border-white/10" onPointerDown={(e) => e.stopPropagation()}>
+                    {storySpriteGrid.tiles.map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setSelectedTileIdx(idx)}
+                        className={`px-2 py-0.5 rounded-md font-bold shrink-0 cursor-pointer ${
+                          idx === selectedTileIdx
+                            ? 'bg-accent text-white'
+                            : 'bg-white/10 text-white/70 hover:bg-white/20'
+                        }`}
+                      >
+                        Photo {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-2" onPointerDown={(e) => e.stopPropagation()}>
+                  <label className="space-y-0.5">
+                    <span className="flex justify-between text-white/80">
+                      <span>Size</span><span>{Math.round(activeAdj.scale * 100)}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min="0.3"
+                      max="3.5"
+                      step="0.05"
+                      value={activeAdj.scale}
+                      onChange={(e) => setAdj({ scale: Number(e.target.value) })}
+                      className="w-full cursor-pointer"
+                      style={{ accentColor: 'var(--primary)' }}
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="flex justify-between text-white/80">
+                      <span>X</span><span>{activeAdj.x}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min="-100"
+                      max="100"
+                      step="1"
+                      value={activeAdj.x}
+                      onChange={(e) => setAdj({ x: Number(e.target.value) })}
+                      className="w-full cursor-pointer"
+                      style={{ accentColor: 'var(--primary)' }}
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="flex justify-between text-white/80">
+                      <span>Y</span><span>{activeAdj.y}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min="-100"
+                      max="100"
+                      step="1"
+                      value={activeAdj.y}
+                      onChange={(e) => setAdj({ y: Number(e.target.value) })}
+                      className="w-full cursor-pointer"
+                      style={{ accentColor: 'var(--primary)' }}
+                    />
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-between pt-0.5 flex-wrap gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() => setAdj({ rotate: (activeAdj.rotate + 90) % 360 })}
+                    className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 font-semibold cursor-pointer"
+                  >
+                    Rotate 90° ({activeAdj.rotate}°)
+                  </button>
+                  {isGrid && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={selectedTileIdx <= 0}
+                        onClick={() => moveGridTile(selectedTileIdx, -1)}
+                        className="p-1 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
+                        title="Move photo left"
+                      >
+                        <ChevronLeft className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={selectedTileIdx >= storySpriteGrid.tiles.length - 1}
+                        onClick={() => moveGridTile(selectedTileIdx, 1)}
+                        className="p-1 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
+                        title="Move photo right"
+                      >
+                        <ChevronRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdj({ ...DEFAULT_ADJUST });
+                      setAdjustPanelPos({ x: 0, y: 0 });
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/85 font-semibold cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                </div>
               </div>
             );
           })()}
