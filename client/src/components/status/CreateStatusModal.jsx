@@ -2711,11 +2711,10 @@ export const CreateStatusModal = ({
           {hasPoll && !isLayerHidden('poll') && (
             <div
               onPointerDown={(e) => handleLayerContainerPointerDown('poll', e)}
-              className="w-full mt-2.5 p-3.5 bg-black/60 backdrop-blur-md rounded-2xl border border-white/20 space-y-2.5 animate-in fade-in zoom-in-95 shadow-xl max-h-[260px] overflow-y-auto no-scrollbar shrink-0 relative cursor-grab active:cursor-grabbing touch-none"
+              className="absolute left-1/2 top-1/2 w-[90%] max-w-[340px] p-3.5 bg-black/75 backdrop-blur-xl rounded-2xl border border-white/25 space-y-2.5 animate-in fade-in zoom-in-95 shadow-2xl max-h-[270px] overflow-y-auto no-scrollbar cursor-grab active:cursor-grabbing touch-none"
               style={{
                 zIndex: getLayerZ('poll'),
-                order: getLayerFlexOrder('poll'),
-                transform: `translate3d(${storyLayout.positions?.poll?.x || 0}px, ${storyLayout.positions?.poll?.y || 0}px, 0)`
+                transform: `translate3d(calc(-50% + ${storyLayout.positions?.poll?.x || 0}px), calc(-50% + ${storyLayout.positions?.poll?.y || 0}px), 0)`
               }}
             >
               <div className="flex items-center justify-between text-xs font-bold text-white/90">

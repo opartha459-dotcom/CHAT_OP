@@ -1642,18 +1642,17 @@ export const StatusViewerModal = ({
                 );
               })}
 
-          {/* Status Poll Widget */}
+          {/* Status Poll Widget (freeform absolute positioning matching creator 1:1) */}
           {activeStatus.hasPoll && poll && !isViewerHidden('poll') && (
             <div
               data-no-gesture="true"
               onClick={(e) => e.stopPropagation()}
               onMouseEnter={() => setIsPaused(true)}
               onMouseLeave={() => setIsPaused(false)}
-              className="w-full max-w-sm max-h-[260px] overflow-y-auto no-scrollbar p-3.5 bg-black/60 backdrop-blur-xl border border-white/25 rounded-2xl text-left space-y-2.5 shadow-2xl relative select-none flex-shrink-0 mt-auto"
+              className="absolute left-1/2 top-1/2 w-[90%] max-w-[340px] max-h-[270px] overflow-y-auto no-scrollbar p-3.5 bg-black/75 backdrop-blur-xl border border-white/25 rounded-2xl text-left space-y-2.5 shadow-2xl select-none"
               style={{
                 zIndex: getViewerZ('poll'),
-                order: getViewerOrder('poll'),
-                transform: pollPos.x || pollPos.y ? `translate3d(${pollPos.x}px, ${pollPos.y}px, 0)` : undefined
+                transform: `translate3d(calc(-50% + ${pollPos.x || 0}px), calc(-50% + ${pollPos.y || 0}px), 0)`
               }}
             >
               {/* Poll Header */}
