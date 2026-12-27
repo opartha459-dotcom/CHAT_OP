@@ -2711,7 +2711,7 @@ export const CreateStatusModal = ({
           {hasPoll && !isLayerHidden('poll') && (
             <div
               onPointerDown={(e) => handleLayerContainerPointerDown('poll', e)}
-              className="absolute left-1/2 top-1/2 w-[90%] max-w-[340px] p-3.5 bg-black/75 backdrop-blur-xl rounded-2xl border border-white/25 space-y-2.5 animate-in fade-in zoom-in-95 shadow-2xl max-h-[270px] overflow-y-auto no-scrollbar cursor-grab active:cursor-grabbing touch-none"
+              className="absolute left-1/2 top-1/2 w-[90%] max-w-[340px] p-3.5 bg-black/75 backdrop-blur-xl rounded-2xl border border-white/25 space-y-2.5 shadow-2xl max-h-[270px] overflow-y-auto no-scrollbar cursor-grab active:cursor-grabbing touch-none"
               style={{
                 zIndex: getLayerZ('poll'),
                 transform: `translate3d(calc(-50% + ${storyLayout.positions?.poll?.x || 0}px), calc(-50% + ${storyLayout.positions?.poll?.y || 0}px), 0)`
@@ -2833,7 +2833,7 @@ export const CreateStatusModal = ({
             return (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-3 inset-x-2 z-[90] p-2.5 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/25 shadow-2xl space-y-2 text-[10px] text-white pointer-events-auto animate-card-in"
+                className="absolute bottom-3 inset-x-2 z-[90] p-2.5 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/25 shadow-2xl space-y-2 text-[10px] text-white pointer-events-auto"
                 style={{
                   transform: `translate3d(${adjustPanelPos.x}px, ${adjustPanelPos.y}px, 0)`
                 }}
@@ -3317,7 +3317,7 @@ export const CreateStatusModal = ({
         {contactPickerMode && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="pulse-adaptive-surface absolute inset-0 z-50 bg-white/98 dark:bg-slate-950/98 backdrop-blur-2xl rounded-3xl p-5 flex flex-col justify-between animate-in slide-in-from-right duration-200 text-slate-900 dark:text-white"
+            className="pulse-adaptive-surface absolute inset-0 z-[96] bg-white/98 dark:bg-slate-950/98 backdrop-blur-2xl rounded-3xl p-5 flex flex-col justify-between animate-in slide-in-from-right duration-200 text-slate-900 dark:text-white"
           >
             <div className="flex flex-col flex-1 min-h-0">
               <div className="flex items-center justify-between pb-3 border-b border-slate-800">
