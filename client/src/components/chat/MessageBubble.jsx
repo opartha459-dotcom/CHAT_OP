@@ -43,7 +43,10 @@ import {
   ZoomOut,
   RotateCw,
   X,
-  Eye
+  Eye,
+  Copy,
+  Code2,
+  WrapText
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
@@ -65,6 +68,104 @@ import {
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 
 const URL_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+|\/join\/[a-zA-Z0-9_-]+|\/chat\?[^\s]*invoiceId=[a-fA-F0-9]{24}[^\s]*)/gi;
+
+const ChatCodeBlock = ({ code = '', lang = '', inline = false }) => {
+  const [copied, setCopied] = useState(false);
+  const [wrap, setWrap] = useState(false);
+
+  const handleCopy = (e) => {
+    e.stopPropagation();
+    const text = String(code || '');
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    } else {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {}
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const lines = String(code || '').split('\n');
+  const showLineNumbers = !inline && lines.length > 1;
+
+  return (
+    <div
+      data-no-gesture="true"
+      onClick={(e) => e.stopPropagation()}
+      className="my-1.5 w-full rounded-xl overflow-hidden bg-[#0b1020] border border-slate-700/80 shadow-lg text-left select-text"
+    >
+      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-900/95 border-b border-slate-800 text-[10px] select-none">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="flex items-center gap-1 shrink-0" aria-hidden="true">
+            <span className="w-2 h-2 rounded-full bg-rose-500/80" />
+            <span className="w-2 h-2 rounded-full bg-amber-400/80" />
+            <span className="w-2 h-2 rounded-full bg-emerald-400/80" />
+          </span>
+          <Code2 className="w-3 h-3 text-sky-400 shrink-0 ml-1" />
+          <span className="font-mono font-semibold text-slate-300 uppercase tracking-wider truncate">
+            {lang || (inline ? 'code' : 'snippet')}
+          </span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {!inline && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setWrap((w) => !w);
+              }}
+              className={`px-1.5 py-0.5 rounded-md border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                wrap
+                  ? 'bg-accent text-white border-accent'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+              }`}
+              title={wrap ? 'Disable word wrap' : 'Enable word wrap'}
+            >
+              <WrapText className="w-3 h-3" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCopy}
+            className={`px-2 py-0.5 rounded-md border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition ${
+              copied
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+            }`}
+            title="Copy code"
+          >
+            {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
+      </div>
+      <div className={`px-3 py-2 font-mono text-[12px] leading-relaxed text-emerald-200/95 ${wrap ? 'whitespace-pre-wrap break-all' : 'overflow-x-auto whitespace-pre'}`}>
+        {showLineNumbers ? (
+          <div className="table w-full">
+            {lines.map((line, idx) => (
+              <div key={idx} className="table-row">
+                <span className="table-cell pr-3 text-right text-slate-500 select-none w-6">{idx + 1}</span>
+                <span className="table-cell">{line || ' '}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <code>{code}</code>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Splits message text ONLY when wrapped in backticks (`code` or ```lang\ncode\n```)
+const BACKTICK_TOKEN_REGEX = /(```[a-zA-Z0-9_-]*\n?[\s\S]*?```|`[^`\n]+`)/g;
 
 const RenderMessageContent = ({ content, isMe, onOpenJoinModal }) => {
   if (!content) return null;
@@ -92,64 +193,93 @@ const RenderMessageContent = ({ content, isMe, onOpenJoinModal }) => {
   const invStatusMatch = displayContent.match(/Status:\s*([^\n]+)/i);
   const isReminderMsg = /Payment Reminder/i.test(displayContent);
 
-  const parts = displayContent.split(URL_REGEX);
-
+  const hasBackticks = /```[\s\S]*?```|`[^`\n]+`/.test(displayContent);
   const hasRichFormatting = /<\/?(?:b|strong|i|em|u|s|span)(?:\s[^>]*)?>/i.test(displayContent);
+
+  const renderPlainSegment = (segment, segKey) => {
+    const segParts = segment.split(URL_REGEX);
+    return segParts.map((part, i) => {
+      if (!part) return null;
+
+      if (part.match(URL_REGEX)) {
+        let href = part;
+        if (part.startsWith('www.')) href = `https://${part}`;
+        else if (part.startsWith('/join/') || part.startsWith('/chat?')) href = `${window.location.origin}${part}`;
+
+        const isJoinLink = part.toLowerCase().includes('/join/');
+        const invoiceMatch = href.match(/[?&]invoiceId=([a-fA-F0-9]{24})/i);
+        const sharedInvoiceId = invoiceMatch ? invoiceMatch[1] : null;
+
+        return (
+          <a
+            key={`${segKey}-${i}`}
+            href={href}
+            target={sharedInvoiceId || isJoinLink ? undefined : '_blank'}
+            rel={sharedInvoiceId || isJoinLink ? undefined : 'noopener noreferrer'}
+            onClick={(e) => {
+              if (sharedInvoiceId) {
+                e.preventDefault();
+                window.dispatchEvent(
+                  new CustomEvent('pulse:open-invoice', { detail: { invoiceId: sharedInvoiceId } })
+                );
+                return;
+              }
+              if (isJoinLink && groupInviteCode) {
+                e.preventDefault();
+                onOpenJoinModal(groupInviteCode);
+              }
+            }}
+            className={`inline underline underline-offset-2 break-all [overflow-wrap:anywhere] font-semibold transition ${
+              isMe
+                ? 'text-sky-200 hover:text-white'
+                : 'text-indigo-600 dark:text-indigo-400 hover:text-indigo-500'
+            }`}
+          >
+            <span>{part}</span>
+            <ExternalLink className="w-3 h-3 inline align-baseline opacity-80 ml-1" />
+          </a>
+        );
+      }
+
+      return <span key={`${segKey}-${i}`}>{part}</span>;
+    });
+  };
 
   return (
     <div className="space-y-2 min-w-0 max-w-full">
-      {displayContent && hasRichFormatting ? (
+      {displayContent && hasBackticks ? (
+        <div className="whitespace-pre-wrap leading-relaxed break-words [overflow-wrap:anywhere]">
+          {displayContent.split(BACKTICK_TOKEN_REGEX).map((token, idx) => {
+            if (!token) return null;
+            if (token.startsWith('```') && token.endsWith('```') && token.length >= 6) {
+              const inner = token.slice(3, -3);
+              const langMatch = inner.match(/^([a-zA-Z0-9_-]+)\n([\s\S]*)$/);
+              const lang = langMatch ? langMatch[1] : '';
+              const code = (langMatch ? langMatch[2] : inner).replace(/^\n+|\n+$/g, '');
+              return <ChatCodeBlock key={`code-${idx}`} code={code} lang={lang} />;
+            }
+            if (token.startsWith('`') && token.endsWith('`') && token.length >= 2) {
+              return <ChatCodeBlock key={`code-${idx}`} code={token.slice(1, -1)} inline />;
+            }
+            if (hasRichFormatting && /<\/?(?:b|strong|i|em|u|s|span)(?:\s[^>]*)?>/i.test(token)) {
+              return (
+                <span
+                  key={`html-${idx}`}
+                  dangerouslySetInnerHTML={{ __html: autolinkStoryHtml(token) }}
+                />
+              );
+            }
+            return <React.Fragment key={`txt-${idx}`}>{renderPlainSegment(token, `s-${idx}`)}</React.Fragment>;
+          })}
+        </div>
+      ) : displayContent && hasRichFormatting ? (
         <div
           className="whitespace-pre-wrap leading-relaxed break-words [overflow-wrap:anywhere]"
           dangerouslySetInnerHTML={{ __html: autolinkStoryHtml(displayContent) }}
         />
       ) : displayContent && (
         <div className="whitespace-pre-wrap leading-relaxed break-words [overflow-wrap:anywhere]">
-          {parts.map((part, i) => {
-            if (!part) return null;
-
-            if (part.match(URL_REGEX)) {
-              let href = part;
-              if (part.startsWith('www.')) href = `https://${part}`;
-              else if (part.startsWith('/join/') || part.startsWith('/chat?')) href = `${window.location.origin}${part}`;
-
-              const isJoinLink = part.toLowerCase().includes('/join/');
-              const invoiceMatch = href.match(/[?&]invoiceId=([a-fA-F0-9]{24})/i);
-              const sharedInvoiceId = invoiceMatch ? invoiceMatch[1] : null;
-
-              return (
-                <a
-                  key={i}
-                  href={href}
-                  target={sharedInvoiceId || isJoinLink ? undefined : '_blank'}
-                  rel={sharedInvoiceId || isJoinLink ? undefined : 'noopener noreferrer'}
-                  onClick={(e) => {
-                    if (sharedInvoiceId) {
-                      e.preventDefault();
-                      window.dispatchEvent(
-                        new CustomEvent('pulse:open-invoice', { detail: { invoiceId: sharedInvoiceId } })
-                      );
-                      return;
-                    }
-                    if (isJoinLink && groupInviteCode) {
-                      e.preventDefault();
-                      onOpenJoinModal(groupInviteCode);
-                    }
-                  }}
-                  className={`inline underline underline-offset-2 break-all [overflow-wrap:anywhere] font-semibold transition ${
-                    isMe
-                      ? 'text-sky-200 hover:text-white'
-                      : 'text-indigo-600 dark:text-indigo-400 hover:text-indigo-500'
-                  }`}
-                >
-                  <span>{part}</span>
-                  <ExternalLink className="w-3 h-3 inline align-baseline opacity-80 ml-1" />
-                </a>
-              );
-            }
-
-            return <span key={i}>{part}</span>;
-          })}
+          {renderPlainSegment(displayContent, 'plain')}
         </div>
       )}
 

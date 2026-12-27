@@ -125,13 +125,38 @@ export const StoryRing = ({
     );
   }
 
-  // Geometry for equal segmented SVG ring (sharp, always-visible radial cuts even at 5–20+ stories)
+  // Geometry for equal segmented SVG ring using exact polar arc paths (works for unlimited stories!)
   const center = outerPx / 2;
   const radius = center - strokeWidth / 2;
-  const circumference = 2 * Math.PI * radius;
-  const slotLen = circumference / count;
-  const gapPx = Math.min(6, Math.max(3, slotLen * 0.16));
-  const segLen = Math.max(2, slotLen - gapPx);
+
+  // For extremely high counts (> 30), bucket proportionally into 24 crisp visible segments
+  // so individual cuts never collapse into a solid sub-pixel line.
+  const displaySegments = count <= 30
+    ? normalizedSegments
+    : Array.from({ length: 24 }, (_, i) => {
+        const start = Math.floor((i * count) / 24);
+        const end = Math.max(start + 1, Math.floor(((i + 1) * count) / 24));
+        return normalizedSegments.slice(start, end).every(Boolean);
+      });
+  const segCount = displaySegments.length;
+  const slotDeg = 360 / segCount;
+  const gapDeg = Math.min(10, Math.max(2.5, slotDeg * 0.22));
+  const arcDeg = Math.max(1.5, slotDeg - gapDeg);
+
+  const polarToCartesian = (deg) => {
+    const rad = ((deg - 90) * Math.PI) / 180;
+    return {
+      x: center + radius * Math.cos(rad),
+      y: center + radius * Math.sin(rad)
+    };
+  };
+
+  const describeArc = (startDeg, endDeg) => {
+    const start = polarToCartesian(startDeg);
+    const end = polarToCartesian(endDeg);
+    const largeArc = endDeg - startDeg > 180 ? 1 : 0;
+    return `M ${start.x.toFixed(3)} ${start.y.toFixed(3)} A ${radius.toFixed(3)} ${radius.toFixed(3)} 0 ${largeArc} 1 ${end.x.toFixed(3)} ${end.y.toFixed(3)}`;
+  };
 
   return (
     <div
@@ -156,11 +181,18 @@ export const StoryRing = ({
           width={outerPx}
           height={outerPx}
           viewBox={`0 0 ${outerPx} ${outerPx}`}
-          className="absolute inset-0 -rotate-90 pointer-events-none"
+          className="absolute inset-0 z-10 pointer-events-none"
           aria-hidden="true"
         >
           <defs>
-            <linearGradient id={`ring-grad-${gradId}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <linearGradient
+              id={`ring-grad-${gradId}`}
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              y1="0"
+              x2={outerPx}
+              y2={outerPx}
+            >
               {gradientStops.map((stop, i) => (
                 <stop
                   key={`${stop}-${i}`}
@@ -170,19 +202,16 @@ export const StoryRing = ({
               ))}
             </linearGradient>
           </defs>
-          {normalizedSegments.map((isViewed, idx) => {
-            const offset = -(idx * slotLen + gapPx / 2);
+          {displaySegments.map((isViewed, idx) => {
+            const startDeg = idx * slotDeg + gapDeg / 2;
+            const endDeg = startDeg + arcDeg;
             return (
-              <circle
+              <path
                 key={idx}
-                cx={center}
-                cy={center}
-                r={radius}
+                d={describeArc(startDeg, endDeg)}
                 fill="none"
                 stroke={isViewed ? viewedStroke : `url(#ring-grad-${gradId})`}
                 strokeWidth={strokeWidth}
-                strokeDasharray={`${segLen} ${circumference - segLen}`}
-                strokeDashoffset={offset}
                 strokeLinecap="butt"
                 opacity={isViewed ? 0.55 : 1}
               />

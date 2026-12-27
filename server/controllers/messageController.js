@@ -3,6 +3,40 @@ const Conversation = require('../models/Conversation');
 const Block = require('../models/Block');
 const User = require('../models/User');
 
+// Strict server-side sanitizer so no script/handler/dangerous tag can ever be stored in chat messages
+const ALLOWED_MSG_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', 's', 'br', 'span', 'a', 'p', 'div']);
+const sanitizeMessageContent = (input) => {
+  if (typeof input !== 'string' || !input) return '';
+  if (!/[<>]/.test(input)) return input;
+  // Strip dangerous tags AND their inner contents
+  let cleaned = input
+    .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template|form|input|button|textarea|select)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template|form|input|button|textarea|select)[^>]*\/?>/gi, '');
+  // Allowlist safe formatting tags & safe inline CSS (no url(), expression(), javascript:)
+  cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)([^>]*)>/g, (full, rawTag, rawAttrs) => {
+    const tag = rawTag.toLowerCase();
+    const isClosing = full.startsWith('</');
+    if (!ALLOWED_MSG_TAGS.has(tag)) return '';
+    if (isClosing) return tag === 'br' ? '' : `</${tag}>`;
+    if (tag === 'br') return '<br/>';
+    if (tag === 'a') {
+      const hrefMatch = rawAttrs.match(/href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const rawHref = (hrefMatch ? (hrefMatch[1] || hrefMatch[2] || hrefMatch[3]) : '').trim();
+      if (!/^(https?:\/\/|mailto:|tel:|\/)/i.test(rawHref)) return '<span>';
+      return `<a href="${rawHref.replace(/"/g, '&quot;')}">`;
+    }
+    const styleMatch = rawAttrs.match(/style\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    if (styleMatch) {
+      const rawStyle = styleMatch[1] || styleMatch[2] || '';
+      if (!/url\s*\(|expression\s*\(|javascript:|behavior\s*:/i.test(rawStyle)) {
+        return `<${tag} style="${rawStyle.replace(/"/g, '&quot;')}">`;
+      }
+    }
+    return `<${tag}>`;
+  });
+  return cleaned;
+};
+
 // @desc Get paginated messages in a conversation
 // @route GET /api/messages/:conversationId
 const getMessages = async (req, res) => {
@@ -115,7 +149,7 @@ const sendMessage = async (req, res) => {
     const message = await Message.create({
       conversation: conversationId,
       sender: currentUserId,
-      content: content || '',
+      content: isEncrypted ? (content || '') : sanitizeMessageContent(content || ''),
       isEncrypted: !!isEncrypted,
       encryptionMetadata: encryptionMetadata || {},
       messageType,
@@ -210,7 +244,7 @@ const editMessage = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Cannot edit deleted message.' });
     }
 
-    message.content = content;
+    message.content = message.isEncrypted ? content : sanitizeMessageContent(content || '');
     message.isEdited = true;
     message.editedAt = new Date();
     await message.save();

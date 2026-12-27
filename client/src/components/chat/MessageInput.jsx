@@ -21,6 +21,7 @@ import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useMaintenance } from '../../context/MaintenanceContext';
 import { packImagesIntoSprite } from '../../utils/imageSpritePacker';
 import { ImageDrawModal } from '../common/ImageDrawModal';
+import { sanitizeStoryHtml } from '../../utils/storyRichText';
 
 const EMOJI_LIST = [
   '😀', '😂', '😍', '🥳', '😎', '👍', '🔥', '🎉',
@@ -171,7 +172,8 @@ export const MessageInput = () => {
   const [sending, setSending] = useState(false);  // upload + send in progress
   const [sendError, setSendError] = useState('');
   const [showEmojis, setShowEmojis] = useState(false);
-  const [formatBar, setFormatBar] = useState({ show: false, start: 0, end: 0, menu: 'none' });
+  const [formatBar, setFormatBar] = useState({ show: false, menu: 'none' });
+  const savedRangeRef = useRef(null);
   const [isTyping, setIsTyping] = useState(false);
   const [pollModalOpen, setPollModalOpen] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
@@ -194,12 +196,18 @@ export const MessageInput = () => {
     }
   }, [pendingFile]);
 
+  const clearComposer = useCallback(() => {
+    setText('');
+    if (textareaRef.current) textareaRef.current.innerHTML = '';
+    savedRangeRef.current = null;
+    setFormatBar({ show: false, menu: 'none' });
+  }, []);
+
   // Reset everything when conversation changes
   useEffect(() => {
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     setIsTyping(false);
-    setText('');
-    setFormatBar({ show: false, start: 0, end: 0, menu: 'none' });
+    clearComposer();
     revokePending();
     setPendingFile(null);
     setSendError('');
@@ -216,9 +224,30 @@ export const MessageInput = () => {
   const isChatInMaintenance = isFeatureInMaintenance('chat') && user?.role !== 'admin';
   const isChatDisabled = (featureFlags.chatEnabled === false || isChatInMaintenance) && user?.role !== 'admin';
 
+  const readComposerPayload = () => {
+    const el = textareaRef.current;
+    if (!el) return { plain: '', payload: '' };
+    const plain = (el.innerText || el.textContent || '').replace(/\u00a0/g, ' ').trim();
+    if (!plain) return { plain: '', payload: '' };
+    const rawHtml = el.innerHTML || '';
+    const hasFormatTags = /<(?:b|strong|i|em|u|s|strike|font|span)(?:\s|>)/i.test(rawHtml);
+    if (!hasFormatTags) {
+      return { plain, payload: plain };
+    }
+    // Convert <font color="..."> to safe <span style="color:..."> and sanitize strictly
+    const normalized = rawHtml
+      .replace(/<strike>/gi, '<s>')
+      .replace(/<\/strike>/gi, '</s>')
+      .replace(/<font[^>]*color=["']?([^"'\s>]+)["']?[^>]*>([\s\S]*?)<\/font>/gi, '<span style="color:$1">$2</span>');
+    const cleanHtml = sanitizeStoryHtml(normalized).trim();
+    return { plain, payload: cleanHtml || plain };
+  };
+
   // ── Typing indicator ───────────────────────────────────────────────────────
-  const handleInputChange = (e) => {
-    setText(e.target.value);
+  const handleInputChange = () => {
+    const el = textareaRef.current;
+    const plain = el ? (el.innerText || el.textContent || '') : '';
+    setText(plain);
     if (activeConversation && !isTyping) {
       setIsTyping(true);
       sendTypingStart(activeConversation._id);
@@ -228,6 +257,30 @@ export const MessageInput = () => {
       setIsTyping(false);
       if (activeConversation) sendTypingStop(activeConversation._id);
     }, 2000);
+  };
+
+  // Strip scripts/HTML on paste — plain text only
+  const handlePaste = (e) => {
+    e.preventDefault();
+    const plainText = (e.clipboardData || window.clipboardData)?.getData('text/plain') || '';
+    if (!plainText) return;
+    document.execCommand('insertText', false, plainText);
+    handleInputChange();
+  };
+
+  const insertEmoji = (emoji) => {
+    const el = textareaRef.current;
+    if (el) {
+      el.focus();
+      try {
+        document.execCommand('insertText', false, emoji);
+      } catch {
+        el.innerText = (el.innerText || '') + emoji;
+      }
+      handleInputChange();
+    } else {
+      setText((prev) => prev + emoji);
+    }
   };
 
   // ── Image(s) selected → multi-image grid preview (no upload yet) ──────────
@@ -302,63 +355,84 @@ export const MessageInput = () => {
     });
   };
 
-  // ── Send: compress → upload → sendMessage ─────────────────────────────────
+  // ── WYSIWYG Selection Formatting (no raw HTML tags shown in chat box) ──────
   const handleTextSelect = () => {
     const el = textareaRef.current;
     if (!el) return;
-    const start = el.selectionStart || 0;
-    const end = el.selectionEnd || 0;
-    if (end > start) {
-      setFormatBar((prev) => ({ show: true, start, end, menu: prev.show ? prev.menu : 'none' }));
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+      if (formatBar.show) setFormatBar({ show: false, menu: 'none' });
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (!el.contains(range.commonAncestorContainer)) return;
+    const selectedText = sel.toString();
+    if (selectedText && selectedText.trim().length > 0) {
+      savedRangeRef.current = range.cloneRange();
+      setFormatBar((prev) => ({ show: true, menu: prev.show ? prev.menu : 'none' }));
     } else if (formatBar.show) {
-      setFormatBar({ show: false, start: 0, end: 0, menu: 'none' });
+      setFormatBar({ show: false, menu: 'none' });
     }
   };
 
-  const applyChatFormat = (openTag, closeTag) => {
+  const restoreSavedSelection = () => {
     const el = textareaRef.current;
-    const start = el ? el.selectionStart : formatBar.start;
-    const end = el ? el.selectionEnd : formatBar.end;
-    if (end <= start) return;
-    const before = text.slice(0, start);
-    const selected = text.slice(start, end);
-    const after = text.slice(end);
-    setText(`${before}${openTag}${selected}${closeTag}${after}`);
-    setFormatBar({ show: false, start: 0, end: 0, menu: 'none' });
-    requestAnimationFrame(() => {
-      if (el) {
-        el.focus();
-        const cursor = before.length + openTag.length + selected.length + closeTag.length;
-        el.setSelectionRange(cursor, cursor);
-      }
-    });
+    if (!el) return false;
+    el.focus();
+    const sel = window.getSelection();
+    if (savedRangeRef.current && sel) {
+      sel.removeAllRanges();
+      sel.addRange(savedRangeRef.current);
+      return true;
+    }
+    return false;
+  };
+
+  const applyChatCommand = (command, value = null) => {
+    if (!restoreSavedSelection()) return;
+    try {
+      document.execCommand('styleWithCSS', false, true);
+    } catch {}
+    document.execCommand(command, false, value);
+    // Keep selection range updated after command
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      savedRangeRef.current = sel.getRangeAt(0).cloneRange();
+    }
+    handleInputChange();
+    setFormatBar((prev) => ({ ...prev, menu: 'none' }));
+  };
+
+  const applyChatHighlight = (bgHex) => {
+    if (!restoreSavedSelection()) return;
+    try {
+      document.execCommand('styleWithCSS', false, true);
+    } catch {}
+    document.execCommand('hiliteColor', false, bgHex);
+    document.execCommand('foreColor', false, '#0f172a');
+    handleInputChange();
+    setFormatBar((prev) => ({ ...prev, menu: 'none' }));
   };
 
   const clearChatFormat = () => {
-    const el = textareaRef.current;
-    const start = el ? el.selectionStart : formatBar.start;
-    const end = el ? el.selectionEnd : formatBar.end;
-    if (end <= start) return;
-    const before = text.slice(0, start);
-    const stripped = text.slice(start, end).replace(/<\/?(?:b|strong|i|em|u|s|span)(?:\s[^>]*)?>/gi, '');
-    const after = text.slice(end);
-    setText(`${before}${stripped}${after}`);
-    setFormatBar({ show: false, start: 0, end: 0, menu: 'none' });
+    if (!restoreSavedSelection()) return;
+    document.execCommand('removeFormat', false, null);
+    handleInputChange();
+    setFormatBar({ show: false, menu: 'none' });
   };
 
   const handleSend = async (e) => {
     e?.preventDefault();
     if (!canSend || sending) return;
 
-    const trimmedText = text.trim();
+    const { plain: trimmedText, payload: sanitizedPayload } = readComposerPayload();
     if (!trimmedText && !pendingFile) return;
 
     // Capture and immediately clear the input so the UI feels instant
-    const capturedText = trimmedText;
+    const capturedText = sanitizedPayload;
     const capturedFile = pendingFile;
 
-    setText('');
-    setFormatBar({ show: false, start: 0, end: 0, menu: 'none' });
+    clearComposer();
     revokePending();
     setPendingFile(null);
     setShowEmojis(false);
@@ -656,7 +730,7 @@ export const MessageInput = () => {
                   <button
                     key={emoji}
                     type="button"
-                    onClick={() => setText((prev) => prev + emoji)}
+                    onClick={() => insertEmoji(emoji)}
                     className="p-1.5 hover:bg-amber-500/10 rounded-lg text-lg text-center hover:scale-125 transition cursor-pointer"
                   >
                     {emoji}
@@ -665,7 +739,7 @@ export const MessageInput = () => {
               </div>
             )}
 
-            {/* Selection-only floating text design popup */}
+            {/* Selection-only floating text design popup (live WYSIWYG) */}
             {formatBar.show && (
               <div
                 onMouseDown={(e) => e.preventDefault()}
@@ -674,7 +748,7 @@ export const MessageInput = () => {
                 <div className="flex items-center gap-0.5 flex-wrap">
                   <button
                     type="button"
-                    onClick={() => applyChatFormat('<b>', '</b>')}
+                    onClick={() => applyChatCommand('bold')}
                     className="px-2 py-1 rounded-lg hover:bg-white/20 font-black cursor-pointer"
                     title="Bold"
                   >
@@ -682,7 +756,7 @@ export const MessageInput = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => applyChatFormat('<i>', '</i>')}
+                    onClick={() => applyChatCommand('italic')}
                     className="px-2 py-1 rounded-lg hover:bg-white/20 italic font-serif cursor-pointer"
                     title="Italic"
                   >
@@ -690,7 +764,7 @@ export const MessageInput = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => applyChatFormat('<u>', '</u>')}
+                    onClick={() => applyChatCommand('underline')}
                     className="px-2 py-1 rounded-lg hover:bg-white/20 underline cursor-pointer"
                     title="Underline"
                   >
@@ -698,7 +772,7 @@ export const MessageInput = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => applyChatFormat('<s>', '</s>')}
+                    onClick={() => applyChatCommand('strikeThrough')}
                     className="px-2 py-1 rounded-lg hover:bg-white/20 line-through cursor-pointer"
                     title="Strikethrough"
                   >
@@ -735,7 +809,7 @@ export const MessageInput = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFormatBar({ show: false, start: 0, end: 0, menu: 'none' })}
+                    onClick={() => setFormatBar({ show: false, menu: 'none' })}
                     className="p-1 rounded-lg hover:bg-white/20 text-white/70 cursor-pointer"
                     title="Close"
                   >
@@ -749,7 +823,7 @@ export const MessageInput = () => {
                       <button
                         key={hex}
                         type="button"
-                        onClick={() => applyChatFormat(`<span style="color:${hex}">`, '</span>')}
+                        onClick={() => applyChatCommand('foreColor', hex)}
                         className="w-5 h-5 rounded-full border border-white/30 hover:scale-110 transition cursor-pointer"
                         style={{ backgroundColor: hex }}
                         title={`Text color ${hex}`}
@@ -764,12 +838,7 @@ export const MessageInput = () => {
                       <button
                         key={hex}
                         type="button"
-                        onClick={() =>
-                          applyChatFormat(
-                            `<span style="background-color:${hex};color:#0f172a;border-radius:4px;padding:0 3px">`,
-                            '</span>'
-                          )
-                        }
+                        onClick={() => applyChatHighlight(hex)}
                         className="w-5 h-5 rounded-md border border-white/30 hover:scale-110 transition cursor-pointer"
                         style={{ backgroundColor: hex }}
                         title={`Highlight ${hex}`}
@@ -780,18 +849,27 @@ export const MessageInput = () => {
               </div>
             )}
 
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              placeholder="Message... (select text to style)"
-              value={text}
-              onChange={handleInputChange}
-              onKeyDown={handleKeyDown}
-              onSelect={handleTextSelect}
-              onMouseUp={handleTextSelect}
-              onKeyUp={handleTextSelect}
-              className="flex-1 min-w-0 w-full max-h-32 min-h-[40px] pr-3 pl-1 py-2 text-sm bg-transparent border-0 text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-0 resize-none leading-relaxed"
-            />
+            <div className="relative flex-1 min-w-0">
+              {!text.trim() && (
+                <span className="pointer-events-none absolute left-1 top-2 text-sm text-slate-400 select-none truncate right-3">
+                  Message... (select text to style)
+                </span>
+              )}
+              <div
+                ref={textareaRef}
+                role="textbox"
+                aria-multiline="true"
+                aria-label="Message input"
+                contentEditable
+                suppressContentEditableWarning
+                onInput={handleInputChange}
+                onPaste={handlePaste}
+                onKeyDown={handleKeyDown}
+                onMouseUp={handleTextSelect}
+                onKeyUp={handleTextSelect}
+                className="flex-1 min-w-0 w-full max-h-32 min-h-[40px] overflow-y-auto pr-3 pl-1 py-2 text-sm bg-transparent border-0 text-slate-800 dark:text-white focus:outline-none leading-relaxed break-words [overflow-wrap:anywhere] select-text"
+              />
+            </div>
           </div>
 
           {/* Right Action Button: Voice (Rose/Pink) or Send (Indigo/Blue) */}

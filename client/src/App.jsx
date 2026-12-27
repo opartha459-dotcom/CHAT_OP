@@ -175,6 +175,34 @@ const MaintenanceGate = ({ children }) => {
 };
 
 export default function App() {
+  useEffect(() => {
+    const isEditableOrSelectable = (target) => {
+      if (!target || typeof target.closest !== 'function') return false;
+      return Boolean(
+        target.closest('input, textarea, select, [contenteditable="true"], .select-text, code, pre')
+      );
+    };
+
+    const handleContextMenu = (e) => {
+      if (isEditableOrSelectable(e.target)) return;
+      e.preventDefault();
+    };
+
+    const handleDragStart = (e) => {
+      const target = e.target;
+      if (target && target.getAttribute && target.getAttribute('draggable') === 'true') return;
+      if (target && typeof target.closest === 'function' && target.closest('[draggable="true"]')) return;
+      e.preventDefault();
+    };
+
+    document.addEventListener('contextmenu', handleContextMenu);
+    document.addEventListener('dragstart', handleDragStart);
+    return () => {
+      document.removeEventListener('contextmenu', handleContextMenu);
+      document.removeEventListener('dragstart', handleDragStart);
+    };
+  }, []);
+
   return (
     <ErrorBoundary>
       <AuthProvider>
