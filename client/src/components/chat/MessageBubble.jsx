@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { autolinkStoryHtml } from '../../utils/storyRichText';
 import {
   Check,
   CheckCheck,
@@ -93,9 +94,16 @@ const RenderMessageContent = ({ content, isMe, onOpenJoinModal }) => {
 
   const parts = displayContent.split(URL_REGEX);
 
+  const hasRichFormatting = /<\/?(?:b|strong|i|em|u|s|span)(?:\s[^>]*)?>/i.test(displayContent);
+
   return (
     <div className="space-y-2 min-w-0 max-w-full">
-      {displayContent && (
+      {displayContent && hasRichFormatting ? (
+        <div
+          className="whitespace-pre-wrap leading-relaxed break-words [overflow-wrap:anywhere]"
+          dangerouslySetInnerHTML={{ __html: autolinkStoryHtml(displayContent) }}
+        />
+      ) : displayContent && (
         <div className="whitespace-pre-wrap leading-relaxed break-words [overflow-wrap:anywhere]">
           {parts.map((part, i) => {
             if (!part) return null;

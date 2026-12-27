@@ -171,6 +171,7 @@ export const MessageInput = () => {
   const [sending, setSending] = useState(false);  // upload + send in progress
   const [sendError, setSendError] = useState('');
   const [showEmojis, setShowEmojis] = useState(false);
+  const [formatBar, setFormatBar] = useState({ show: false, start: 0, end: 0, menu: 'none' });
   const [isTyping, setIsTyping] = useState(false);
   const [pollModalOpen, setPollModalOpen] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
@@ -198,6 +199,7 @@ export const MessageInput = () => {
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     setIsTyping(false);
     setText('');
+    setFormatBar({ show: false, start: 0, end: 0, menu: 'none' });
     revokePending();
     setPendingFile(null);
     setSendError('');
@@ -301,6 +303,49 @@ export const MessageInput = () => {
   };
 
   // ── Send: compress → upload → sendMessage ─────────────────────────────────
+  const handleTextSelect = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart || 0;
+    const end = el.selectionEnd || 0;
+    if (end > start) {
+      setFormatBar((prev) => ({ show: true, start, end, menu: prev.show ? prev.menu : 'none' }));
+    } else if (formatBar.show) {
+      setFormatBar({ show: false, start: 0, end: 0, menu: 'none' });
+    }
+  };
+
+  const applyChatFormat = (openTag, closeTag) => {
+    const el = textareaRef.current;
+    const start = el ? el.selectionStart : formatBar.start;
+    const end = el ? el.selectionEnd : formatBar.end;
+    if (end <= start) return;
+    const before = text.slice(0, start);
+    const selected = text.slice(start, end);
+    const after = text.slice(end);
+    setText(`${before}${openTag}${selected}${closeTag}${after}`);
+    setFormatBar({ show: false, start: 0, end: 0, menu: 'none' });
+    requestAnimationFrame(() => {
+      if (el) {
+        el.focus();
+        const cursor = before.length + openTag.length + selected.length + closeTag.length;
+        el.setSelectionRange(cursor, cursor);
+      }
+    });
+  };
+
+  const clearChatFormat = () => {
+    const el = textareaRef.current;
+    const start = el ? el.selectionStart : formatBar.start;
+    const end = el ? el.selectionEnd : formatBar.end;
+    if (end <= start) return;
+    const before = text.slice(0, start);
+    const stripped = text.slice(start, end).replace(/<\/?(?:b|strong|i|em|u|s|span)(?:\s[^>]*)?>/gi, '');
+    const after = text.slice(end);
+    setText(`${before}${stripped}${after}`);
+    setFormatBar({ show: false, start: 0, end: 0, menu: 'none' });
+  };
+
   const handleSend = async (e) => {
     e?.preventDefault();
     if (!canSend || sending) return;
@@ -313,6 +358,7 @@ export const MessageInput = () => {
     const capturedFile = pendingFile;
 
     setText('');
+    setFormatBar({ show: false, start: 0, end: 0, menu: 'none' });
     revokePending();
     setPendingFile(null);
     setShowEmojis(false);
@@ -619,13 +665,131 @@ export const MessageInput = () => {
               </div>
             )}
 
+            {/* Selection-only floating text design popup */}
+            {formatBar.show && (
+              <div
+                onMouseDown={(e) => e.preventDefault()}
+                className="absolute bottom-full left-0 mb-2 z-[9999] bg-slate-950/95 backdrop-blur-2xl border border-accent-subtle rounded-2xl p-1.5 shadow-2xl text-white text-xs space-y-1.5 animate-in fade-in zoom-in-95"
+              >
+                <div className="flex items-center gap-0.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => applyChatFormat('<b>', '</b>')}
+                    className="px-2 py-1 rounded-lg hover:bg-white/20 font-black cursor-pointer"
+                    title="Bold"
+                  >
+                    B
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyChatFormat('<i>', '</i>')}
+                    className="px-2 py-1 rounded-lg hover:bg-white/20 italic font-serif cursor-pointer"
+                    title="Italic"
+                  >
+                    I
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyChatFormat('<u>', '</u>')}
+                    className="px-2 py-1 rounded-lg hover:bg-white/20 underline cursor-pointer"
+                    title="Underline"
+                  >
+                    U
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyChatFormat('<s>', '</s>')}
+                    className="px-2 py-1 rounded-lg hover:bg-white/20 line-through cursor-pointer"
+                    title="Strikethrough"
+                  >
+                    S
+                  </button>
+                  <span className="w-px h-4 bg-white/20 mx-0.5" />
+                  <button
+                    type="button"
+                    onClick={() => setFormatBar((p) => ({ ...p, menu: p.menu === 'color' ? 'none' : 'color' }))}
+                    className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
+                      formatBar.menu === 'color' ? 'bg-accent text-white' : 'hover:bg-white/20'
+                    }`}
+                    title="Text Color"
+                  >
+                    A
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormatBar((p) => ({ ...p, menu: p.menu === 'bg' ? 'none' : 'bg' }))}
+                    className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
+                      formatBar.menu === 'bg' ? 'bg-accent text-white' : 'hover:bg-white/20'
+                    }`}
+                    title="Highlight"
+                  >
+                    HL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearChatFormat}
+                    className="px-1.5 py-1 rounded-lg hover:bg-rose-500/30 text-rose-300 text-[10px] font-bold cursor-pointer"
+                    title="Clear formatting"
+                  >
+                    Tx
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormatBar({ show: false, start: 0, end: 0, menu: 'none' })}
+                    className="p-1 rounded-lg hover:bg-white/20 text-white/70 cursor-pointer"
+                    title="Close"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+
+                {formatBar.menu === 'color' && (
+                  <div className="flex items-center gap-1.5 px-1 pt-1 border-t border-white/10">
+                    {['#ef4444', '#f59e0b', '#22c55e', '#38bdf8', '#a855f7', '#f472b6', '#ffffff'].map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => applyChatFormat(`<span style="color:${hex}">`, '</span>')}
+                        className="w-5 h-5 rounded-full border border-white/30 hover:scale-110 transition cursor-pointer"
+                        style={{ backgroundColor: hex }}
+                        title={`Text color ${hex}`}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {formatBar.menu === 'bg' && (
+                  <div className="flex items-center gap-1.5 px-1 pt-1 border-t border-white/10">
+                    {['#fde047', '#86efac', '#7dd3fc', '#f9a8d4', '#d8b4fe'].map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() =>
+                          applyChatFormat(
+                            `<span style="background-color:${hex};color:#0f172a;border-radius:4px;padding:0 3px">`,
+                            '</span>'
+                          )
+                        }
+                        className="w-5 h-5 rounded-md border border-white/30 hover:scale-110 transition cursor-pointer"
+                        style={{ backgroundColor: hex }}
+                        title={`Highlight ${hex}`}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <textarea
               ref={textareaRef}
               rows={1}
-              placeholder="Message..."
+              placeholder="Message... (select text to style)"
               value={text}
               onChange={handleInputChange}
               onKeyDown={handleKeyDown}
+              onSelect={handleTextSelect}
+              onMouseUp={handleTextSelect}
+              onKeyUp={handleTextSelect}
               className="flex-1 min-w-0 w-full max-h-32 min-h-[40px] pr-3 pl-1 py-2 text-sm bg-transparent border-0 text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-0 resize-none leading-relaxed"
             />
           </div>

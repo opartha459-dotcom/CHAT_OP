@@ -543,8 +543,8 @@ export const CreateStatusModal = ({
       positions: {
         ...(prev.positions || {}),
         [dragLayerState.key]: {
-          x: Math.max(-180, Math.min(180, dragLayerState.origX + dx)),
-          y: Math.max(-240, Math.min(240, dragLayerState.origY + dy))
+          x: Math.max(-200, Math.min(200, dragLayerState.origX + dx)),
+          y: Math.max(-460, Math.min(320, dragLayerState.origY + dy))
         }
       }
     }));
@@ -2538,7 +2538,7 @@ export const CreateStatusModal = ({
           <div
             onClick={() => setSelectedTextId(null)}
             onPointerDown={(e) => handleLayerContainerPointerDown('text', e)}
-            className={`w-full flex-1 flex flex-col min-h-0 relative cursor-grab active:cursor-grabbing rounded-2xl transition ${
+            className={`w-full flex-1 flex flex-col min-h-0 relative cursor-grab active:cursor-grabbing touch-none rounded-2xl transition ${
               selectedTextId === null && extraTextLayers.length > 0 ? 'ring-1 ring-white/25' : ''
             }`}
             style={{
@@ -2547,14 +2547,27 @@ export const CreateStatusModal = ({
               transform: `translate3d(${storyLayout.positions?.text?.x || 0}px, ${storyLayout.positions?.text?.y || 0}px, 0)`
             }}
           >
-            <button
-              type="button"
-              onPointerDown={(e) => startLayerDrag('text', e)}
-              className="absolute -top-1 right-1 z-20 p-1 rounded-lg bg-black/45 hover:bg-black/70 text-white/80 border border-white/15 cursor-grab active:cursor-grabbing touch-none"
-              title="Drag to move text layer"
-            >
-              <Move className="w-3 h-3" />
-            </button>
+            <div className="absolute -top-1 right-1 z-20 flex items-center gap-1">
+              <button
+                type="button"
+                onPointerDown={(e) => startLayerDrag('text', e)}
+                className="p-1 rounded-lg bg-black/50 hover:bg-black/75 text-white/85 border border-white/15 cursor-grab active:cursor-grabbing touch-none"
+                title="Drag to move caption layer"
+              >
+                <Move className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleLayerVisibility('text');
+                }}
+                className="p-1 rounded-lg bg-black/50 hover:bg-rose-600/80 text-white/85 border border-white/15 cursor-pointer transition"
+                title="Remove / hide caption (restore from Layers)"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
             <StoryRichTextEditor
               value={text}
               onChange={setText}
@@ -2698,7 +2711,7 @@ export const CreateStatusModal = ({
           {hasPoll && !isLayerHidden('poll') && (
             <div
               onPointerDown={(e) => handleLayerContainerPointerDown('poll', e)}
-              className="w-full mt-2.5 p-3.5 bg-black/55 backdrop-blur-md rounded-2xl border border-white/20 space-y-2.5 animate-in fade-in zoom-in-95 shadow-xl max-h-[260px] overflow-y-auto no-scrollbar shrink-0 relative cursor-grab active:cursor-grabbing"
+              className="w-full mt-2.5 p-3.5 bg-black/60 backdrop-blur-md rounded-2xl border border-white/20 space-y-2.5 animate-in fade-in zoom-in-95 shadow-xl max-h-[260px] overflow-y-auto no-scrollbar shrink-0 relative cursor-grab active:cursor-grabbing touch-none"
               style={{
                 zIndex: getLayerZ('poll'),
                 order: getLayerFlexOrder('poll'),

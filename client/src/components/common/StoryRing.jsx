@@ -125,12 +125,13 @@ export const StoryRing = ({
     );
   }
 
-  // Geometry for equal segmented SVG ring
+  // Geometry for equal segmented SVG ring (sharp, always-visible radial cuts even at 5–20+ stories)
   const center = outerPx / 2;
   const radius = center - strokeWidth / 2;
   const circumference = 2 * Math.PI * radius;
-  const gapPx = Math.min(5, Math.max(2.5, circumference / (count * 6)));
-  const segLen = Math.max(1, circumference / count - gapPx);
+  const slotLen = circumference / count;
+  const gapPx = Math.min(6, Math.max(3, slotLen * 0.16));
+  const segLen = Math.max(2, slotLen - gapPx);
 
   return (
     <div
@@ -170,7 +171,7 @@ export const StoryRing = ({
             </linearGradient>
           </defs>
           {normalizedSegments.map((isViewed, idx) => {
-            const offset = -(idx * (circumference / count));
+            const offset = -(idx * slotLen + gapPx / 2);
             return (
               <circle
                 key={idx}
@@ -182,7 +183,7 @@ export const StoryRing = ({
                 strokeWidth={strokeWidth}
                 strokeDasharray={`${segLen} ${circumference - segLen}`}
                 strokeDashoffset={offset}
-                strokeLinecap="round"
+                strokeLinecap="butt"
                 opacity={isViewed ? 0.55 : 1}
               />
             );

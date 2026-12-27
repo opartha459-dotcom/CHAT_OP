@@ -458,7 +458,7 @@ export const StoryRichTextEditor = ({
       {/* ─── Floating Formatting & Alignment Toolbar (appears only when text is selected) ─── */}
       {showToolbar && floatingToolbar.show && (
         <div
-          className="absolute z-50 flex items-center justify-center flex-wrap gap-0.5 max-w-[96%] bg-[#130E24]/95 backdrop-blur-2xl border border-white/25 rounded-2xl px-2 py-1.5 shadow-2xl animate-in fade-in zoom-in-95 duration-150 select-none text-white text-xs"
+          className="absolute z-[9999] flex items-center justify-center flex-wrap gap-0.5 max-w-[96%] bg-slate-950/95 backdrop-blur-2xl border border-accent-subtle rounded-2xl px-2 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)] animate-in fade-in zoom-in-95 duration-150 select-none text-white text-xs"
           style={{
             top: `${floatingToolbar.top}px`,
             left: `${floatingToolbar.left}px`,
