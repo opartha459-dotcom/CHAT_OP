@@ -395,7 +395,7 @@ const createStatus = async (req, res) => {
         ? {
             url: String(audio.url).trim(),
             title: String(audio.title || '').trim(),
-            sourceType: ['upload', 'youtube', 'direct'].includes(audio.sourceType) ? audio.sourceType : 'direct',
+            sourceType: ['upload', 'youtube', 'direct', 'builtin'].includes(audio.sourceType) ? audio.sourceType : 'direct',
             youtubeId: String(audio.youtubeId || '').trim(),
             autoPlay: audio.autoPlay !== false
           }
@@ -752,6 +752,19 @@ const viewStatus = async (req, res) => {
             viewerPayload,
             status.viewers.length
           );
+        }
+      } else if (completed) {
+        // Respect viewer privacy (do not add to creator's viewers list),
+        // but still persist viewer's own completed state for accurate seen/unseen tracking.
+        const uIdStr = currentUserId.toString();
+        const hasCompleted = (status.completedViewers || []).some(
+          (uid) => getId(uid) === uIdStr
+        );
+        if (!hasCompleted) {
+          status.completedViewers = status.completedViewers || [];
+          status.completedViewers.push(currentUserId);
+          status.markModified('completedViewers');
+          await status.save();
         }
       }
     } else {

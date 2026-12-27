@@ -12,8 +12,10 @@ import {
   Crop,
   Layers,
   Sparkles,
-  Maximize2
+  Maximize2,
+  Pen
 } from 'lucide-react';
+import { ImageDrawModal } from './ImageDrawModal';
 
 export const parseCssImageUrl = (url) => {
   if (!url || typeof url !== 'string') {
@@ -71,6 +73,7 @@ export const ImageCropModal = ({
   const [dragging, setDragging] = useState(false);
   const [naturalSize, setNaturalSize] = useState({ width: 800, height: 600 });
   const [uploading, setUploading] = useState(false);
+  const [drawOpen, setDrawOpen] = useState(false);
   const [resolvedSrc, setResolvedSrc] = useState('');
   const [errorNotice, setErrorNotice] = useState('');
 
@@ -594,6 +597,15 @@ export const ImageCropModal = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setDrawOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-200 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 rounded-xl transition cursor-pointer"
+              title="Draw, highlight, hide info, or erase"
+            >
+              <Pen className="w-3.5 h-3.5 text-indigo-300" />
+              <span>Draw / Hide</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setRotation((r) => (r + 90) % 360)}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-violet-200 bg-[#231C38] hover:bg-[#2A2242] border border-violet-900/30 rounded-xl transition cursor-pointer"
             >
@@ -647,6 +659,17 @@ export const ImageCropModal = ({
           </button>
         </div>
       </div>
+
+      <ImageDrawModal
+        isOpen={drawOpen}
+        imageSrc={resolvedSrc || imageSrc}
+        fileName="annotated-image.jpg"
+        title="Draw, Highlight & Hide Info"
+        onClose={() => setDrawOpen(false)}
+        onSave={(_, previewUrl) => {
+          setResolvedSrc(previewUrl);
+        }}
+      />
     </div>
   );
 };

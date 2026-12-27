@@ -37,13 +37,20 @@ import {
   Move,
   ArrowUp,
   ArrowDown,
-  ChevronLeft
+  ChevronLeft,
+  Pen
 } from 'lucide-react';
+import { ImageDrawModal } from '../common/ImageDrawModal';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { packImagesIntoSprite, getSpriteTileFrameStyle } from '../../utils/imageSpritePacker';
-import { parseStoryAudioInput } from '../../utils/storyAudio';
+import {
+  parseStoryAudioInput,
+  STORY_MUSIC_LIBRARY,
+  startBuiltInTrack,
+  stopBuiltInTrack
+} from '../../utils/storyAudio';
 import { Avatar } from '../common/Avatar';
 import {
   PRESET_BACKGROUNDS,
@@ -53,6 +60,8 @@ import {
 } from '../../utils/storyStyles';
 import { StoryRichTextEditor } from './StoryRichTextEditor';
 import { isHtmlEmpty, getPlainTextFromHtml } from '../../utils/storyRichText';
+
+const STORY_DRAFT_KEY = 'pulsechat_story_draft_v1';
 
 const formatLocalDateTimeInput = (date) => {
   const pad = (n) => String(n).padStart(2, '0');
@@ -96,6 +105,7 @@ export const CreateStatusModal = ({
   // Custom Background State
   const [customBgTab, setCustomBgTab] = useState('presets'); // 'presets' | 'gradient' | 'solid' | 'image'
   const [bgImageUrl, setBgImageUrl] = useState('');
+  const [bgImageUrlInput, setBgImageUrlInput] = useState('');
   const [uploadingBgImg, setUploadingBgImg] = useState(false);
 
   // Story Foreground Media State (single image, packed multi-image grid, or video)
@@ -105,6 +115,7 @@ export const CreateStatusModal = ({
   const [storyMediaAdjust, setStoryMediaAdjust] = useState({ scale: 1, x: 0, y: 0, rotate: 0 });
   const [selectedTileIdx, setSelectedTileIdx] = useState(0);
   const [showMediaAdjust, setShowMediaAdjust] = useState(false);
+  const [drawModalOpen, setDrawModalOpen] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
 
   // Story Layout: full-screen media toggle, layer z-order, drag positions
@@ -123,8 +134,18 @@ export const CreateStatusModal = ({
 
   const getLayerZ = (key) => {
     const idx = (storyLayout.layerOrder || ['media', 'text', 'poll']).indexOf(key);
-    return (idx >= 0 ? idx : 0) * 10 + 10;
+    return (idx >= 0 ? idx : 0) + 1;
   };
+
+  const getLayerFlexOrder = (key) => {
+    const idx = (storyLayout.layerOrder || ['media', 'text', 'poll']).indexOf(key);
+    return idx >= 0 ? idx : 0;
+  };
+
+  useEffect(() => {
+    if (!isOpen) stopBuiltInTrack();
+    return () => stopBuiltInTrack();
+  }, [isOpen]);
 
   const moveLayer = (key, direction) => {
     // direction: 'up' brings closer to front (higher index), 'down' sends back
@@ -432,33 +453,150 @@ export const CreateStatusModal = ({
     };
   }, [isOpen, contactPickerMode, contactSearchQuery, token]);
 
-  // Reset the composer and load the saved default audience when opened.
+  // Reset the composer (or restore saved draft) when opened.
   useEffect(() => {
     if (!isOpen) return;
 
     setAudience(currentUser?.privacySettings?.statusAudience || 'everyone');
-    setText('');
-    setHasPoll(false);
-    setPollQuestion('');
-    setPollOptions(['', '']);
     setError('');
-    setBgIndex(0);
-    setFontIndex(0);
-    setIsBold(false);
-    setIsItalic(false);
+    setPrivacySheetOpen(false);
+    setLifeSheetOpen(false);
+    setContactPickerMode(null);
+    setContactSearchQuery('');
+    setSearchedUsers([]);
+    setActiveToolbar('none');
+    setShowMediaAdjust(false);
+    publishInFlightRef.current = false;
+
     const initialAllowed = currentUser?.privacySettings?.statusAllowedUsers || [];
     const initialExcluded = currentUser?.privacySettings?.statusExcludedUsers || [];
     setAllowedUsers(Array.isArray(initialAllowed) ? initialAllowed : []);
     setExcludedUsers(Array.isArray(initialExcluded) ? initialExcluded : []);
-    setPrivacySheetOpen(false);
-    setLifeSheetOpen(false);
-    setLifeMode('24h');
-    setCustomExpiresAt(formatLocalDateTimeInput(new Date(Date.now() + 48 * 60 * 60 * 1000)));
-    setContactPickerMode(null);
-    setContactSearchQuery('');
-    setSearchedUsers([]);
-    publishInFlightRef.current = false;
-  }, [isOpen, currentUser?.privacySettings]);
+
+    // Try restoring saved draft (personal stories only)
+    let restored = false;
+    if (!businessId) {
+      try {
+        const raw = localStorage.getItem(STORY_DRAFT_KEY);
+        if (raw) {
+          const d = JSON.parse(raw);
+          if (d && (d.text || d.storyMediaUrl || d.bgImageUrl || d.storyAudio?.url || d.hasPoll)) {
+            setText(d.text || '');
+            setBgStyle(d.bgStyle || PRESET_BACKGROUNDS[0].style);
+            setBgImageUrl(d.bgImageUrl || '');
+            setBgImageUrlInput(d.bgImageUrl || '');
+            setTextColor(d.textColor || '#ffffff');
+            setTextGradient(d.textGradient || '');
+            setFontIndex(Number(d.fontIndex) || 0);
+            setIsBold(Boolean(d.isBold));
+            setIsItalic(Boolean(d.isItalic));
+            setStoryMediaUrl(d.storyMediaUrl || '');
+            setStoryMediaType(d.storyMediaType || '');
+            setStorySpriteGrid(d.storySpriteGrid || null);
+            setStoryMediaAdjust(d.storyMediaAdjust || { scale: 1, x: 0, y: 0, rotate: 0 });
+            setStoryLayout(d.storyLayout || DEFAULT_STORY_LAYOUT);
+            setStoryAudio(d.storyAudio || null);
+            setHasPoll(Boolean(d.hasPoll));
+            setPollQuestion(d.pollQuestion || '');
+            setPollOptions(Array.isArray(d.pollOptions) && d.pollOptions.length >= 2 ? d.pollOptions : ['', '']);
+            setLifeMode(d.lifeMode || '24h');
+            restored = true;
+          }
+        }
+      } catch {}
+    }
+
+    if (!restored) {
+      setText('');
+      setHasPoll(false);
+      setPollQuestion('');
+      setPollOptions(['', '']);
+      setBgIndex(0);
+      setBgStyle(PRESET_BACKGROUNDS[0].style);
+      setBgImageUrl('');
+      setBgImageUrlInput('');
+      setTextColor('#ffffff');
+      setTextGradient('');
+      setFontIndex(0);
+      setIsBold(false);
+      setIsItalic(false);
+      setStoryMediaUrl('');
+      setStoryMediaType('');
+      setStorySpriteGrid(null);
+      setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
+      setStoryLayout(DEFAULT_STORY_LAYOUT);
+      setStoryAudio(null);
+      setAudioUrlInput('');
+      setAudioTitleInput('');
+      setLifeMode('24h');
+      setCustomExpiresAt(formatLocalDateTimeInput(new Date(Date.now() + 48 * 60 * 60 * 1000)));
+    }
+  }, [isOpen, businessId, currentUser?.privacySettings]);
+
+  // Autosave unfinished story as draft (debounced)
+  useEffect(() => {
+    if (!isOpen || businessId) return undefined;
+    const hasContent = Boolean(
+      !isHtmlEmpty(text) || storyMediaUrl || bgImageUrl || storyAudio?.url || hasPoll
+    );
+    const t = setTimeout(() => {
+      try {
+        if (!hasContent) {
+          localStorage.removeItem(STORY_DRAFT_KEY);
+          return;
+        }
+        localStorage.setItem(
+          STORY_DRAFT_KEY,
+          JSON.stringify({
+            text,
+            bgStyle,
+            bgImageUrl,
+            textColor,
+            textGradient,
+            fontIndex,
+            isBold,
+            isItalic,
+            storyMediaUrl,
+            storyMediaType,
+            storySpriteGrid,
+            storyMediaAdjust,
+            storyLayout,
+            storyAudio,
+            hasPoll,
+            pollQuestion,
+            pollOptions,
+            lifeMode,
+            updatedAt: Date.now()
+          })
+        );
+      } catch {}
+    }, 450);
+    return () => clearTimeout(t);
+  }, [
+    isOpen, businessId, text, bgStyle, bgImageUrl, textColor, textGradient,
+    fontIndex, isBold, isItalic, storyMediaUrl, storyMediaType, storySpriteGrid,
+    storyMediaAdjust, storyLayout, storyAudio, hasPoll, pollQuestion, pollOptions, lifeMode
+  ]);
+
+  const clearStoryDraft = () => {
+    try { localStorage.removeItem(STORY_DRAFT_KEY); } catch {}
+    setText('');
+    setHasPoll(false);
+    setPollQuestion('');
+    setPollOptions(['', '']);
+    setBgStyle(PRESET_BACKGROUNDS[0].style);
+    setBgImageUrl('');
+    setBgImageUrlInput('');
+    setStoryMediaUrl('');
+    setStoryMediaType('');
+    setStorySpriteGrid(null);
+    setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
+    setStoryLayout(DEFAULT_STORY_LAYOUT);
+    setStoryAudio(null);
+    setAudioUrlInput('');
+    setAudioTitleInput('');
+    setError('');
+  };
 
   const displayedContacts = useMemo(() => {
     const list = [...knownContacts];
@@ -568,8 +706,8 @@ export const CreateStatusModal = ({
       .map((option) => option.trim())
       .filter(Boolean);
 
-    if (!hasPoll && isHtmlEmpty(cleanText)) {
-      setError('Please type your Pulse Story message.');
+    if (!hasPoll && isHtmlEmpty(cleanText) && !storyMediaUrl && !bgImageUrl && !storyAudio?.url) {
+      setError('Add a story message, photo, video, background image, audio, or poll.');
       return;
     }
 
@@ -711,6 +849,7 @@ export const CreateStatusModal = ({
         await onStatusCreated(data.status || data.story);
       }
 
+      clearStoryDraft();
       setText('');
       setHasPoll(false);
       setPollQuestion('');
@@ -732,33 +871,54 @@ export const CreateStatusModal = ({
     }
   };
 
+  const canPublish = Boolean(
+    !isHtmlEmpty(text) || storyMediaUrl || bgImageUrl || storyAudio?.url || hasPoll
+  );
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-slate-950/90 backdrop-blur-xl animate-in fade-in duration-200">
       <div
-        className="w-full sm:max-w-md h-full sm:h-[640px] sm:rounded-3xl overflow-hidden shadow-2xl relative flex flex-col justify-between p-5 transition-all duration-300"
+        className="w-full sm:max-w-[430px] h-[100dvh] sm:h-[710px] sm:rounded-[32px] overflow-hidden shadow-[0_28px_80px_-16px_rgba(0,0,0,0.9)] ring-1 ring-white/15 relative flex flex-col justify-between p-4 sm:p-5 transition-all duration-300"
         style={
           bgImageUrl
             ? {
-                backgroundImage: `linear-gradient(rgba(0,0,0,0.42), rgba(0,0,0,0.52)), url("${bgImageUrl}")`,
+                backgroundImage: `linear-gradient(180deg, rgba(0,0,0,0.38) 0%, rgba(0,0,0,0.18) 45%, rgba(0,0,0,0.62) 100%), url("${bgImageUrl}")`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center'
               }
             : { background: bgStyle }
         }
       >
-        <div className="flex items-center justify-between text-white relative z-20">
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 hover:bg-black/20 rounded-full transition active:scale-95 cursor-pointer"
-            title="Cancel"
-          >
-            <X className="w-5 h-5" />
-          </button>
+        {/* Top Studio Bar */}
+        <div className="flex items-center justify-between gap-2 text-white relative z-30 min-w-0 pt-[env(safe-area-inset-top)]">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 inline-flex items-center justify-center bg-black/40 hover:bg-black/60 backdrop-blur-md border border-white/15 rounded-full transition active:scale-95 cursor-pointer shadow-md"
+              title="Close (draft saved automatically)"
+              aria-label="Close story editor"
+            >
+              <X className="w-4.5 h-4.5" />
+            </button>
+            {!businessId && canPublish && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('Discard this story draft?')) clearStoryDraft();
+                }}
+                className="w-9 h-9 inline-flex items-center justify-center bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 text-rose-200 rounded-full transition cursor-pointer shadow-md"
+                title="Discard draft"
+                aria-label="Discard story draft"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
             {showFormattingToolbars && (
-              <div className="flex items-center space-x-1.5 bg-black/35 backdrop-blur-md px-2 py-1 rounded-2xl border border-white/20 shadow-md animate-in fade-in zoom-in-95">
+              <div className="flex items-center gap-0.5 bg-black/45 backdrop-blur-xl px-1.5 py-1 rounded-full border border-white/15 shadow-lg animate-in fade-in zoom-in-95 shrink-0">
                 <button
                   type="button"
                   onClick={() => setActiveToolbar((prev) => (prev === 'bg' ? 'none' : 'bg'))}
@@ -884,7 +1044,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Background Gradients & Colors */}
         {activeToolbar === 'bg' && (
-          <div className="absolute top-16 inset-x-4 z-30 p-3 rounded-2xl bg-black/80 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
+          <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <div className="flex items-center space-x-1">
                 <button
@@ -1042,7 +1202,49 @@ export const CreateStatusModal = ({
             )}
             {/* Custom Background Image */}
             {customBgTab === 'image' && canBgImage && (
-              <div className="space-y-2 text-xs">
+              <div className="space-y-2.5 text-xs">
+                <div className="space-y-1">
+                  <label htmlFor="story-bg-image-url" className="block text-[10px] font-semibold text-white/75">
+                    Direct Image URL
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      id="story-bg-image-url"
+                      type="url"
+                      value={bgImageUrlInput}
+                      onChange={(e) => setBgImageUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const trimmed = bgImageUrlInput.trim();
+                          if (trimmed && /^https?:\/\//i.test(trimmed)) {
+                            setError('');
+                            setBgImageUrl(trimmed);
+                          } else {
+                            setError('Enter a valid image URL starting with http:// or https://');
+                          }
+                        }
+                      }}
+                      placeholder="https://example.com/background.jpg"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/20 text-white placeholder-white/40 text-xs focus:outline-none focus:border-sky-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = bgImageUrlInput.trim();
+                        if (trimmed && /^https?:\/\//i.test(trimmed)) {
+                          setError('');
+                          setBgImageUrl(trimmed);
+                        } else {
+                          setError('Enter a valid image URL starting with http:// or https://');
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer shrink-0"
+                    >
+                      Use
+                    </button>
+                  </div>
+                </div>
                 <input
                   ref={bgImageInputRef}
                   type="file"
@@ -1055,22 +1257,25 @@ export const CreateStatusModal = ({
                     type="button"
                     disabled={uploadingBgImg}
                     onClick={() => bgImageInputRef.current?.click()}
-                    className="flex-1 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                    className="flex-1 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    {uploadingBgImg ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
-                    <span>{uploadingBgImg ? 'Uploading...' : bgImageUrl ? 'Change Background Image' : 'Upload Background Image'}</span>
+                    {uploadingBgImg ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4 text-sky-400" />}
+                    <span>{uploadingBgImg ? 'Uploading...' : bgImageUrl ? 'Change Background Image' : 'Or Upload Background Image'}</span>
                   </button>
                   {bgImageUrl && (
                     <button
                       type="button"
-                      onClick={() => setBgImageUrl('')}
+                      onClick={() => {
+                        setBgImageUrl('');
+                        setBgImageUrlInput('');
+                      }}
                       className="px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold cursor-pointer"
                     >
                       Remove
                     </button>
                   )}
                 </div>
-                <p className="text-[10px] text-white/60">Image fills the story background behind your text with a soft readable tint.</p>
+                <p className="text-[10px] text-white/60">Paste a direct image link or upload a file. Image fills the story background behind your text with a soft readable tint.</p>
               </div>
             )}
           </div>
@@ -1078,7 +1283,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Story Media (Multi-image Grid or Video) */}
         {activeToolbar === 'media' && canStoryMedia && (
-          <div className="absolute top-16 inset-x-4 z-30 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+          <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <span className="font-bold flex items-center gap-1.5"><ImageIcon className="w-3.5 h-3.5 text-emerald-400" /> Story Photo(s) &amp; Video</span>
               <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
@@ -1129,7 +1334,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Audio / Direct Sound URL / YouTube Song */}
         {activeToolbar === 'audio' && canStoryAudio && (
-          <div className="absolute top-16 inset-x-4 z-30 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+          <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <span className="font-bold flex items-center gap-1.5"><Volume2 className="w-3.5 h-3.5 text-amber-400" /> Story Audio &amp; Music</span>
               <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
@@ -1175,12 +1380,54 @@ export const CreateStatusModal = ({
               {uploadingAudio ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Music className="w-3.5 h-3.5 text-amber-400" />}
               <span>{uploadingAudio ? 'Uploading Audio...' : 'Or Upload Audio File (.mp3, .wav, .ogg)'}</span>
             </button>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-white/75">Built-In Story Songs (Instant Play)</span>
+                <button
+                  type="button"
+                  onClick={() => stopBuiltInTrack()}
+                  className="text-[10px] text-white/55 hover:text-white cursor-pointer"
+                >
+                  Stop Preview
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 max-h-28 overflow-y-auto pr-0.5">
+                {STORY_MUSIC_LIBRARY.map((track) => {
+                  const isSelected = storyAudio?.url === track.url;
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setStoryAudio({
+                          url: track.url,
+                          title: track.title,
+                          sourceType: 'builtin',
+                          youtubeId: '',
+                          autoPlay: true
+                        });
+                        startBuiltInTrack(track.url, false);
+                      }}
+                      className={`px-2 py-1.5 rounded-xl text-left border transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                          : 'bg-white/10 border-white/10 text-white/85 hover:bg-white/15'
+                      }`}
+                    >
+                      <div className="font-bold text-[10px] truncate">♪ {track.title}</div>
+                      <div className="text-[9px] text-white/55">{track.mood}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             {storyAudio?.url && (
               <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30">
                 <span className="truncate text-[11px] text-amber-200">
                   ♪ {storyAudio.title || 'Audio'} ({storyAudio.sourceType})
                 </span>
-                <button type="button" onClick={() => setStoryAudio(null)} className="text-rose-300 hover:text-rose-200 font-semibold text-[11px] cursor-pointer">
+                <button type="button" onClick={() => { stopBuiltInTrack(); setStoryAudio(null); }} className="text-rose-300 hover:text-rose-200 font-semibold text-[11px] cursor-pointer">
                   Remove
                 </button>
               </div>
@@ -1190,7 +1437,7 @@ export const CreateStatusModal = ({
 
         {/* Slide-down Toolbar: Text Color & Gradients */}
         {activeToolbar === 'text' && (
-          <div className="absolute top-16 inset-x-4 z-30 p-3 rounded-2xl bg-black/80 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
+          <div className="absolute top-16 inset-x-4 z-40 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <div className="flex items-center space-x-1">
                 <button
@@ -1474,7 +1721,7 @@ export const CreateStatusModal = ({
           onPointerMove={onLayerDragMove}
           onPointerUp={endLayerDrag}
           onPointerCancel={endLayerDrag}
-          className="flex-1 flex flex-col justify-between my-2 relative z-10 w-full min-h-0 overflow-hidden"
+          className="flex-1 flex flex-col justify-between my-2 relative z-10 isolate w-full min-h-0 overflow-hidden"
         >
           {error && (
             <div className="mb-2 px-3 py-1.5 bg-rose-900/80 text-rose-200 text-xs rounded-xl flex items-center space-x-1.5 border border-rose-700 shadow-sm animate-in shake shrink-0">
@@ -1505,6 +1752,7 @@ export const CreateStatusModal = ({
                 }
                 style={{
                   zIndex: getLayerZ('media'),
+                  order: mFull ? 0 : getLayerFlexOrder('media'),
                   transform: !mFull ? `translate3d(${mPos.x}px, ${mPos.y}px, 0)` : undefined
                 }}
               >
@@ -1583,8 +1831,18 @@ export const CreateStatusModal = ({
                     </div>
                   )}
 
-                  {/* Quick overlay bar: Drag / Full Screen / Adjust / Remove */}
+                  {/* Quick overlay bar: Drag / Full Screen / Draw / Adjust / Remove */}
                   <div className="absolute top-1.5 right-1.5 flex items-center gap-1 z-20">
+                    {storyMediaType === 'image' && (
+                      <button
+                        type="button"
+                        onClick={() => setDrawModalOpen(true)}
+                        className="p-1.5 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-white border border-indigo-400/50 cursor-pointer"
+                        title="Draw, highlight, or hide info on image"
+                      >
+                        <Pen className="w-3 h-3" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onPointerDown={(e) => startLayerDrag('media', e)}
@@ -1750,6 +2008,7 @@ export const CreateStatusModal = ({
             className="w-full flex-1 flex flex-col min-h-0 relative"
             style={{
               zIndex: getLayerZ('text'),
+              order: getLayerFlexOrder('text'),
               transform: `translate3d(${storyLayout.positions?.text?.x || 0}px, ${storyLayout.positions?.text?.y || 0}px, 0)`
             }}
           >
@@ -1783,6 +2042,7 @@ export const CreateStatusModal = ({
               className="w-full mt-2.5 p-3.5 bg-black/55 backdrop-blur-md rounded-2xl border border-white/20 space-y-2.5 animate-in fade-in zoom-in-95 shadow-xl max-h-[260px] overflow-y-auto no-scrollbar shrink-0 relative"
               style={{
                 zIndex: getLayerZ('poll'),
+                order: getLayerFlexOrder('poll'),
                 transform: `translate3d(${storyLayout.positions?.poll?.x || 0}px, ${storyLayout.positions?.poll?.y || 0}px, 0)`
               }}
             >
@@ -1887,7 +2147,7 @@ export const CreateStatusModal = ({
           })()}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/15 relative z-20 select-none">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/15 relative z-30 select-none">
           <div className="flex items-center gap-1.5 flex-wrap">
             {businessId ? (
               <div className="flex items-center space-x-1.5 px-2.5 py-1 bg-black/40 rounded-xl text-white text-xs font-medium border border-white/20">
@@ -1946,15 +2206,15 @@ export const CreateStatusModal = ({
           <button
             type="button"
             onClick={handlePublish}
-            disabled={loading || publishInFlightRef.current || (!text.trim() && !hasPoll)}
-            className={`flex items-center space-x-1.5 px-4 py-2 bg-white text-indigo-950 font-bold text-xs rounded-2xl shadow-xl transition ${
-              loading || publishInFlightRef.current
+            disabled={loading || publishInFlightRef.current || !canPublish}
+            className={`flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 text-white font-bold text-xs rounded-full shadow-lg shadow-indigo-950/40 border border-white/20 transition shrink-0 ${
+              loading || publishInFlightRef.current || !canPublish
                 ? 'opacity-40 cursor-not-allowed pointer-events-none'
-                : 'hover:bg-white/95 active:scale-95 cursor-pointer'
+                : 'hover:brightness-110 active:scale-95 cursor-pointer'
             }`}
           >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            <span>{loading ? 'Sharing...' : 'Share Pulse Story'}</span>
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+            <span>{loading ? 'Sharing...' : 'Share Story'}</span>
           </button>
         </div>
 
@@ -2316,6 +2576,25 @@ export const CreateStatusModal = ({
           </div>
         )}
       </div>
+
+      <ImageDrawModal
+        isOpen={drawModalOpen}
+        imageSrc={storyMediaUrl}
+        fileName="story-image.jpg"
+        title="Draw & Hide on Story Image"
+        onClose={() => setDrawModalOpen(false)}
+        onSave={async (editedFile) => {
+          setUploadingMedia(true);
+          try {
+            const url = await uploadSingleStoryAsset(editedFile);
+            if (url) setStoryMediaUrl(url);
+          } catch (err) {
+            setError(err.message || 'Failed to upload edited story image.');
+          } finally {
+            setUploadingMedia(false);
+          }
+        }}
+      />
     </div>
   );
 };

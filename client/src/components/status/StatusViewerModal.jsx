@@ -34,7 +34,12 @@ import { StoryRing } from '../common/StoryRing';
 import { getStoryTextStyle } from '../../utils/storyStyles';
 import { autolinkStoryHtml, getPlainTextFromHtml } from '../../utils/storyRichText';
 import { getSpriteTileFrameStyle } from '../../utils/imageSpritePacker';
-import { getYouTubeEmbedUrl } from '../../utils/storyAudio';
+import {
+  getYouTubeEmbedUrl,
+  startBuiltInTrack,
+  stopBuiltInTrack,
+  setBuiltInTrackMuted
+} from '../../utils/storyAudio';
 
 const QUICK_EMOJIS = ['❤️', '😂', '🔥', '👏', '😮', '😢'];
 
@@ -67,6 +72,7 @@ export const StatusViewerModal = ({
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [mediaError, setMediaError] = useState(false);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
   const viewerRef = useRef(null);
   const videoRef = useRef(null);
@@ -615,10 +621,50 @@ export const StatusViewerModal = ({
     };
   }, [activeStatus?._id]);
 
+  // Play/pause/stop story audio (built-in Web Audio tracks & uploaded/direct audio)
+  useEffect(() => {
+    const activeTrack = activeStatus?.audio?.url ? activeStatus.audio : null;
+    if (!isOpen || !activeTrack) {
+      stopBuiltInTrack();
+      setAudioBlocked(false);
+      return undefined;
+    }
+
+    if (activeTrack.sourceType === 'builtin' || activeTrack.url.startsWith('builtin:')) {
+      if (shouldPause) {
+        stopBuiltInTrack();
+      } else {
+        const started = startBuiltInTrack(activeTrack.url, isAudioMuted);
+        setAudioBlocked(!started);
+      }
+      return () => stopBuiltInTrack();
+    }
+
+    stopBuiltInTrack();
+    if (activeTrack.sourceType !== 'youtube' && audioRef.current) {
+      audioRef.current.muted = isAudioMuted;
+      if (shouldPause) {
+        audioRef.current.pause();
+      } else {
+        const p = audioRef.current.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
+        }
+      }
+    }
+    return undefined;
+  }, [isOpen, shouldPause, isAudioMuted, activeStatus?._id, activeStatus?.audio]);
+
+  useEffect(() => {
+    setBuiltInTrackMuted(isAudioMuted);
+    if (audioRef.current) audioRef.current.muted = isAudioMuted;
+  }, [isAudioMuted]);
+
   useEffect(() => {
     return () => {
       if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
       if (videoRef.current) videoRef.current.pause();
+      stopBuiltInTrack();
     };
   }, []);
 
@@ -1098,7 +1144,7 @@ export const StatusViewerModal = ({
         }}
       >
         {/* Top Segmented Progress Bars */}
-        <div className="flex items-center space-x-1.5 relative z-20">
+        <div className="flex items-center space-x-1.5 relative z-30">
           {statuses.map((s, idx) => {
             const isCompleted = idx < currentIndex;
             const isCurrent = idx === currentIndex;
@@ -1124,7 +1170,7 @@ export const StatusViewerModal = ({
         </div>
 
         {/* Header: User Info & Controls */}
-        <div className="flex items-center justify-between text-white mt-3 relative z-20">
+        <div className="flex items-center justify-between text-white mt-3 relative z-30">
           <div className="flex items-center space-x-2.5">
             <StoryRing
               size="sm"
@@ -1260,7 +1306,11 @@ export const StatusViewerModal = ({
             : ['media', 'text', 'poll'];
           const getViewerZ = (key) => {
             const idx = layerOrder.indexOf(key);
-            return (idx >= 0 ? idx : 0) * 10 + 20;
+            return (idx >= 0 ? idx : 0) + 1;
+          };
+          const getViewerOrder = (key) => {
+            const idx = layerOrder.indexOf(key);
+            return idx >= 0 ? idx : 0;
           };
           const mediaFull = Boolean(layout.mediaFullScreen);
           const mediaPos = layout.positions?.media || { x: 0, y: 0 };
@@ -1268,18 +1318,19 @@ export const StatusViewerModal = ({
 
           return (
         <div
-          className="flex-1 flex flex-col items-center justify-center p-3 text-center text-white relative z-20 overflow-y-auto no-scrollbar space-y-3 max-h-[75dvh]"
+          className="flex-1 flex flex-col items-center justify-center p-3 text-center text-white relative z-10 isolate overflow-y-auto no-scrollbar space-y-3 max-h-[75dvh]"
         >
           {/* Media Display (Full-Screen or Card, Portrait/Landscape Images & Videos) */}
           {activeStatus.mediaUrl && (
             <div
               className={
                 mediaFull
-                  ? 'fixed sm:absolute inset-0 w-full h-full flex items-center justify-center pointer-events-none'
+                  ? 'absolute inset-0 w-full h-full flex items-center justify-center pointer-events-none'
                   : 'w-full flex items-center justify-center shrink-0 relative'
               }
               style={{
                 zIndex: getViewerZ('media'),
+                order: mediaFull ? 0 : getViewerOrder('media'),
                 transform: !mediaFull && (mediaPos.x || mediaPos.y)
                   ? `translate3d(${mediaPos.x}px, ${mediaPos.y}px, 0)`
                   : undefined
@@ -1375,27 +1426,57 @@ export const StatusViewerModal = ({
             </div>
           )}
           {activeAudio && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/20 text-[11px] font-semibold text-amber-200 max-w-[260px] shrink-0">
-              <Music className="w-3.5 h-3.5 shrink-0 animate-pulse" />
-              <span className="truncate">{activeAudio.title || 'Story Audio'}</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (audioBlocked) {
+                  if (activeAudio.sourceType === 'builtin' || activeAudio.url.startsWith('builtin:')) {
+                    startBuiltInTrack(activeAudio.url, false);
+                  } else if (audioRef.current) {
+                    audioRef.current.muted = false;
+                    audioRef.current.play().catch(() => {});
+                  }
+                  setIsAudioMuted(false);
+                  setAudioBlocked(false);
+                } else {
+                  setIsAudioMuted((prev) => !prev);
+                }
+              }}
+              onMouseDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full backdrop-blur-md border text-[11px] font-semibold max-w-[260px] shrink-0 relative z-40 cursor-pointer transition ${
+                audioBlocked
+                  ? 'bg-amber-500/80 border-amber-300 text-slate-950 animate-pulse'
+                  : 'bg-black/50 border-white/25 text-amber-200 hover:bg-black/70'
+              }`}
+              style={{ order: 99 }}
+            >
+              {isAudioMuted ? <VolumeX className="w-3.5 h-3.5 shrink-0" /> : <Music className="w-3.5 h-3.5 shrink-0 animate-pulse" />}
+              <span className="truncate">
+                {audioBlocked ? `Tap for sound: ${activeAudio.title || 'Audio'}` : activeAudio.title || 'Story Audio'}
+              </span>
               {activeAudio.sourceType === 'youtube' && activeAudio.youtubeId ? (
                 <iframe
                   title={activeAudio.title || 'Story music'}
                   src={getYouTubeEmbedUrl(activeAudio.youtubeId, isAudioMuted)}
-                  allow="autoplay; encrypted-media"
-                  className="w-0 h-0 opacity-0 pointer-events-none absolute"
+                  allow="autoplay; encrypted-media; picture-in-picture"
+                  width="1"
+                  height="1"
+                  className="opacity-0 pointer-events-none fixed bottom-0 right-0 border-0"
                 />
-              ) : (
+              ) : activeAudio.sourceType !== 'builtin' && !activeAudio.url.startsWith('builtin:') ? (
                 <audio
                   ref={audioRef}
                   src={activeAudio.url}
                   autoPlay
                   loop
+                  playsInline
                   muted={isAudioMuted}
                   className="hidden"
                 />
-              )}
-            </div>
+              ) : null}
+            </button>
           )}
           {activeStatus.text && (() => {
             const plainStoryText = getPlainTextFromHtml(activeStatus.text);
@@ -1409,6 +1490,7 @@ export const StatusViewerModal = ({
                 className="w-full max-w-sm flex flex-col items-center select-text relative"
                 style={{
                   zIndex: getViewerZ('text'),
+                  order: getViewerOrder('text'),
                   transform: textPos.x || textPos.y ? `translate3d(${textPos.x}px, ${textPos.y}px, 0)` : undefined
                 }}
               >

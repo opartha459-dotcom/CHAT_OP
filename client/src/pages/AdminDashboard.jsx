@@ -118,7 +118,12 @@ import {
   getStoryTextStyle
 } from '../utils/storyStyles';
 import { packImagesIntoSprite } from '../utils/imageSpritePacker';
-import { parseStoryAudioInput } from '../utils/storyAudio';
+import {
+  parseStoryAudioInput,
+  STORY_MUSIC_LIBRARY,
+  startBuiltInTrack,
+  stopBuiltInTrack
+} from '../utils/storyAudio';
 import { StoryRichTextEditor } from '../components/status/StoryRichTextEditor';
 import { autolinkStoryHtml, isHtmlEmpty, getPlainTextFromHtml } from '../utils/storyRichText';
 import { decryptMessage, getConversationCryptoKey } from '../utils/crypto';
@@ -7864,6 +7869,30 @@ export const AdminDashboard = () => {
                     </div>
                   )}
                   <div className="space-y-1.5 pt-1 border-t border-violet-900/30">
+                    <label htmlFor="admin-story-bg-url" className="block text-[10px] font-semibold text-slate-400">
+                      Background Image Direct URL (optional)
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        id="admin-story-bg-url"
+                        type="url"
+                        value={storyBgImageUrl}
+                        onChange={(e) => setStoryBgImageUrl(e.target.value)}
+                        placeholder="https://example.com/background.jpg"
+                        className="flex-1 min-w-0 px-3 py-1.5 bg-[#1C1530] border border-violet-900/40 rounded-lg text-white placeholder-slate-500 text-[11px]"
+                      />
+                      {storyBgImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setStoryBgImageUrl('')}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-semibold text-[11px] cursor-pointer shrink-0"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5 pt-1 border-t border-violet-900/30">
                     <label htmlFor="admin-story-audio-title" className="block text-[10px] font-semibold text-slate-400">
                       Audio / YouTube Song (optional)
                     </label>
@@ -7900,10 +7929,40 @@ export const AdminDashboard = () => {
                         <input type="file" accept=".mp3,.wav,.ogg,.m4a,.aac,audio/*" onChange={handleOfficialStoryAudioUpload} className="hidden" />
                       </label>
                     </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1">
+                      {STORY_MUSIC_LIBRARY.map((track) => {
+                        const isSelected = storyAudio?.url === track.url;
+                        return (
+                          <button
+                            key={track.id}
+                            type="button"
+                            onClick={() => {
+                              setStoryAudio({
+                                url: track.url,
+                                title: track.title,
+                                sourceType: 'builtin',
+                                youtubeId: '',
+                                autoPlay: true
+                              });
+                              startBuiltInTrack(track.url, false);
+                              showMsg(`Previewing: ${track.title}`);
+                            }}
+                            className={`px-2 py-1.5 rounded-lg text-left border cursor-pointer transition ${
+                              isSelected
+                                ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                                : 'bg-[#1C1530] border-violet-900/40 text-slate-300 hover:bg-violet-900/30'
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold truncate">♪ {track.title}</div>
+                            <div className="text-[9px] text-slate-400">{track.mood}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
                     {storyAudio?.url && (
                       <div className="flex items-center justify-between text-[10px] text-amber-200 bg-amber-500/15 border border-amber-500/30 rounded-lg px-2 py-1">
                         <span className="truncate">♪ {storyAudio.title || 'Story Audio'} ({storyAudio.sourceType})</span>
-                        <button type="button" onClick={() => setStoryAudio(null)} className="text-rose-300 font-bold cursor-pointer">Remove</button>
+                        <button type="button" onClick={() => { stopBuiltInTrack(); setStoryAudio(null); }} className="text-rose-300 font-bold cursor-pointer">Remove</button>
                       </div>
                     )}
                   </div>

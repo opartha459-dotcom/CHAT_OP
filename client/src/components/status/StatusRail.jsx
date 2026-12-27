@@ -115,8 +115,8 @@ export const StatusRail = () => {
           isOfficial={Boolean(person?.isOfficial)}
           isOwn={isOwn}
           showAddBadge={isOwn}
-          onAddClick={openMyStatus}
-          title={isOwn ? (myStatusGroup ? 'View my story' : 'Add a Pulse Story') : `View ${displayName}'s story`}
+          onAddClick={() => setCreateModalOpen(true)}
+          title={isOwn ? (myStatusGroup ? 'View my story (tap + to add another)' : 'Add a Pulse Story') : `View ${displayName}'s story`}
         >
           <div className="w-full h-full flex items-center justify-center font-bold text-slate-700 dark:text-slate-200 text-xs overflow-hidden">
             {renderAvatar(person || user, isOwn ? 'Y' : 'U')}

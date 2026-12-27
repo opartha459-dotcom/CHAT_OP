@@ -9,7 +9,8 @@ import {
   BarChart2,
   Mic,
   Loader2,
-  ImageIcon
+  ImageIcon,
+  Pen
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
@@ -19,6 +20,7 @@ import { VoiceRecorder } from './VoiceRecorder';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useMaintenance } from '../../context/MaintenanceContext';
 import { packImagesIntoSprite } from '../../utils/imageSpritePacker';
+import { ImageDrawModal } from '../common/ImageDrawModal';
 
 const EMOJI_LIST = [
   '😀', '😂', '😍', '🥳', '😎', '👍', '🔥', '🎉',
@@ -172,6 +174,7 @@ export const MessageInput = () => {
   const [isTyping, setIsTyping] = useState(false);
   const [pollModalOpen, setPollModalOpen] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [drawTarget, setDrawTarget] = useState(null); // { src, name, gridIndex }
 
   const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -483,6 +486,31 @@ export const MessageInput = () => {
                 : `${Math.round(pendingFile.file.size / 1024)} KB${pendingFile.type === 'image' ? ' · will be compressed' : ''}`}
             </span>
           </div>
+          {(pendingFile.type === 'image' || pendingFile.type === 'image-grid') && (
+            <button
+              type="button"
+              onClick={() => {
+                if (pendingFile.type === 'image-grid') {
+                  setDrawTarget({
+                    src: pendingFile.previewUrls[0],
+                    name: pendingFile.files[0]?.name || 'photo-1.jpg',
+                    gridIndex: 0
+                  });
+                } else {
+                  setDrawTarget({
+                    src: pendingFile.previewUrl,
+                    name: pendingFile.name || 'image.jpg',
+                    gridIndex: null
+                  });
+                }
+              }}
+              className="px-2 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-600 dark:text-indigo-300 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              title="Draw, highlight, hide sensitive info, or erase"
+            >
+              <Pen className="w-3 h-3" />
+              <span className="hidden sm:inline">Draw</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => { revokePending(); setPendingFile(null); }}
@@ -636,6 +664,34 @@ export const MessageInput = () => {
         isOpen={pollModalOpen}
         onClose={() => setPollModalOpen(false)}
         conversationId={activeConversation?._id}
+      />
+
+      <ImageDrawModal
+        isOpen={Boolean(drawTarget)}
+        imageSrc={drawTarget?.src}
+        fileName={drawTarget?.name}
+        title="Draw, Highlight & Hide Info"
+        onClose={() => setDrawTarget(null)}
+        onSave={(editedFile, previewUrl) => {
+          setPendingFile((prev) => {
+            if (!prev) return prev;
+            if (drawTarget?.gridIndex !== null && drawTarget?.gridIndex !== undefined && prev.type === 'image-grid') {
+              const idx = drawTarget.gridIndex;
+              const nextFiles = [...prev.files];
+              const nextUrls = [...prev.previewUrls];
+              nextFiles[idx] = editedFile;
+              nextUrls[idx] = previewUrl;
+              return { ...prev, files: nextFiles, previewUrls: nextUrls, previewUrl: nextUrls[0] };
+            }
+            return {
+              ...prev,
+              file: editedFile,
+              previewUrl,
+              name: editedFile.name,
+              type: 'image'
+            };
+          });
+        }}
       />
     </div>
   );

@@ -137,25 +137,21 @@ export const StatusProvider = ({ children }) => {
 
     socket.on('status:new', handleFeedUpdate);
     socket.on('status:deleted', handleFeedUpdate);
-    socket.on('status:viewed', handleFeedUpdate);
     socket.on('status:viewed_by_me', handleSelfViewed);
     socket.on('status:reaction', handleFeedUpdate);
     socket.on('status:poll_voted', handleFeedUpdate);
     socket.on('status:reply', handleFeedUpdate);
     socket.on('status:admin_story_created', handleFeedUpdate);
-    socket.on('status:admin_story_viewed', handleFeedUpdate);
     socket.on('status:admin_story_reply', handleFeedUpdate);
 
     return () => {
       socket.off('status:new', handleFeedUpdate);
       socket.off('status:deleted', handleFeedUpdate);
-      socket.off('status:viewed', handleFeedUpdate);
       socket.off('status:viewed_by_me', handleSelfViewed);
       socket.off('status:reaction', handleFeedUpdate);
       socket.off('status:poll_voted', handleFeedUpdate);
       socket.off('status:reply', handleFeedUpdate);
       socket.off('status:admin_story_created', handleFeedUpdate);
-      socket.off('status:admin_story_viewed', handleFeedUpdate);
       socket.off('status:admin_story_reply', handleFeedUpdate);
     };
   }, [socket, fetchFeed, markStatusViewed]);

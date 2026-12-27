@@ -54,6 +54,12 @@ import { shareContent } from '../../utils/share';
 import { PollBubble } from './PollBubble';
 import { VoiceMessagePlayer } from './VoiceMessagePlayer';
 import { extractSpriteTileDataUrl, getSpriteTileFrameStyle } from '../../utils/imageSpritePacker';
+import {
+  triggerHaptic,
+  detectSwipeDirection,
+  isDoubleTap,
+  GESTURE_THRESHOLDS
+} from '../../utils/gestures';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 
@@ -267,11 +273,14 @@ export const MessageBubble = ({
   const [imgRotate, setImgRotate] = useState(0);
   const [imgPan, setImgPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
+  const [lightboxDismissY, setLightboxDismissY] = useState(0);
   const viewportRef = useRef(null);
   const imgZoomRef = useRef(1);
   const imgPanRef = useRef({ x: 0, y: 0 });
   const pinchStateRef = useRef(null);
   const dragStateRef = useRef(null);
+  const lbSwipeRef = useRef(null);
+  const lbLastTapRef = useRef(0);
   imgZoomRef.current = imgZoom;
   imgPanRef.current = imgPan;
 
@@ -337,7 +346,6 @@ export const MessageBubble = ({
   useEffect(() => {
     if (!lightboxOpen) return undefined;
     const el = viewportRef.current;
-    if (!el) return undefined;
 
     const onWheel = (e) => {
       e.preventDefault();
@@ -348,11 +356,34 @@ export const MessageBubble = ({
       applyZoomAtPoint(imgZoomRef.current * scaleFactor, e.clientX, e.clientY);
     };
 
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => {
-      el.removeEventListener('wheel', onWheel);
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setLightboxOpen(false);
+        setLightboxDismissY(0);
+      } else if (e.key === 'ArrowRight' && hasSpriteGrid && activeTileIndex !== null) {
+        if (activeTileIndex < message.spriteGrid.tiles.length - 1) {
+          openSpriteTileLightbox(activeTileIndex + 1);
+        }
+      } else if (e.key === 'ArrowLeft' && hasSpriteGrid && activeTileIndex !== null) {
+        if (activeTileIndex > 0) {
+          openSpriteTileLightbox(activeTileIndex - 1);
+        }
+      } else if (e.key === '+' || e.key === '=') {
+        applyZoomAtPoint(imgZoomRef.current + 0.35);
+      } else if (e.key === '-') {
+        applyZoomAtPoint(imgZoomRef.current - 0.35);
+      } else if (e.key === '0') {
+        resetImgTransform();
+      }
     };
-  }, [lightboxOpen]);
+
+    if (el) el.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      if (el) el.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [lightboxOpen, hasSpriteGrid, activeTileIndex]); // eslint-disable-line react-hooks/exhaustive-deps
   const [filePreviewOpen, setFilePreviewOpen] = useState(false);
   const [imgBroken, setImgBroken] = useState(false);
   const [joinModalCode, setJoinModalCode] = useState(null);
@@ -382,9 +413,10 @@ export const MessageBubble = ({
     swipeStartRef.current = { x: clientX, y: clientY };
     clearHoldTimer();
     holdTimerRef.current = setTimeout(() => {
+      triggerHaptic('medium');
       setMobileActionsOpen(true);
       holdTimerRef.current = null;
-    }, 420);
+    }, GESTURE_THRESHOLDS.LONG_PRESS_MS);
   };
 
   const handleBubblePointerMove = (e) => {
@@ -404,6 +436,7 @@ export const MessageBubble = ({
   const handleBubblePointerEnd = () => {
     clearHoldTimer();
     if (swipeX >= 48 && !selectionMode && !isDeleted) {
+      triggerHaptic('light');
       setReplyMessage(message);
     }
     setSwipeX(0);
@@ -845,34 +878,67 @@ export const MessageBubble = ({
                     {message.fileMimeType?.startsWith('image/') || message.messageType === 'image' ? (
                       <>
                         {!imgBroken ? (
-                          hasSpriteGrid ? (
-                            <div
-                              className={`grid gap-1 rounded-xl overflow-hidden max-w-[280px] sm:max-w-[320px] ${
-                                message.spriteGrid.tiles.length >= 5
-                                  ? 'grid-cols-3'
-                                  : 'grid-cols-2'
-                              }`}
-                            >
-                              {message.spriteGrid.tiles.map((tile, idx) => (
-                                <button
-                                  key={tile.index ?? idx}
-                                  type="button"
-                                  onClick={() => openSpriteTileLightbox(idx)}
-                                  className="relative overflow-hidden rounded-lg bg-slate-900/40 cursor-pointer hover:opacity-95 transition focus:outline-none w-full"
-                                  style={{ aspectRatio: `${tile.sw} / ${tile.sh}` }}
-                                  title={tile.name || `Photo ${idx + 1}`}
-                                >
-                                  <img
-                                    src={message.fileUrl}
-                                    alt={tile.name || `Photo ${idx + 1}`}
-                                    draggable={false}
-                                    style={getSpriteTileFrameStyle(message.fileUrl, message.spriteGrid, tile)}
-                                    onError={() => setImgBroken(true)}
-                                  />
-                                </button>
-                              ))}
-                            </div>
-                          ) : (
+                          hasSpriteGrid ? (() => {
+                            const tiles = message.spriteGrid.tiles || [];
+                            const totalCount = tiles.length;
+                            const visibleTiles = tiles.slice(0, 4);
+                            const remainingCount = Math.max(0, totalCount - 4);
+
+                            return (
+                              <div className="grid grid-cols-2 gap-1 rounded-2xl overflow-hidden w-[250px] sm:w-[330px] max-w-full bg-black/20">
+                                {visibleTiles.map((tile, idx) => {
+                                  const isHeroThree = totalCount === 3 && idx === 0;
+                                  const isLastOverflow = idx === 3 && remainingCount > 0;
+                                  const tileHeightClass =
+                                    totalCount === 2
+                                      ? 'h-[190px] sm:h-[225px]'
+                                      : isHeroThree
+                                        ? 'col-span-2 h-[175px] sm:h-[210px]'
+                                        : totalCount === 3
+                                          ? 'h-[115px] sm:h-[135px]'
+                                          : 'h-[125px] sm:h-[155px]';
+
+                                  return (
+                                    <button
+                                      key={tile.index ?? idx}
+                                      type="button"
+                                      onClick={() => openSpriteTileLightbox(idx)}
+                                      className={`relative overflow-hidden bg-slate-900/60 cursor-pointer group/tile focus:outline-none w-full flex items-center justify-center ${tileHeightClass} ${
+                                        totalCount >= 4 || totalCount === 2 ? 'rounded-sm' : 'rounded-sm'
+                                      }`}
+                                      title={isLastOverflow ? `View all ${totalCount} photos` : tile.name || `Photo ${idx + 1}`}
+                                    >
+                                      {/* Strict clipped sprite frame scaled to cover the WhatsApp-style tile */}
+                                      <div
+                                        className="relative overflow-hidden shrink-0"
+                                        style={{
+                                          aspectRatio: `${tile.sw} / ${tile.sh}`,
+                                          minWidth: '100%',
+                                          minHeight: '100%'
+                                        }}
+                                      >
+                                        <img
+                                          src={message.fileUrl}
+                                          alt={tile.name || `Photo ${idx + 1}`}
+                                          draggable={false}
+                                          className="transition-transform duration-200 group-hover/tile:scale-[1.03]"
+                                          style={getSpriteTileFrameStyle(message.fileUrl, message.spriteGrid, tile)}
+                                          onError={() => setImgBroken(true)}
+                                        />
+                                      </div>
+
+                                      {isLastOverflow && (
+                                        <div className="absolute inset-0 bg-black/55 backdrop-blur-[1px] flex flex-col items-center justify-center text-white font-bold">
+                                          <span className="text-2xl sm:text-3xl tracking-tight leading-none">+{remainingCount}</span>
+                                          <span className="text-[10px] font-medium text-white/80 mt-0.5">{totalCount} photos</span>
+                                        </div>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            );
+                          })() : (
                             <img
                               src={message.fileUrl}
                               alt=""
@@ -910,8 +976,14 @@ export const MessageBubble = ({
                         )}
                         {lightboxOpen && !imgBroken && (
                           <div
-                            onClick={() => setLightboxOpen(false)}
-                            className="fixed inset-0 z-50 bg-black/92 flex flex-col items-center justify-center p-3 sm:p-6 backdrop-blur-md animate-fadeIn"
+                            onClick={() => {
+                              setLightboxDismissY(0);
+                              setLightboxOpen(false);
+                            }}
+                            style={{
+                              backgroundColor: `rgba(0, 0, 0, ${Math.max(0.25, 0.92 - Math.abs(lightboxDismissY) / 380)})`
+                            }}
+                            className="fixed inset-0 z-50 flex flex-col items-center justify-center p-3 sm:p-6 backdrop-blur-md animate-fadeIn transition-colors"
                           >
                             <div
                               onClick={(e) => e.stopPropagation()}
@@ -1042,8 +1114,9 @@ export const MessageBubble = ({
                                   };
                                   dragStateRef.current = null;
                                   setIsPanning(true);
-                                } else if (e.touches.length === 1 && imgZoomRef.current > 1) {
+                                } else if (e.touches.length === 1 && imgZoomRef.current > 1.05) {
                                   const t = e.touches[0];
+                                  lbSwipeRef.current = null;
                                   dragStateRef.current = {
                                     startX: t.clientX,
                                     startY: t.clientY,
@@ -1051,6 +1124,24 @@ export const MessageBubble = ({
                                     panY: imgPanRef.current.y
                                   };
                                   setIsPanning(true);
+                                } else if (e.touches.length === 1) {
+                                  const t = e.touches[0];
+                                  const now = Date.now();
+                                  if (isDoubleTap(lbLastTapRef.current, now)) {
+                                    lbLastTapRef.current = 0;
+                                    lbSwipeRef.current = null;
+                                    triggerHaptic('light');
+                                    if (imgZoomRef.current > 1.05) resetImgTransform();
+                                    else applyZoomAtPoint(2.25, t.clientX, t.clientY);
+                                    return;
+                                  }
+                                  lbLastTapRef.current = now;
+                                  lbSwipeRef.current = {
+                                    startX: t.clientX,
+                                    startY: t.clientY,
+                                    dx: 0,
+                                    dy: 0
+                                  };
                                 }
                               }}
                               onTouchMove={(e) => {
@@ -1083,6 +1174,16 @@ export const MessageBubble = ({
                                     x: dragStateRef.current.panX + (t.clientX - dragStateRef.current.startX),
                                     y: dragStateRef.current.panY + (t.clientY - dragStateRef.current.startY)
                                   });
+                                } else if (e.touches.length === 1 && lbSwipeRef.current) {
+                                  const t = e.touches[0];
+                                  const dx = t.clientX - lbSwipeRef.current.startX;
+                                  const dy = t.clientY - lbSwipeRef.current.startY;
+                                  lbSwipeRef.current.dx = dx;
+                                  lbSwipeRef.current.dy = dy;
+                                  // Visual feedback when dragging down to dismiss
+                                  if (dy > 12 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+                                    setLightboxDismissY(dy);
+                                  }
                                 }
                               }}
                               onTouchEnd={(e) => {
@@ -1090,6 +1191,23 @@ export const MessageBubble = ({
                                 if (e.touches.length === 0) {
                                   dragStateRef.current = null;
                                   setIsPanning(false);
+                                  if (lbSwipeRef.current && imgZoomRef.current <= 1.05) {
+                                    const { dx, dy } = lbSwipeRef.current;
+                                    const dir = detectSwipeDirection(dx, dy, GESTURE_THRESHOLDS.SWIPE_MIN_DISTANCE);
+                                    if (dir === 'down' && dy >= GESTURE_THRESHOLDS.SWIPE_DISMISS_DISTANCE) {
+                                      triggerHaptic('light');
+                                      setLightboxDismissY(0);
+                                      setLightboxOpen(false);
+                                    } else if (dir === 'left' && hasSpriteGrid && activeTileIndex !== null && activeTileIndex < message.spriteGrid.tiles.length - 1) {
+                                      triggerHaptic('light');
+                                      openSpriteTileLightbox(activeTileIndex + 1);
+                                    } else if (dir === 'right' && hasSpriteGrid && activeTileIndex !== null && activeTileIndex > 0) {
+                                      triggerHaptic('light');
+                                      openSpriteTileLightbox(activeTileIndex - 1);
+                                    }
+                                  }
+                                  lbSwipeRef.current = null;
+                                  setLightboxDismissY(0);
                                 }
                               }}
                               className={`flex-1 w-full flex items-center justify-center overflow-hidden select-none touch-none ${
@@ -1105,7 +1223,7 @@ export const MessageBubble = ({
                                 }`}
                                 style={{
                                   transformOrigin: 'center center',
-                                  transform: `translate3d(${imgPan.x}px, ${imgPan.y}px, 0) scale(${imgZoom}) rotate(${imgRotate}deg)`
+                                  transform: `translate3d(${imgPan.x}px, ${imgPan.y + lightboxDismissY}px, 0) scale(${imgZoom}) rotate(${imgRotate}deg)`
                                 }}
                               />
                             </div>

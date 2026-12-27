@@ -2944,7 +2944,7 @@ const createAdminStory = async (req, res) => {
         ? {
             url: String(audio.url).trim(),
             title: String(audio.title || '').trim(),
-            sourceType: ['upload', 'youtube', 'direct'].includes(audio.sourceType) ? audio.sourceType : 'direct',
+            sourceType: ['upload', 'youtube', 'direct', 'builtin'].includes(audio.sourceType) ? audio.sourceType : 'direct',
             youtubeId: String(audio.youtubeId || '').trim(),
             autoPlay: audio.autoPlay !== false
           }

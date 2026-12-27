@@ -65,7 +65,7 @@ const statusSchema = new mongoose.Schema(
       title: { type: String, default: '' },
       sourceType: {
         type: String,
-        enum: ['', 'upload', 'youtube', 'direct'],
+        enum: ['', 'upload', 'youtube', 'direct', 'builtin'],
         default: ''
       },
       youtubeId: { type: String, default: '' },
