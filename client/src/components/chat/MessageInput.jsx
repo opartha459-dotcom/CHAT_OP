@@ -21,6 +21,7 @@ import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useMaintenance } from '../../context/MaintenanceContext';
 import { packImagesIntoSprite } from '../../utils/imageSpritePacker';
 import { ImageDrawModal } from '../common/ImageDrawModal';
+import { VideoTrimCropModal } from '../common/VideoTrimCropModal';
 import { sanitizeStoryHtml, getPlainTextFromHtml } from '../../utils/storyRichText';
 
 const EMOJI_LIST = [
@@ -131,11 +132,16 @@ async function compressImage(file) {
 }
 
 // ─── Upload a File to the server ─────────────────────────────────────────────
-async function uploadFile(file, token) {
+async function uploadFile(file, token, { durationSeconds = 0 } = {}) {
   const formData = new FormData();
   formData.append('file', file);
+  if (durationSeconds > 0) {
+    formData.append('durationSeconds', String(durationSeconds));
+  }
+  const qs = new URLSearchParams({ scope: 'user' });
+  if (durationSeconds > 0) qs.set('durationSeconds', String(durationSeconds));
 
-  const res = await fetch('/api/users/upload', {
+  const res = await fetch(`/api/users/upload?${qs.toString()}`, {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     credentials: 'include',
@@ -178,6 +184,8 @@ export const MessageInput = () => {
   const [pollModalOpen, setPollModalOpen] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [drawTarget, setDrawTarget] = useState(null); // { src, name, gridIndex }
+  const [videoTrimFile, setVideoTrimFile] = useState(null);
+  const [mentionQuery, setMentionQuery] = useState(null); // null = hidden, string = active query after @
 
   const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -248,6 +256,11 @@ export const MessageInput = () => {
     const el = textareaRef.current;
     const plain = el ? (el.innerText || el.textContent || '') : '';
     setText(plain);
+
+    // Detect @mention token at end of text
+    const mMatch = plain.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/);
+    if (mMatch) setMentionQuery(mMatch[1].toLowerCase());
+    else setMentionQuery(null);
     if (activeConversation && !isTyping) {
       setIsTyping(true);
       sendTypingStart(activeConversation._id);
@@ -332,13 +345,20 @@ export const MessageInput = () => {
       return;
     }
 
+    const nextType = mimeToType(file.type);
+    if (nextType === 'video') {
+      setSendError('');
+      setVideoTrimFile(file);
+      return;
+    }
+
     revokePending();
     setSendError('');
     setPendingFile({
       file,
       previewUrl: URL.createObjectURL(file),
       name: file.name,
-      type: mimeToType(file.type)
+      type: nextType
     });
   };
 
@@ -480,7 +500,9 @@ export const MessageInput = () => {
         );
       }
 
-      const uploadResult = await uploadFile(fileToUpload, token);
+      const uploadResult = await uploadFile(fileToUpload, token, {
+        durationSeconds: capturedFile.durationSeconds || 0
+      });
 
       await sendMessage({
         content: capturedText,
@@ -732,7 +754,7 @@ export const MessageInput = () => {
             </button>
 
             {showEmojis && (
-              <div className="absolute bottom-full mb-2 left-0 p-2.5 sm:p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl z-30 grid grid-cols-6 gap-1.5 sm:gap-2 w-64 max-w-[calc(100vw-2rem)] animate-card-in">
+              <div className="fixed left-3 right-3 bottom-[4.75rem] sm:absolute sm:bottom-full sm:left-0 sm:right-auto sm:mb-2 sm:w-64 p-2.5 sm:p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl z-[60] grid grid-cols-6 gap-1 sm:gap-2 animate-card-in">
                 {EMOJI_LIST.map((emoji) => (
                   <button
                     key={emoji}
@@ -750,7 +772,7 @@ export const MessageInput = () => {
             {formatBar.show && (
               <div
                 onMouseDown={(e) => e.preventDefault()}
-                className="absolute bottom-full left-0 mb-2 z-[9999] bg-slate-950/95 backdrop-blur-2xl border border-accent-subtle rounded-2xl p-1.5 shadow-2xl text-white text-xs space-y-1.5 animate-in fade-in zoom-in-95"
+                className="fixed left-3 right-3 bottom-[4.75rem] sm:absolute sm:bottom-full sm:left-0 sm:right-auto sm:mb-2 z-[9999] bg-slate-950/95 backdrop-blur-2xl border border-accent-subtle rounded-2xl p-1.5 shadow-2xl text-white text-xs space-y-1.5 animate-in fade-in zoom-in-95"
               >
                 <div className="flex items-center gap-0.5 flex-wrap">
                   <button
@@ -856,6 +878,74 @@ export const MessageInput = () => {
               </div>
             )}
 
+            {/* @mention autocomplete popup (@pulse + group/chat members) */}
+            {mentionQuery !== null && (() => {
+              const members = [
+                { id: 'pulse', username: 'pulse', label: 'PulseChat Official', isOfficial: true },
+                ...(Array.isArray(activeConversation?.participants)
+                  ? activeConversation.participants
+                      .filter((p) => p && typeof p === 'object' && p.username)
+                      .map((p) => ({
+                        id: p._id || p.username,
+                        username: p.username,
+                        label: p.nickname || p.username,
+                        isOfficial: Boolean(p.isOfficial)
+                      }))
+                  : activeConversation?.otherUser?.username
+                    ? [{
+                        id: activeConversation.otherUser._id || activeConversation.otherUser.username,
+                        username: activeConversation.otherUser.username,
+                        label: activeConversation.otherUser.nickname || activeConversation.otherUser.username,
+                        isOfficial: Boolean(activeConversation.otherUser.isOfficial)
+                      }]
+                    : [])
+              ];
+              const seen = new Set();
+              const candidates = members.filter((m) => {
+                const k = m.username.toLowerCase();
+                if (seen.has(k)) return false;
+                seen.add(k);
+                return !mentionQuery || k.includes(mentionQuery) || m.label.toLowerCase().includes(mentionQuery);
+              }).slice(0, 6);
+              if (candidates.length === 0) return null;
+              return (
+                <div className="fixed left-3 right-3 bottom-[4.75rem] sm:absolute sm:bottom-full sm:left-0 sm:right-auto sm:mb-2 sm:w-64 bg-slate-950/95 backdrop-blur-2xl border border-slate-700/80 rounded-2xl shadow-2xl z-[65] p-1.5 space-y-0.5">
+                  {candidates.map((cand) => (
+                    <button
+                      key={cand.id}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        const el = textareaRef.current;
+                        if (el) {
+                          const cur = el.innerText || '';
+                          const next = cur.replace(/@([a-zA-Z0-9_]*)$/, `@${cand.username} `);
+                          el.innerText = next;
+                          setText(next);
+                          el.focus();
+                          try {
+                            const range = document.createRange();
+                            range.selectNodeContents(el);
+                            range.collapse(false);
+                            const sel = window.getSelection();
+                            sel.removeAllRanges();
+                            sel.addRange(range);
+                          } catch {}
+                        }
+                        setMentionQuery(null);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-xl hover:bg-white/10 flex items-center justify-between gap-2 text-left text-xs text-white cursor-pointer"
+                    >
+                      <span className="truncate font-semibold">@{cand.username}</span>
+                      <span className={`text-[10px] truncate ${cand.isOfficial ? 'text-violet-400 font-bold' : 'text-slate-400'}`}>
+                        {cand.isOfficial ? 'OFFICIAL' : cand.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
+
             <div className="relative flex-1 min-w-0">
               {!text.trim() && (
                 <span className="pointer-events-none absolute left-1 top-2 text-sm text-slate-400 select-none truncate right-3">
@@ -921,6 +1011,29 @@ export const MessageInput = () => {
         isOpen={pollModalOpen}
         onClose={() => setPollModalOpen(false)}
         conversationId={activeConversation?._id}
+      />
+
+      <VideoTrimCropModal
+        isOpen={Boolean(videoTrimFile)}
+        file={videoTrimFile}
+        isOfficial={Boolean(user?.isOfficial)}
+        maxDurationSeconds={user?.isOfficial ? 0 : (featureFlags?.maxVideoDurationSeconds ?? 60)}
+        defaultAspect="original"
+        title="Trim & Crop Video"
+        onCancel={() => setVideoTrimFile(null)}
+        onConfirm={(processedFile, durationSeconds = 0) => {
+          setVideoTrimFile(null);
+          if (!processedFile) return;
+          revokePending();
+          setSendError('');
+          setPendingFile({
+            file: processedFile,
+            previewUrl: URL.createObjectURL(processedFile),
+            name: processedFile.name,
+            type: 'video',
+            durationSeconds
+          });
+        }}
       />
 
       <ImageDrawModal

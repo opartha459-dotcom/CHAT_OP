@@ -724,6 +724,13 @@ const createStory = async (req, res) => {
     const {
       mediaType = 'text',
       mediaUrl = '',
+      backgroundImageUrl = '',
+      spriteGrid = null,
+      mediaTransform = null,
+      storyLayout = null,
+      audio = null,
+      hasPoll = false,
+      poll = null,
       text = '',
       richText = '',
       style = null,
@@ -732,14 +739,23 @@ const createStory = async (req, res) => {
       visibility = 'customers',
       hours = 24
     } = req.body;
-    if (!text.trim() && !mediaUrl.trim()) {
+    const hasExtraText = Array.isArray(storyLayout?.textLayers) && storyLayout.textLayers.some((l) => l?.text && l.text.trim());
+    if (!text.trim() && !mediaUrl.trim() && !backgroundImageUrl.trim() && !audio?.url && !hasPoll && !hasExtraText) {
       return res.status(400).json({ success: false, message: 'Story text or media is required.' });
     }
+    const allowedMediaType = ['text', 'image', 'video', 'image-grid'].includes(mediaType) ? mediaType : 'text';
     const expiresAt = new Date(Date.now() + Math.min(168, Math.max(1, Number(hours) || 24)) * 3600 * 1000);
     const story = await BusinessStory.create({
       business: req.business._id,
-      mediaType,
-      mediaUrl,
+      mediaType: mediaUrl ? allowedMediaType : 'text',
+      mediaUrl: String(mediaUrl || '').trim(),
+      backgroundImageUrl: String(backgroundImageUrl || '').trim(),
+      spriteGrid: spriteGrid && typeof spriteGrid === 'object' ? spriteGrid : null,
+      mediaTransform: mediaTransform && typeof mediaTransform === 'object' ? mediaTransform : null,
+      storyLayout: storyLayout && typeof storyLayout === 'object' ? storyLayout : null,
+      audio: audio && typeof audio === 'object' ? audio : null,
+      hasPoll: Boolean(hasPoll),
+      poll: hasPoll && poll && typeof poll === 'object' ? poll : null,
       text: text.trim().slice(0, 600),
       richText: String(richText || ''),
       style: style || null,
@@ -749,6 +765,13 @@ const createStory = async (req, res) => {
       expiresAt,
       createdBy: req.user._id
     });
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('business:story_created', {
+        storyId: String(story._id),
+        businessId: String(req.business._id)
+      });
+    }
     return res.status(201).json({ success: true, story });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to publish business story.' });
@@ -769,9 +792,32 @@ const viewStory = async (req, res) => {
   }
 };
 
+const getStoryHistory = async (req, res) => {
+  try {
+    const stories = await BusinessStory.find({
+      business: req.business._id
+    })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .populate('createdBy', 'username nickname')
+      .lean();
+    return res.json({ success: true, stories });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Failed to load business story history.' });
+  }
+};
+
 const deleteStory = async (req, res) => {
   try {
-    await BusinessStory.deleteOne({ _id: req.params.storyId, business: req.business._id });
+    const storyId = req.params.storyId;
+    await BusinessStory.deleteOne({ _id: storyId, business: req.business._id });
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('business:story_deleted', {
+        storyId: String(storyId),
+        businessId: String(req.business._id)
+      });
+    }
     return res.json({ success: true });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to delete story.' });
@@ -1153,6 +1199,7 @@ module.exports = {
   updateAnnouncement,
   deleteAnnouncement,
   getStories,
+  getStoryHistory,
   createStory,
   viewStory,
   deleteStory,

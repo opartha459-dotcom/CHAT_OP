@@ -152,7 +152,7 @@ export const JoinGroupModal = ({ isOpen, onClose, initialCode = '' }) => {
           <button
             type="submit"
             disabled={loading || !inviteInput.trim()}
-            className="px-5 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-40 rounded-xl shadow-lg shadow-purple-600/25 transition flex items-center space-x-1.5 cursor-pointer"
+            className="px-5 py-2.5 text-xs font-bold text-white bg-accent bg-accent-hover disabled:opacity-40 rounded-xl shadow-lg transition flex items-center space-x-1.5 cursor-pointer"
           >
             {loading ? (
               <span>Joining...</span>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTheme } from '../../context/ThemeContext';
 
 const colors = [
   'bg-indigo-500',
@@ -28,6 +29,8 @@ export const Avatar = ({
   noRing = false,       // suppress the default ring on the img
   ringClass = '',       // custom ring override, e.g. "ring-2 ring-violet-500/60"
 }) => {
+  const { adminTheme, activeTheme } = useTheme();
+  const dynamicBrandLogo = activeTheme?.appLogoUrl || adminTheme?.appLogoUrl || '/icons/icon-192.png';
   const sizeClasses = {
     xs: 'w-6 h-6 text-[10px]',
     sm: 'w-8 h-8 text-xs',
@@ -61,7 +64,7 @@ export const Avatar = ({
     (name || '').toLowerCase() === 'official' ||
     (src && typeof src === 'string' && src.includes('1618005182384'))
   );
-  const effectiveSrc = (src && !src.includes('1618005182384')) ? src : (isPulseChat ? '/icons/icon-192.png' : null);
+  const effectiveSrc = (src && !src.includes('1618005182384')) ? src : (isPulseChat ? dynamicBrandLogo : null);
 
   return (
     <div className="relative inline-flex items-center justify-center flex-shrink-0">

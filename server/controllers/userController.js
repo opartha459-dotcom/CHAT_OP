@@ -829,6 +829,121 @@ const revokeOtherSessions = async (req, res) => {
 };
 
 // --------------------------------------------------
+// SEARCH MENTION CANDIDATES (SCALABLE / PAGINATED)
+// - Normal users: ONLY their contacts (or active group participants)
+// - Admins: ALL users (with pagination for large datasets)
+// @route GET /api/users/mentions/search?q=...&scope=contacts|all&page=1&limit=20
+// --------------------------------------------------
+
+const isAdminRoleUser = (user) =>
+  user?.role === 'admin' ||
+  user?.role === 'super_admin' ||
+  Boolean(user?.customRole);
+
+const searchMentionUsers = async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.max(1, Math.min(50, Number(req.query.limit) || 20));
+    const skip = (page - 1) * limit;
+    const isAdminUser = isAdminRoleUser(req.user);
+    const requestedScope = String(req.query.scope || 'contacts').toLowerCase();
+    const allowAll = isAdminUser && requestedScope === 'all';
+
+    const query = {
+      _id: { $ne: req.user._id },
+      isBanned: { $ne: true }
+    };
+
+    if (!allowAll) {
+      const { getUserContactIds } = require('../utils/mentions');
+      const contactIds = await getUserContactIds(req.user._id);
+      const scopeOr = [
+        { isOfficial: true },
+        { role: { $in: ['admin', 'super_admin'] } }
+      ];
+      if (contactIds.length > 0) {
+        scopeOr.unshift({ _id: { $in: contactIds } });
+      }
+      query.$and = [{ $or: scopeOr }];
+    }
+
+    if (q) {
+      const safeRegex = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      query.$or = [{ username: safeRegex }, { nickname: safeRegex }];
+    }
+
+    const [users, total] = await Promise.all([
+      User.find(query)
+        .select('_id username nickname avatar isOfficial')
+        .sort({ isOfficial: -1, username: 1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      User.countDocuments(query)
+    ]);
+
+    return res.json({
+      success: true,
+      users,
+      total,
+      page,
+      hasMore: skip + users.length < total,
+      scope: allowAll ? 'all' : 'contacts'
+    });
+  } catch (error) {
+    console.error('[Mention Search Error]', error);
+    return res.status(500).json({ success: false, message: 'Failed to search mention candidates.' });
+  }
+};
+
+const getMyMentions = async (req, res) => {
+  try {
+    const Mention = require('../models/Mention');
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.max(1, Math.min(50, Number(req.query.limit) || 25));
+    const skip = (page - 1) * limit;
+
+    const query = { recipient: req.user._id };
+    const [mentions, total, unreadCount] = await Promise.all([
+      Mention.find(query)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .populate('sender', 'username nickname avatar isOfficial')
+        .lean(),
+      Mention.countDocuments(query),
+      Mention.countDocuments({ ...query, isRead: false })
+    ]);
+
+    return res.json({
+      success: true,
+      mentions,
+      total,
+      unreadCount,
+      page,
+      hasMore: skip + mentions.length < total
+    });
+  } catch (error) {
+    console.error('[Get My Mentions Error]', error);
+    return res.status(500).json({ success: false, message: 'Failed to load mentions.' });
+  }
+};
+
+const markMentionRead = async (req, res) => {
+  try {
+    const Mention = require('../models/Mention');
+    await Mention.updateOne(
+      { _id: req.params.id, recipient: req.user._id },
+      { $set: { isRead: true, readAt: new Date() } }
+    );
+    return res.json({ success: true });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to mark mention read.' });
+  }
+};
+
+// --------------------------------------------------
 // UPLOAD FILE
 // @route POST /api/users/upload
 // --------------------------------------------------
@@ -842,23 +957,105 @@ const uploadFile = async (req, res) => {
       });
     }
 
-    if (req.query?.purpose === 'upi_qr') {
-      const SystemConfig = require('../models/SystemConfig');
-      const cfg = await SystemConfig.findOne({ key: 'system_settings' }).lean();
-      if (cfg?.featureFlags?.businessUpiQrEnabled === false) {
-        return res.status(403).json({
-          success: false,
-          featureDisabled: true,
-          message: 'UPI QR image upload is currently disabled by PulseChat Admin.'
+    const SystemConfig = require('../models/SystemConfig');
+    const cfg = await SystemConfig.findOne({ key: 'system_settings' }).lean();
+    const flags = cfg?.featureFlags || {};
+
+    if (req.query?.purpose === 'upi_qr' && flags.businessUpiQrEnabled === false) {
+      return res.status(403).json({
+        success: false,
+        featureDisabled: true,
+        message: 'UPI QR image upload is currently disabled by PulseChat Admin.'
+      });
+    }
+
+    const mime = String(req.file.mimetype || '').toLowerCase();
+    const isImage = mime.startsWith('image/');
+    const isVideo = mime.startsWith('video/');
+    const isAdminUser = isAdminRoleUser(req.user);
+    const requestedScope = String(req.query?.scope || req.body?.scope || 'user').toLowerCase();
+    const isOfficialUpload =
+      Boolean(req.user?.isOfficial) || (requestedScope === 'official' && isAdminUser);
+    const rawDuration = Number(req.query?.durationSeconds ?? req.body?.durationSeconds ?? 0);
+    const durationSeconds = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
+
+    // Enforce admin-configured photo/video limits & video duration (Official excluded)
+    if (!isOfficialUpload && (isImage || isVideo)) {
+      if (isVideo) {
+        const maxDur = Number(flags.maxVideoDurationSeconds ?? 60);
+        if (maxDur > 0 && durationSeconds > maxDur + 0.75) {
+          return res.status(400).json({
+            success: false,
+            limitExceeded: true,
+            message: `Video exceeds the maximum allowed duration of ${maxDur} seconds. Please trim it first.`
+          });
+        }
+      }
+
+      const period = String(flags.mediaQuotaPeriod || 'unlimited').toLowerCase();
+      const limit = isVideo
+        ? Number(flags.maxVideoUploadsPerPeriod || 0)
+        : Number(flags.maxPhotoUploadsPerPeriod || 0);
+
+      if (period !== 'unlimited' && limit > 0) {
+        const now = Date.now();
+        const customDays = Math.max(1, Number(flags.mediaQuotaCustomDays || 7));
+        const periodDays =
+          period === 'day'
+            ? 1
+            : period === 'month'
+              ? 30
+              : period === 'year'
+                ? 365
+                : customDays;
+        const since = new Date(now - periodDays * 24 * 60 * 60 * 1000);
+        const periodLabel =
+          period === 'day'
+            ? 'day'
+            : period === 'month'
+              ? 'month'
+              : period === 'year'
+                ? 'year'
+                : `${customDays} days`;
+
+        const MediaUploadLog = require('../models/MediaUploadLog');
+        const usedCount = await MediaUploadLog.countDocuments({
+          user: req.user._id,
+          mediaType: isVideo ? 'video' : 'image',
+          isOfficial: { $ne: true },
+          createdAt: { $gte: since }
         });
+
+        if (usedCount >= limit) {
+          return res.status(429).json({
+            success: false,
+            limitExceeded: true,
+            usedCount,
+            limit,
+            period: periodLabel,
+            message: `${isVideo ? 'Video' : 'Photo'} upload limit reached (${usedCount}/${limit} per ${periodLabel}).`
+          });
+        }
       }
     }
 
     const storageService = require('../services/storage');
 
     const result = await storageService.upload(req.file, {
-      bypassUploadToggle: req.user?.role === 'admin'
+      bypassUploadToggle: isAdminUser
     });
+
+    if (isImage || isVideo) {
+      const MediaUploadLog = require('../models/MediaUploadLog');
+      MediaUploadLog.create({
+        user: req.user._id,
+        mediaType: isVideo ? 'video' : 'image',
+        scope: isOfficialUpload ? 'official' : requestedScope === 'business' ? 'business' : 'user',
+        isOfficial: isOfficialUpload,
+        durationSeconds,
+        fileSize: result.fileSize || req.file.size || 0
+      }).catch((logErr) => console.warn('[MediaUploadLog]', logErr.message));
+    }
 
     return res.json({
       success: true,
@@ -867,7 +1064,8 @@ const uploadFile = async (req, res) => {
       fileName: result.fileName,
       fileSize: result.fileSize,
       fileMimeType: result.fileMimeType,
-      provider: result.provider
+      provider: result.provider,
+      durationSeconds
     });
 
   } catch (error) {
@@ -1302,6 +1500,9 @@ module.exports = {
   revokeSession,
   revokeOtherSessions,
   uploadFile,
+  searchMentionUsers,
+  getMyMentions,
+  markMentionRead,
   getPushPublicKey,
   subscribePush,
   unsubscribePush,

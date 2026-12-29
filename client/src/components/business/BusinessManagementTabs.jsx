@@ -8,6 +8,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { BusinessInvoicePreviewModal } from './BusinessInvoicePreviewModal';
 import { CreateStatusModal } from '../status/CreateStatusModal';
+import { StoryHistorySection } from '../status/StoryHistorySection';
+import { useSocket } from '../../context/SocketContext';
 import { ImageCropModal } from '../common/ImageCropModal';
 import { FreeAvatarPresetGrid } from '../common/GroupAvatarPicker';
 import { OldDataRequestBox } from '../common/OldDataRequestBox';
@@ -236,10 +238,12 @@ export const BusinessInvoicesTab = ({ business }) => {
 // ───────────── 5. BUSINESS ANNOUNCEMENTS & STORIES TAB ─────────────
 export const BusinessCommsTab = ({ business }) => {
   const { token } = useAuth();
+  const { socket } = useSocket();
   const [announcements, setAnnouncements] = useState([]);
   const [stories, setStories] = useState([]);
   const [annForm, setAnnForm] = useState({ title: '', content: '', category: 'notice', isPinned: false, notifyCustomers: true });
   const [storyModalOpen, setStoryModalOpen] = useState(false);
+  const [reuseStoryData, setReuseStoryData] = useState(null);
 
   const canPost = business.myRole === 'owner' || business.myPermissions?.announcements;
   const canStory = business.myRole === 'owner' || business.myPermissions?.stories;
@@ -258,6 +262,25 @@ export const BusinessCommsTab = ({ business }) => {
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
+  useEffect(() => {
+    if (!socket) return;
+    const onBizDeleted = (payload) => {
+      const delId = String(payload?.storyId || payload?.statusId || '');
+      if (delId) {
+        setStories((prev) => prev.filter((s) => String(s._id) !== delId));
+      } else {
+        loadAll();
+      }
+    };
+    const onBizCreated = () => loadAll();
+    socket.on('business:story_deleted', onBizDeleted);
+    socket.on('business:story_created', onBizCreated);
+    return () => {
+      socket.off('business:story_deleted', onBizDeleted);
+      socket.off('business:story_created', onBizCreated);
+    };
+  }, [socket, loadAll]);
+
   const handleCreateAnnouncement = async (e) => {
     e.preventDefault();
     const res = await fetch(`/api/business/${business._id}/announcements`, {
@@ -268,20 +291,6 @@ export const BusinessCommsTab = ({ business }) => {
     const d = await res.json();
     if (d.success) {
       setAnnForm({ title: '', content: '', category: 'notice', isPinned: false, notifyCustomers: true });
-      loadAll();
-    }
-  };
-
-  const handleCreateStory = async (e) => {
-    e.preventDefault();
-    const res = await fetch(`/api/business/${business._id}/stories`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(storyForm)
-    });
-    const d = await res.json();
-    if (d.success) {
-      setStoryForm({ text: '', offerBadge: '', backgroundColor: '#1e1b4b', hours: 24 });
       loadAll();
     }
   };
@@ -395,13 +404,27 @@ export const BusinessCommsTab = ({ business }) => {
             </div>
           ))}
         </div>
+
+        <StoryHistorySection
+          mode="business"
+          businessId={business._id}
+          title="Business Story History"
+          onReuse={(st) => {
+            setReuseStoryData(st);
+            setStoryModalOpen(true);
+          }}
+        />
       </div>
 
       <CreateStatusModal
         isOpen={storyModalOpen}
-        onClose={() => setStoryModalOpen(false)}
+        onClose={() => {
+          setStoryModalOpen(false);
+          setReuseStoryData(null);
+        }}
         businessId={business._id}
         businessName={business.name}
+        initialData={reuseStoryData}
         onStatusCreated={() => loadAll()}
       />
     </div>

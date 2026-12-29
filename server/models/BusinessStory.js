@@ -10,12 +10,40 @@ const businessStorySchema = new mongoose.Schema(
     },
     mediaType: {
       type: String,
-      enum: ['text', 'image', 'video'],
+      enum: ['text', 'image', 'video', 'image-grid'],
       default: 'text'
     },
     mediaUrl: {
       type: String,
       default: ''
+    },
+    backgroundImageUrl: {
+      type: String,
+      default: ''
+    },
+    spriteGrid: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    },
+    mediaTransform: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    },
+    storyLayout: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    },
+    audio: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    },
+    hasPoll: {
+      type: Boolean,
+      default: false
+    },
+    poll: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
     },
     text: {
       type: String,

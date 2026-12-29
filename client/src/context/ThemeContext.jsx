@@ -333,21 +333,55 @@ export const ThemeProvider = ({ children }) => {
       }
     }
 
-    // 4. Dynamic Brand Title & Favicon
-    if (themeObj.appName && document.title !== themeObj.appName) {
-      document.title = themeObj.appName;
+    // 4. Dynamic Brand Title, Favicon & Touch Icons
+    const brandName = (themeObj.appName || '').trim();
+    if (brandName && document.title !== brandName) {
+      document.title = brandName;
     }
-    if (themeObj.faviconUrl) {
-      let iconEl = document.querySelector("link[rel~='icon']");
-      if (!iconEl) {
-        iconEl = document.createElement('link');
-        iconEl.rel = 'icon';
-        document.head.appendChild(iconEl);
-      }
-      if (iconEl.href !== themeObj.faviconUrl) {
-        iconEl.href = themeObj.faviconUrl;
+    if (brandName) {
+      const appleTitle = document.querySelector("meta[name='apple-mobile-web-app-title']");
+      if (appleTitle && appleTitle.content !== brandName) {
+        appleTitle.content = brandName;
       }
     }
+
+    const dynamicIconUrl = (themeObj.faviconUrl || themeObj.appLogoUrl || '/icons/icon.svg').trim();
+    const inferIconMime = (url) => {
+      const clean = url.split('?')[0].toLowerCase();
+      if (clean.endsWith('.svg')) return 'image/svg+xml';
+      if (clean.endsWith('.png')) return 'image/png';
+      if (clean.endsWith('.ico')) return 'image/x-icon';
+      if (clean.endsWith('.webp')) return 'image/webp';
+      if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+      return '';
+    };
+    const iconMime = inferIconMime(dynamicIconUrl);
+
+    // Update standard icon + shortcut icon
+    const iconSelectors = ["link[rel='icon']", "link[rel='shortcut icon']"];
+    iconSelectors.forEach((sel, idx) => {
+      let el = document.querySelector(sel);
+      if (!el) {
+        el = document.createElement('link');
+        el.rel = idx === 0 ? 'icon' : 'shortcut icon';
+        document.head.appendChild(el);
+      }
+      if (iconMime) {
+        el.setAttribute('type', iconMime);
+      } else {
+        el.removeAttribute('type');
+      }
+      if (el.getAttribute('href') !== dynamicIconUrl) {
+        el.setAttribute('href', dynamicIconUrl);
+      }
+    });
+
+    // Update all apple-touch-icon links
+    document.querySelectorAll("link[rel='apple-touch-icon']").forEach((el) => {
+      if (el.getAttribute('href') !== dynamicIconUrl) {
+        el.setAttribute('href', dynamicIconUrl);
+      }
+    });
   }, [isCustomTheme]);
 
   // Fetch admin default theme from server

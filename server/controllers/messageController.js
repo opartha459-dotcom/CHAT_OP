@@ -239,6 +239,20 @@ const sendMessage = async (req, res) => {
             }).catch(() => {});
           }
         });
+
+        // Strict mention notifications: ONLY participants inside this chat/group get notified
+        if (!isEncrypted && populatedMessage.content) {
+          const { notifyMentionedUsers } = require('../utils/mentions');
+          notifyMentionedUsers({
+            io,
+            sender: populatedMessage.sender,
+            text: populatedMessage.content,
+            contextType: 'chat',
+            allowedUserIds: conversation.participants.map((id) => id.toString()),
+            conversationId: convIdStr,
+            url: '/chat'
+          }).catch(() => {});
+        }
       } catch {}
 
       // 3. If official conversation, synchronize in real time to admin dashboard

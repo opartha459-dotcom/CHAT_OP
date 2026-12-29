@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Pen,
   Highlighter,
@@ -235,8 +236,8 @@ export const ImageDrawModal = ({
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-[100] bg-black/92 backdrop-blur-xl flex flex-col p-3 sm:p-5 text-white select-none animate-fadeIn">
+  return createPortal(
+    <div className="fixed inset-0 z-[10000] bg-black/95 backdrop-blur-xl flex flex-col p-3 sm:p-5 text-white select-none animate-fadeIn">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -397,6 +398,7 @@ export const ImageDrawModal = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

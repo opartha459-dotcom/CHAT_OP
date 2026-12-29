@@ -4,6 +4,9 @@ const {
   createStatus,
   getStatusFeed,
   getMyStatuses,
+  getMyStatusHistory,
+  getGroupStoryHistory,
+  createGroupStory,
   viewStatus,
   reactToStatus,
   replyToStatus,
@@ -19,6 +22,9 @@ router.use(protect);
 router.post('/', checkFeature('status'), createStatus);
 router.get('/feed', getStatusFeed);
 router.get('/mine', getMyStatuses);
+router.get('/history', getMyStatusHistory);
+router.get('/group/:groupId/history', getGroupStoryHistory);
+router.post('/group/:groupId', checkFeature('status'), createGroupStory);
 router.post('/:id/view', viewStatus);
 router.post('/:id/react', checkFeature('status'), reactToStatus);
 router.post('/:id/reply', checkFeature('status'), replyToStatus);

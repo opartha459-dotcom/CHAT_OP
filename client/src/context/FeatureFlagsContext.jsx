@@ -15,6 +15,11 @@ const DEFAULT_FLAGS = {
   customAvatarUpload: true,
   allowOldDataRequests: true,
   imageUploadEnabled: true,
+  maxVideoDurationSeconds: 60,
+  mediaQuotaPeriod: 'unlimited',
+  mediaQuotaCustomDays: 7,
+  maxPhotoUploadsPerPeriod: 0,
+  maxVideoUploadsPerPeriod: 0,
   friendMatchEnabled: true,
   locationMatchingEnabled: true,
   exploreAppsEnabled: true,
@@ -43,8 +48,34 @@ const DEFAULT_FLAGS = {
   maximumMatchingRadius: 500
 };
 
+const DEFAULT_MENTION_CAPSULES = {
+  official: { bgColor: '#7c3aed', textColor: '#ffffff', borderColor: '#c084fc', shape: 'pill', animation: 'glow' },
+  user: { bgColor: '#1e293b', textColor: '#38bdf8', borderColor: '#0ea5e9', shape: 'pill', animation: 'none' }
+};
+
+export const getMentionCapsuleClasses = (shape = 'pill', animation = 'none') => {
+  const shapeCls =
+    shape === 'square'
+      ? 'rounded-sm'
+      : shape === 'rounded'
+        ? 'rounded-lg'
+        : shape === 'tag'
+          ? 'rounded-l-full rounded-r-sm'
+          : 'rounded-full';
+  const animCls =
+    animation === 'pulse'
+      ? 'animate-pulse'
+      : animation === 'bounce'
+        ? 'animate-bounce'
+        : animation === 'glow'
+          ? 'shadow-[0_0_10px_rgba(168,85,247,0.55)]'
+          : '';
+  return `inline-flex items-center px-1.5 py-0.2 mx-0.5 text-[11px] font-bold border align-baseline transition ${shapeCls} ${animCls}`;
+};
+
 const FeatureFlagsContext = createContext({
   featureFlags: DEFAULT_FLAGS,
+  mentionCapsuleConfig: DEFAULT_MENTION_CAPSULES,
   isFeatureEnabled: () => true,
   refreshFeatureFlags: () => {}
 });
@@ -52,6 +83,7 @@ const FeatureFlagsContext = createContext({
 export const FeatureFlagsProvider = ({ children }) => {
   const { socket } = useSocket();
   const [featureFlags, setFeatureFlags] = useState(DEFAULT_FLAGS);
+  const [mentionCapsuleConfig, setMentionCapsuleConfig] = useState(DEFAULT_MENTION_CAPSULES);
 
   const fetchFlags = useCallback(async () => {
     try {
@@ -61,6 +93,12 @@ export const FeatureFlagsProvider = ({ children }) => {
         setFeatureFlags((prev) => ({
           ...prev,
           ...data.featureFlags
+        }));
+      }
+      if (data.success && data.mentionCapsuleConfig) {
+        setMentionCapsuleConfig((prev) => ({
+          ...prev,
+          ...data.mentionCapsuleConfig
         }));
       }
     } catch (err) {
@@ -84,10 +122,18 @@ export const FeatureFlagsProvider = ({ children }) => {
       }
     };
 
+    const handleMentionStyleUpdated = (updatedCap) => {
+      if (updatedCap && typeof updatedCap === 'object') {
+        setMentionCapsuleConfig((prev) => ({ ...prev, ...updatedCap }));
+      }
+    };
+
     socket.on('system:features_updated', handleFeaturesUpdated);
+    socket.on('system:mention_style_updated', handleMentionStyleUpdated);
 
     return () => {
       socket.off('system:features_updated', handleFeaturesUpdated);
+      socket.off('system:mention_style_updated', handleMentionStyleUpdated);
     };
   }, [socket]);
 
@@ -125,6 +171,7 @@ export const FeatureFlagsProvider = ({ children }) => {
     <FeatureFlagsContext.Provider
       value={{
         featureFlags,
+        mentionCapsuleConfig,
         isFeatureEnabled,
         refreshFeatureFlags: fetchFlags
       }}

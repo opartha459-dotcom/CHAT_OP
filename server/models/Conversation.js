@@ -82,7 +82,8 @@ const conversationSchema = new mongoose.Schema(
             manageInvite: { type: Boolean, default: false },
             manageRoles: { type: Boolean, default: false },
             deleteMessages: { type: Boolean, default: false },
-            pinMessages: { type: Boolean, default: false }
+            pinMessages: { type: Boolean, default: false },
+            createStories: { type: Boolean, default: false }
           }
         }
       ],

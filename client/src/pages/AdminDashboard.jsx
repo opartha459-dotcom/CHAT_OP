@@ -126,6 +126,9 @@ import {
   stopBuiltInTrack
 } from '../utils/storyAudio';
 import { StoryRichTextEditor } from '../components/status/StoryRichTextEditor';
+import { CreateStatusModal } from '../components/status/CreateStatusModal';
+import { AdminAllStoriesTab } from '../components/admin/AdminAllStoriesTab';
+import { AdminMentionsTab } from '../components/admin/AdminMentionsTab';
 import { UnsavedChangesBar } from '../components/common/UnsavedChangesBar';
 import { autolinkStoryHtml, isHtmlEmpty, getPlainTextFromHtml } from '../utils/storyRichText';
 import { decryptMessage, getConversationCryptoKey } from '../utils/crypto';
@@ -438,6 +441,8 @@ export const AdminDashboard = () => {
   const [storySubTab, setStorySubTab] = useState('stories'); // 'stories' | 'replies'
   const [replySearchQuery, setReplySearchQuery] = useState('');
   const [createStoryModalOpen, setCreateStoryModalOpen] = useState(false);
+  const [officialStudioOpen, setOfficialStudioOpen] = useState(false);
+  const [officialReuseStory, setOfficialReuseStory] = useState(null);
   const [storyPublisherName, setStoryPublisherName] = useState('PulseChat');
   const [storyPublisherAvatar, setStoryPublisherAvatar] = useState('/icons/icon-192.png');
   const [storyType, setStoryType] = useState('text'); // 'text' | 'media'
@@ -941,9 +946,13 @@ export const AdminDashboard = () => {
       }
     };
 
-    const handleSettingsState = (settings) => {
-      if (settings) {
-        setSystemSettings(settings);
+    const handleSettingsState = (payload) => {
+      const nextSettings = payload?.settings || payload;
+      if (nextSettings && typeof nextSettings === 'object') {
+        setSystemSettings(nextSettings);
+        if (payload?.updatedById && String(payload.updatedById) !== String(user?._id || '')) {
+          showMsg(`Settings updated live by ${payload.updatedBy || 'another admin'}`);
+        }
       }
     };
 
@@ -2335,18 +2344,13 @@ export const AdminDashboard = () => {
     }
   };
 
-  // Actions: Feature Flag Toggle
+  // Actions: Feature Flag Toggle (sends only the changed key so concurrent admins never overwrite each other)
   const handleToggleFeature = async (flagKey, currentValue) => {
     try {
-      const updatedFlags = {
-        ...(systemSettings?.featureFlags || {}),
-        [flagKey]: !currentValue
-      };
-
       const res = await fetch('/api/admin/settings', {
         method: 'PUT',
         headers: authHeaders(),
-        body: JSON.stringify({ featureFlags: updatedFlags })
+        body: JSON.stringify({ featureFlags: { [flagKey]: !currentValue } })
       });
       const d = await res.json();
       if (d.success) {
@@ -4321,8 +4325,9 @@ export const AdminDashboard = () => {
                     <RefreshCw className={`w-4 h-4 ${loadingAdminStories ? 'animate-spin' : ''}`} />
                   </button>
                   <button
-                    onClick={handleOpenCreateStory}
-                    className="px-4 py-2.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white font-bold rounded-2xl text-xs flex items-center space-x-2 transition cursor-pointer shadow-lg shadow-violet-950/60 active:scale-95"
+                    onClick={() => setOfficialStudioOpen(true)}
+                    className="px-4 py-2.5 bg-accent bg-accent-hover text-white font-bold rounded-2xl text-xs flex items-center space-x-2 transition cursor-pointer shadow-lg active:scale-95"
+                    title="Open interactive Story Studio (layers, free-move photos, boxes, borders, music, polls)"
                   >
                     <Plus className="w-4 h-4 stroke-[2.5]" />
                     <span>Create Story</span>
@@ -4376,7 +4381,39 @@ export const AdminDashboard = () => {
                   <Palette className="w-3.5 h-3.5" />
                   <span>Story Rings Customization</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setStorySubTab('all')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-2 cursor-pointer ${
+                    storySubTab === 'all'
+                      ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-lg shadow-violet-950/60'
+                      : 'text-violet-300/70 hover:text-white hover:bg-violet-900/20'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>All Stories (Live Delete)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStorySubTab('mentions')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-2 cursor-pointer ${
+                    storySubTab === 'mentions'
+                      ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-lg shadow-violet-950/60'
+                      : 'text-violet-300/70 hover:text-white hover:bg-violet-900/20'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Official Mentions</span>
+                </button>
               </div>
+
+              {storySubTab === 'mentions' && (
+                <AdminMentionsTab authHeaders={authHeaders} showMsg={showMsg} />
+              )}
+
+              {storySubTab === 'all' && (
+                <AdminAllStoriesTab authHeaders={authHeaders} showMsg={showMsg} />
+              )}
 
               {storySubTab === 'stories' && (
                 <>
@@ -4430,10 +4467,11 @@ export const AdminDashboard = () => {
                     </p>
                   </div>
                   <button
-                    onClick={handleOpenCreateStory}
-                    className="px-5 py-2.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white font-bold rounded-2xl text-xs flex items-center space-x-2 transition cursor-pointer shadow-md shadow-violet-950/60"
+                    onClick={() => setOfficialStudioOpen(true)}
+                    className="px-5 py-2.5 bg-accent bg-accent-hover text-white font-bold rounded-2xl text-xs flex items-center space-x-2 transition cursor-pointer shadow-lg active:scale-95"
+                    title="Open interactive Story Studio (layers, free-move photos, boxes, borders, music, polls)"
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
                     <span>Create Official Story</span>
                   </button>
                 </div>
@@ -4655,6 +4693,18 @@ export const AdminDashboard = () => {
                                 {story.poll?.isClosed ? 'Reopen Poll' : 'Close Poll'}
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOfficialReuseStory(story);
+                                setOfficialStudioOpen(true);
+                              }}
+                              className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-200 rounded-lg border border-emerald-500/30 transition cursor-pointer flex items-center space-x-1"
+                              title="Reuse this official story in Story Studio"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Reuse</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleOpenEditStory(story)}
@@ -7036,6 +7086,167 @@ export const AdminDashboard = () => {
                 </div>
               ))}
 
+              {/* ── PHOTO & VIDEO UPLOAD LIMITS (USERS & BUSINESSES — OFFICIAL EXCLUDED) ─── */}
+              <div className="space-y-4 pt-4 border-t border-violet-900/30">
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center space-x-2">
+                    <Sliders className="w-5 h-5 text-fuchsia-400" />
+                    <span>Photo & Video Upload Limits</span>
+                  </h3>
+                  <p className="text-xs text-violet-300/70 mt-0.5">
+                    Enforced across user stories, business stories, and chat uploads. Official PulseChat admin stories are always excluded.
+                  </p>
+                </div>
+
+                <div className="bg-[#150F26] border border-violet-900/40 rounded-2xl p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
+                      Max Video Duration (seconds)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={600}
+                      value={systemSettings?.featureFlags?.maxVideoDurationSeconds ?? 60}
+                      onChange={(e) => {
+                        const val = Math.max(0, Math.min(600, Number(e.target.value) || 0));
+                        setSystemSettings((prev) => ({
+                          ...prev,
+                          featureFlags: { ...(prev?.featureFlags || {}), maxVideoDurationSeconds: val }
+                        }));
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-[#0D091A] border border-violet-900/40 text-white focus:border-fuchsia-500 outline-none"
+                    />
+                    <p className="text-[10px] text-violet-300/60">0 = unlimited video length</p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
+                      Quota Period
+                    </label>
+                    <select
+                      value={systemSettings?.featureFlags?.mediaQuotaPeriod || 'unlimited'}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSystemSettings((prev) => ({
+                          ...prev,
+                          featureFlags: { ...(prev?.featureFlags || {}), mediaQuotaPeriod: val }
+                        }));
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-[#0D091A] border border-violet-900/40 text-white focus:border-fuchsia-500 outline-none"
+                    >
+                      <option value="unlimited">Unlimited (no period cap)</option>
+                      <option value="day">Per Day (24 hours)</option>
+                      <option value="month">Per Month (30 days)</option>
+                      <option value="year">Per Year (365 days)</option>
+                      <option value="custom">Custom (days)</option>
+                    </select>
+                    <p className="text-[10px] text-violet-300/60">How often upload counts reset</p>
+                  </div>
+
+                  {(systemSettings?.featureFlags?.mediaQuotaPeriod === 'custom') && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
+                        Custom Period (days)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={3650}
+                        value={systemSettings?.featureFlags?.mediaQuotaCustomDays ?? 7}
+                        onChange={(e) => {
+                          const val = Math.max(1, Math.min(3650, Number(e.target.value) || 1));
+                          setSystemSettings((prev) => ({
+                            ...prev,
+                            featureFlags: { ...(prev?.featureFlags || {}), mediaQuotaCustomDays: val }
+                          }));
+                        }}
+                        className="w-full px-3 py-2 rounded-xl bg-[#0D091A] border border-violet-900/40 text-white focus:border-fuchsia-500 outline-none"
+                      />
+                      <p className="text-[10px] text-violet-300/60">Rolling window in days</p>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
+                      Max Photo Uploads / Period
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={systemSettings?.featureFlags?.maxPhotoUploadsPerPeriod ?? 0}
+                      onChange={(e) => {
+                        const val = Math.max(0, Math.min(10000, Number(e.target.value) || 0));
+                        setSystemSettings((prev) => ({
+                          ...prev,
+                          featureFlags: { ...(prev?.featureFlags || {}), maxPhotoUploadsPerPeriod: val }
+                        }));
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-[#0D091A] border border-violet-900/40 text-white focus:border-fuchsia-500 outline-none"
+                    />
+                    <p className="text-[10px] text-violet-300/60">0 = unlimited photos</p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
+                      Max Video Uploads / Period
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={systemSettings?.featureFlags?.maxVideoUploadsPerPeriod ?? 0}
+                      onChange={(e) => {
+                        const val = Math.max(0, Math.min(10000, Number(e.target.value) || 0));
+                        setSystemSettings((prev) => ({
+                          ...prev,
+                          featureFlags: { ...(prev?.featureFlags || {}), maxVideoUploadsPerPeriod: val }
+                        }));
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-[#0D091A] border border-violet-900/40 text-white focus:border-fuchsia-500 outline-none"
+                    />
+                    <p className="text-[10px] text-violet-300/60">0 = unlimited videos</p>
+                  </div>
+
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const f = systemSettings?.featureFlags || {};
+                          const res = await fetch('/api/admin/settings', {
+                            method: 'PUT',
+                            headers: authHeaders(),
+                            body: JSON.stringify({
+                              featureFlags: {
+                                maxVideoDurationSeconds: f.maxVideoDurationSeconds ?? 60,
+                                mediaQuotaPeriod: f.mediaQuotaPeriod || 'unlimited',
+                                mediaQuotaCustomDays: f.mediaQuotaCustomDays ?? 7,
+                                maxPhotoUploadsPerPeriod: f.maxPhotoUploadsPerPeriod ?? 0,
+                                maxVideoUploadsPerPeriod: f.maxVideoUploadsPerPeriod ?? 0
+                              }
+                            })
+                          });
+                          const d = await res.json();
+                          if (d.success) {
+                            setSystemSettings(d.settings);
+                            showMsg('Photo & video upload limits saved and broadcast live!');
+                          } else {
+                            showMsg(d.message || 'Failed to save upload limits.');
+                          }
+                        } catch {
+                          showMsg('Network error saving upload limits.');
+                        }
+                      }}
+                      className="w-full py-2.5 px-4 rounded-xl bg-accent bg-accent-hover text-white font-bold text-xs cursor-pointer shadow-lg transition active:scale-95"
+                    >
+                      Save Upload Limits
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               {/* ── LOADER / SPLASH SCREEN CONFIGURATOR ─────────────────────────── */}
               <div className="space-y-4 pt-4 border-t border-slate-800/80">
                 <div>
@@ -7324,6 +7535,21 @@ export const AdminDashboard = () => {
           />
         </main>
       </div>
+
+      <CreateStatusModal
+        isOpen={officialStudioOpen}
+        onClose={() => {
+          setOfficialStudioOpen(false);
+          setOfficialReuseStory(null);
+        }}
+        isOfficial={true}
+        initialData={officialReuseStory}
+        onStatusCreated={async () => {
+          showMsg('Official story published via Story Studio!');
+          setOfficialReuseStory(null);
+          await loadAdminStories();
+        }}
+      />
 
       {/* CREATE ANNOUNCEMENT MODAL WITH DESIGN & POLL SUITE */}
       {announcementModalOpen && (

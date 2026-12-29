@@ -20,6 +20,8 @@ export const StoryRing = ({
   segments = null,
   isOfficial = false,
   isBusiness = false,
+  isGroup = false,
+  isContact = false,
   isOwn = false,
   showAddBadge = false,
   onAddClick,
@@ -39,13 +41,14 @@ export const StoryRing = ({
   const innerPx = sizeSpec.inner;
   const strokeWidth = sizeSpec.stroke || 2.5;
 
+  // Normalize segment list: explicit segments array wins, else segmentCount defaults to !hasUnviewed.
   const normalizedSegments = Array.isArray(segments) && segments.length > 0
     ? segments.map(Boolean)
     : Array.from({ length: Math.max(1, Number(segmentCount) || 1) }, () => !hasUnviewed);
   const count = normalizedSegments.length;
   const useSegmentedSvg = hasStatus && count > 1;
 
-  // Determine gradient stops for unseen SVG arcs
+  // Determine gradient stops for the unseen SVG arcs.
   const getUnseenGradientStops = () => {
     if (customConfig?.gradientColors?.length >= 2) {
       return customConfig.gradientColors;
@@ -53,17 +56,58 @@ export const StoryRing = ({
     if (customConfig?.type === 'solid' && customConfig.solidColor) {
       return [customConfig.solidColor, customConfig.solidColor];
     }
-    if (isBusiness) return ['#f97316', '#f59e0b', '#fbbf24'];
-    if (isOfficial) return ['#8b5cf6', '#a855f7', '#6366f1'];
-    const bgStr = getRingBackground(isOfficial, true, isBusiness) || '';
-    const matches = bgStr.match(/#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)/g);
-    if (matches && matches.length >= 2) return matches;
-    if (matches && matches.length === 1) return [matches[0], matches[0]];
+    if (isBusiness) {
+      if (storyRingConfig?.business?.gradientColors?.length >= 2 && storyRingConfig?.business?.type !== 'solid') return storyRingConfig.business.gradientColors;
+      return [storyRingConfig?.business?.solidColor || '#f97316', '#f59e0b'];
+    }
+    if (isOfficial) {
+      if (storyRingConfig?.official?.gradientColors?.length >= 2 && storyRingConfig?.official?.type !== 'solid') return storyRingConfig.official.gradientColors;
+      return [storyRingConfig?.official?.solidColor || '#8b5cf6', '#a855f7'];
+    }
+    if (isGroup) {
+      if (storyRingConfig?.group?.gradientColors?.length >= 2 && storyRingConfig?.group?.type !== 'solid') return storyRingConfig.group.gradientColors;
+      return [storyRingConfig?.group?.solidColor || '#06b6d4', '#3b82f6'];
+    }
+    if (isContact) {
+      if (storyRingConfig?.contact?.gradientColors?.length >= 2 && storyRingConfig?.contact?.type !== 'solid') return storyRingConfig.contact.gradientColors;
+      return [storyRingConfig?.contact?.solidColor || '#10b981', '#14b8a6'];
+    }
+    const bgStr = getRingBackground(isOfficial, true, isBusiness, isGroup, isContact) || '';
+    // bgStr may be a linear-gradient(...) or a hex. Parse the color list if present.
+    const match = bgStr.match(/linear-gradient\([^)]*\)/);
+    if (match) {
+      const colors = match[0].match(/#[0-9a-fA-F]{3,8}|rgba?\([^)]+\)/g);
+      if (colors && colors.length >= 2) return colors;
+    }
+    if (bgStr) return [bgStr, bgStr];
     return ['var(--primary, #6366f1)', '#8b5cf6'];
   };
 
   const gradientStops = getUnseenGradientStops();
   const viewedStroke = storyRingConfig?.viewedColor || '#94a3b8';
+  const hasAnyUnseen = hasStatus && (useSegmentedSvg ? normalizedSegments.some((v) => !v) : hasUnviewed);
+  const ringAnimEnabled = Boolean(hasAnyUnseen && storyRingConfig?.animationEnabled);
+  const ringAnimStyle = storyRingConfig?.animationStyle || 'spin';
+  const customSpeed = Math.max(1, Math.min(20, Number(storyRingConfig?.animationSpeedSeconds) || 6));
+  const customDir = storyRingConfig?.animationDirection || 'normal';
+  const customEase = storyRingConfig?.animationEasing || 'linear';
+  const ringAnimClass = !ringAnimEnabled
+    ? ''
+    : ringAnimStyle === 'pulse'
+      ? 'motion-safe:animate-pulse'
+      : ringAnimStyle === 'bounce'
+        ? 'motion-safe:animate-bounce'
+        : ringAnimStyle === 'ping'
+          ? 'motion-safe:animate-[ping_2.2s_ease-in-out_infinite]'
+          : ringAnimStyle === 'glow'
+            ? 'motion-safe:animate-[pulse_2.8s_ease-in-out_infinite] brightness-110'
+            : ringAnimStyle === 'custom'
+              ? ''
+              : 'motion-safe:animate-[spin_6s_linear_infinite]';
+  const ringAnimInline =
+    ringAnimEnabled && ringAnimStyle === 'custom'
+      ? { animation: `spin ${customSpeed}s ${customEase} infinite ${customDir}` }
+      : {};
 
   // Compute ring styling (single circle or dashed own state)
   const getComputedStyle = () => {
@@ -101,7 +145,7 @@ export const StoryRing = ({
         bg = `linear-gradient(${angle}deg, ${customConfig.gradientColors.join(', ')})`;
       }
     } else {
-      bg = getRingBackground(isOfficial, true, isBusiness);
+      bg = getRingBackground(isOfficial, true, isBusiness, isGroup, isContact);
     }
 
     return {
@@ -110,7 +154,11 @@ export const StoryRing = ({
         ? '0 0 10px rgba(249, 115, 22, 0.35)'
         : isOfficial
           ? '0 0 12px rgba(139, 92, 246, 0.35)'
-          : '0 0 8px rgba(99, 102, 241, 0.25)'
+          : isGroup
+            ? '0 0 10px rgba(6, 182, 212, 0.35)'
+            : isContact
+              ? '0 0 10px rgba(16, 185, 129, 0.35)'
+              : '0 0 8px rgba(99, 102, 241, 0.25)'
     };
   };
 
@@ -154,8 +202,10 @@ export const StoryRing = ({
   const describeArc = (startDeg, endDeg) => {
     const start = polarToCartesian(startDeg);
     const end = polarToCartesian(endDeg);
-    const largeArc = endDeg - startDeg > 180 ? 1 : 0;
-    return `M ${start.x.toFixed(3)} ${start.y.toFixed(3)} A ${radius.toFixed(3)} ${radius.toFixed(3)} 0 ${largeArc} 1 ${end.x.toFixed(3)} ${end.y.toFixed(3)}`;
+    // Sweep flag 1 = clockwise (positive angle direction in SVG's y-down space).
+    const sweep = 1;
+    const largeArc = (endDeg - startDeg) > 180 ? 1 : 0;
+    return `M ${start.x.toFixed(3)} ${start.y.toFixed(3)} A ${radius.toFixed(3)} ${radius.toFixed(3)} 0 ${largeArc} ${sweep} ${end.x.toFixed(3)} ${end.y.toFixed(3)}`;
   };
 
   return (
@@ -181,15 +231,16 @@ export const StoryRing = ({
           width={outerPx}
           height={outerPx}
           viewBox={`0 0 ${outerPx} ${outerPx}`}
-          className="absolute inset-0 z-10 pointer-events-none"
+          className={`absolute inset-0 z-10 pointer-events-none ${ringAnimClass}`}
+          style={ringAnimInline}
           aria-hidden="true"
         >
           <defs>
             <linearGradient
               id={`ring-grad-${gradId}`}
               gradientUnits="userSpaceOnUse"
-              x1="0"
-              y1="0"
+              x1={0}
+              y1={0}
               x2={outerPx}
               y2={outerPx}
             >
@@ -222,7 +273,7 @@ export const StoryRing = ({
 
       {/* Outer Ring Circle: Guaranteed 1:1 Aspect Ratio */}
       <div
-        className={`w-full h-full rounded-full flex items-center justify-center shrink-0 flex-shrink-0 aspect-square overflow-hidden transition-all duration-300 ${
+        className={`relative w-full h-full rounded-full flex items-center justify-center shrink-0 flex-shrink-0 aspect-square overflow-hidden transition-all duration-300 ${
           !useSegmentedSvg && isPartiallyViewed ? 'ring-2 ring-accent/50 ring-offset-1 ring-offset-slate-950' : ''
         }`}
         style={{
@@ -230,12 +281,21 @@ export const StoryRing = ({
           height: `${outerPx}px`,
           minWidth: `${outerPx}px`,
           minHeight: `${outerPx}px`,
-          ...ringStyle
+          ...(useSegmentedSvg ? {} : ringStyle),
+          ...(ringAnimEnabled && !useSegmentedSvg ? { background: undefined, backgroundColor: 'transparent', border: 'none' } : {})
         }}
       >
+        {/* Spinning / pulsing backdrop layer for single unseen ring (keeps avatar stationary) */}
+        {!useSegmentedSvg && ringAnimEnabled && (
+          <div
+            className={`absolute inset-0 rounded-full pointer-events-none ${ringAnimClass}`}
+            style={{ ...ringStyle, ...ringAnimInline }}
+            aria-hidden="true"
+          />
+        )}
         {/* Inner Padding Gap: Matches theme background to create clean floating ring gap */}
         <div
-          className="rounded-full bg-white dark:bg-slate-950 flex items-center justify-center shrink-0 flex-shrink-0 aspect-square overflow-hidden shadow-inner"
+          className="relative z-10 rounded-full bg-white dark:bg-slate-950 flex items-center justify-center shrink-0 flex-shrink-0 aspect-square overflow-hidden shadow-inner"
           style={{
             width: `${innerPx}px`,
             height: `${innerPx}px`,

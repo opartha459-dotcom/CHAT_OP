@@ -3,11 +3,14 @@ import { Plus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useStatus } from '../../context/StatusContext';
+import { useTheme } from '../../context/ThemeContext';
 import { StoryRing } from '../common/StoryRing';
 
 export const StatusRail = () => {
   const { user } = useAuth();
   const { featureFlags } = useFeatureFlags();
+  const { adminTheme, activeTheme } = useTheme();
+  const brandLogo = activeTheme?.appLogoUrl || adminTheme?.appLogoUrl || '/icons/icon-192.png';
   const {
     myStatusGroup,
     otherStatusGroups,
@@ -41,7 +44,7 @@ export const StatusRail = () => {
     if (isOfficial) {
       const officialAvatar = (person?.avatar && !person.avatar.includes('1618005182384'))
         ? person.avatar
-        : '/icons/icon-192.png';
+        : brandLogo;
       return (
         <img
           src={officialAvatar}
@@ -120,8 +123,12 @@ export const StatusRail = () => {
           onAddClick={() => setCreateModalOpen(true)}
           title={isOwn ? (myStatusGroup ? 'View my story (tap + to add another)' : 'Add a Pulse Story') : `View ${displayName}'s story`}
         >
-          <div className="w-full h-full flex items-center justify-center font-bold text-slate-700 dark:text-slate-200 text-xs overflow-hidden">
+          <div className="relative w-full h-full flex items-center justify-center font-bold text-slate-700 dark:text-slate-200 text-xs overflow-hidden">
             {renderAvatar(person || user, isOwn ? 'Y' : 'U')}
+            {/* Unviewed indicator dot for non-own status items */}
+            {hasUnviewed && !isOwn && (
+              <span className="absolute top-[-1px] right-[-1px] h-3 w-3 bg-emerald-500 border-2 border-white dark:border-slate-950 rounded-full animate-pulse shadow-sm z-20" />
+            )}
           </div>
         </StoryRing>
 

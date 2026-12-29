@@ -41,10 +41,16 @@ import {
   Pen,
   Crop,
   Play,
-  Square
+  Square,
+  Link2,
+  Highlighter,
+  AlignLeft,
+  AlignCenter,
+  AlignRight
 } from 'lucide-react';
 import { ImageDrawModal } from '../common/ImageDrawModal';
 import { ImageCropModal, parseCssImageUrl, buildCssImageUrl } from '../common/ImageCropModal';
+import { VideoTrimCropModal } from '../common/VideoTrimCropModal';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
@@ -63,9 +69,9 @@ import {
   getStoryTextStyle
 } from '../../utils/storyStyles';
 import { StoryRichTextEditor } from './StoryRichTextEditor';
-import { isHtmlEmpty, getPlainTextFromHtml } from '../../utils/storyRichText';
+import { isHtmlEmpty, getPlainTextFromHtml, autolinkStoryHtml } from '../../utils/storyRichText';
 
-const STORY_DRAFT_KEY = 'pulsechat_story_draft_v1';
+const STORY_DRAFT_KEY_PREFIX = 'pulsechat_story_draft_v2';
 
 const formatLocalDateTimeInput = (date) => {
   const pad = (n) => String(n).padStart(2, '0');
@@ -83,11 +89,20 @@ export const CreateStatusModal = ({
   onClose,
   onStatusCreated,
   businessId = null,
-  businessName = ''
+  businessName = '',
+  isOfficial = false,
+  initialData = null
 }) => {
   const { user: currentUser, token } = useAuth();
   const { conversations } = useChat();
   const { featureFlags } = useFeatureFlags();
+  const storyMode = isOfficial ? 'official' : businessId ? 'business' : 'user';
+  const draftOwnerId = isOfficial
+    ? (currentUser?._id || currentUser?.id || 'admin')
+    : businessId
+      ? businessId
+      : (currentUser?._id || currentUser?.id || 'anon');
+  const storyDraftKey = `${STORY_DRAFT_KEY_PREFIX}:${storyMode}:${draftOwnerId}`;
   const canBgImage = featureFlags?.storyBackgroundImageEnabled !== false;
   const canStoryMedia = featureFlags?.storyMediaEnabled !== false;
   const canStoryAudio = featureFlags?.storyAudioEnabled !== false;
@@ -119,7 +134,9 @@ export const CreateStatusModal = ({
   const [storyMediaAdjust, setStoryMediaAdjust] = useState({ scale: 1, x: 0, y: 0, rotate: 0 });
   const [selectedTileIdx, setSelectedTileIdx] = useState(0);
   const [showMediaAdjust, setShowMediaAdjust] = useState(false);
+  const [mediaAdjustMinimized, setMediaAdjustMinimized] = useState(false);
   const [drawModalOpen, setDrawModalOpen] = useState(false);
+  const [videoTrimFile, setVideoTrimFile] = useState(null);
   const [cropState, setCropState] = useState({
     isOpen: false,
     src: '',
@@ -165,11 +182,107 @@ export const CreateStatusModal = ({
   const [selectedTextId, setSelectedTextId] = useState(null); // null = main text, string = extra textLayer.id
   const [editingTextId, setEditingTextId] = useState(null); // which extra text box is in active typing mode
   const [dragLayerState, setDragLayerState] = useState(null); // { key, startX, startY, origX, origY }
+  const [snapGuides, setSnapGuides] = useState({ x: null, y: null }); // active alignment guide offsets (px from center)
   const [dragTextLayerState, setDragTextLayerState] = useState(null); // { id, startX, startY, origX, origY }
+  const [resizeTextState, setResizeTextState] = useState(null); // { id, startX, origWidth }
+  const [linkInputOpenId, setLinkInputOpenId] = useState(null);
+
+  const startResizeTextBox = (layer, e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setSelectedTextId(layer.id);
+    setResizeTextState({
+      id: layer.id,
+      startX: e.clientX,
+      origWidth: Number(layer.boxWidth) || 220
+    });
+  };
+
+  useEffect(() => {
+    if (!resizeTextState) return;
+    const onMove = (e) => {
+      const dx = Math.round(e.clientX - resizeTextState.startX);
+      const nextW = Math.max(110, Math.min(360, resizeTextState.origWidth + dx * 2));
+      setStoryLayout((prev) => ({
+        ...prev,
+        textLayers: (prev.textLayers || []).map((t) =>
+          t.id === resizeTextState.id ? { ...t, boxWidth: nextW } : t
+        )
+      }));
+    };
+    const onUp = () => setResizeTextState(null);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [resizeTextState]);
+  const [dragTileState, setDragTileState] = useState(null); // { idx, startX, startY, origX, origY }
   const [adjustPanelPos, setAdjustPanelPos] = useState({ x: 0, y: 0 });
   const [dragPanelState, setDragPanelState] = useState(null); // { startX, startY, origX, origY }
+  const [toolbarPanelPos, setToolbarPanelPos] = useState({ x: 0, y: 0 });
+  const [dragToolbarState, setDragToolbarState] = useState(null); // { startX, startY, origX, origY }
   const [dragFullImgState, setDragFullImgState] = useState(null); // { startX, startY, origX, origY }
   const storyCanvasRef = useRef(null);
+
+  const startToolbarPanelDrag = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target?.closest?.('button, input, textarea, select, a')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    setDragToolbarState({
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: toolbarPanelPos.x || 0,
+      origY: toolbarPanelPos.y || 0
+    });
+  };
+
+  useEffect(() => {
+    if (!dragToolbarState) return;
+    const onMove = (e) => {
+      const dx = Math.round(e.clientX - dragToolbarState.startX);
+      const dy = Math.round(e.clientY - dragToolbarState.startY);
+      setToolbarPanelPos({
+        x: Math.max(-180, Math.min(180, dragToolbarState.origX + dx)),
+        y: Math.max(-440, Math.min(120, dragToolbarState.origY + dy))
+      });
+    };
+    const onUp = () => setDragToolbarState(null);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [dragToolbarState]);
+
+  const ToolbarDragHandle = () => (
+    <div
+      onPointerDown={startToolbarPanelDrag}
+      className="flex items-center justify-between gap-2 py-0.5 -mt-1 mb-1.5 cursor-grab active:cursor-grabbing touch-none select-none"
+      title="Drag panel anywhere to see your story"
+    >
+      <span className="w-8 shrink-0" aria-hidden="true" />
+      <span className="w-10 h-1 rounded-full bg-white/30 hover:bg-white/50 transition" />
+      <button
+        type="button"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => setActiveToolbar('none')}
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[9px] font-semibold text-white/80 hover:text-white cursor-pointer shrink-0 transition"
+        title="Hide panel to view full story"
+        aria-label="Hide panel"
+      >
+        <EyeOff className="w-2.5 h-2.5" />
+        <span>Hide</span>
+      </button>
+    </div>
+  );
 
   const extraTextLayers = Array.isArray(storyLayout.textLayers) ? storyLayout.textLayers : [];
   const activeTextLayer = selectedTextId
@@ -495,30 +608,115 @@ export const CreateStatusModal = ({
     startLayerDrag(key, e);
   };
 
+  const startTileDrag = (idx, tile, e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target?.closest?.('button, input, textarea, select')) return;
+    e.stopPropagation();
+    setSelectedTileIdx(idx);
+    if (tile?.fullScreen) return;
+    const pos = tile?.pos || { x: 0, y: 0 };
+    try { storyCanvasRef.current?.setPointerCapture?.(e.pointerId); } catch {}
+    setDragTileState({
+      idx,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: pos.x || 0,
+      origY: pos.y || 0
+    });
+  };
+
+  const applyBoundsAndSnap = (rawX, rawY, excludeId = '') => {
+    const rect = storyCanvasRef.current?.getBoundingClientRect();
+    const halfW = Math.max(80, Math.round((rect?.width || 340) / 2) - 44);
+    const halfH = Math.max(120, Math.round((rect?.height || 480) / 2) - 36);
+
+    const SNAP_PX = 8;
+    const xTargets = [0];
+    const yTargets = [0];
+
+    // Collect alignment targets from other visible canvas elements
+    if (excludeId !== 'poll' && hasPoll) {
+      xTargets.push(storyLayout.positions?.poll?.x || 0);
+      yTargets.push(storyLayout.positions?.poll?.y || 0);
+    }
+    if (excludeId !== 'media' && storyMediaUrl && !storyLayout.mediaFullScreen) {
+      xTargets.push(storyLayout.positions?.media?.x || 0);
+      yTargets.push(storyLayout.positions?.media?.y || 0);
+    }
+    if (Array.isArray(storySpriteGrid?.tiles)) {
+      storySpriteGrid.tiles.forEach((t, i) => {
+        if (`tile-${i}` !== excludeId && !t.fullScreen) {
+          xTargets.push(t.pos?.x || 0);
+          yTargets.push(t.pos?.y || 0);
+        }
+      });
+    }
+    extraTextLayers.forEach((tl) => {
+      if (tl.id !== excludeId) {
+        xTargets.push(tl.x || 0);
+        yTargets.push(tl.y || 0);
+      }
+    });
+
+    let x = Math.max(-halfW, Math.min(halfW, rawX));
+    let y = Math.max(-halfH, Math.min(halfH, rawY));
+    let guideX = null;
+    let guideY = null;
+
+    for (const tx of xTargets) {
+      if (Math.abs(x - tx) <= SNAP_PX) {
+        x = tx;
+        guideX = tx;
+        break;
+      }
+    }
+    for (const ty of yTargets) {
+      if (Math.abs(y - ty) <= SNAP_PX) {
+        y = ty;
+        guideY = ty;
+        break;
+      }
+    }
+
+    setSnapGuides({ x: guideX, y: guideY });
+    return { x, y };
+  };
+
   const onLayerDragMove = (e) => {
+    if (dragTileState) {
+      const dx = Math.round(e.clientX - dragTileState.startX);
+      const dy = Math.round(e.clientY - dragTileState.startY);
+      const { x, y } = applyBoundsAndSnap(dragTileState.origX + dx, dragTileState.origY + dy, `tile-${dragTileState.idx}`);
+      setStorySpriteGrid((prev) => {
+        if (!prev?.tiles?.[dragTileState.idx]) return prev;
+        const tiles = prev.tiles.map((t, i) =>
+          i === dragTileState.idx ? { ...t, pos: { x, y } } : t
+        );
+        return { ...prev, tiles };
+      });
+      return;
+    }
     if (dragTextLayerState) {
       const dx = Math.round(e.clientX - dragTextLayerState.startX);
       const dy = Math.round(e.clientY - dragTextLayerState.startY);
+      const { x, y } = applyBoundsAndSnap(dragTextLayerState.origX + dx, dragTextLayerState.origY + dy, dragTextLayerState.id);
       setStoryLayout((prev) => ({
         ...prev,
         textLayers: (prev.textLayers || []).map((t) =>
-          t.id === dragTextLayerState.id
-            ? {
-                ...t,
-                x: Math.max(-180, Math.min(180, dragTextLayerState.origX + dx)),
-                y: Math.max(-260, Math.min(260, dragTextLayerState.origY + dy))
-              }
-            : t
+          t.id === dragTextLayerState.id ? { ...t, x, y } : t
         )
       }));
       return;
     }
     if (dragPanelState) {
+      const rect = storyCanvasRef.current?.getBoundingClientRect();
+      const maxX = Math.max(40, Math.round((rect?.width || 340) / 2) - 40);
+      const maxYUp = Math.max(120, Math.round(rect?.height || 480) - 160);
       const dx = Math.round(e.clientX - dragPanelState.startX);
       const dy = Math.round(e.clientY - dragPanelState.startY);
       setAdjustPanelPos({
-        x: Math.max(-160, Math.min(160, dragPanelState.origX + dx)),
-        y: Math.max(-280, Math.min(160, dragPanelState.origY + dy))
+        x: Math.max(-maxX, Math.min(maxX, dragPanelState.origX + dx)),
+        y: Math.max(-maxYUp, Math.min(8, dragPanelState.origY + dy))
       });
       return;
     }
@@ -538,23 +736,35 @@ export const CreateStatusModal = ({
     if (!dragLayerState) return;
     const dx = Math.round(e.clientX - dragLayerState.startX);
     const dy = Math.round(e.clientY - dragLayerState.startY);
+    const { x, y } = applyBoundsAndSnap(dragLayerState.origX + dx, dragLayerState.origY + dy, dragLayerState.key);
     setStoryLayout((prev) => ({
       ...prev,
       positions: {
         ...(prev.positions || {}),
-        [dragLayerState.key]: {
-          x: Math.max(-200, Math.min(200, dragLayerState.origX + dx)),
-          y: Math.max(-460, Math.min(320, dragLayerState.origY + dy))
-        }
+        [dragLayerState.key]: { x, y }
       }
     }));
   };
 
   const endLayerDrag = () => {
+    if (dragTileState) setDragTileState(null);
     if (dragTextLayerState) setDragTextLayerState(null);
     if (dragLayerState) setDragLayerState(null);
     if (dragPanelState) setDragPanelState(null);
     if (dragFullImgState) setDragFullImgState(null);
+    if (snapGuides.x !== null || snapGuides.y !== null) {
+      setSnapGuides({ x: null, y: null });
+    }
+  };
+
+  const updateTileProps = (tileIdx, patch) => {
+    setStorySpriteGrid((prev) => {
+      if (!prev?.tiles?.[tileIdx]) return prev;
+      const tiles = prev.tiles.map((t, i) =>
+        i === tileIdx ? { ...t, ...patch } : t
+      );
+      return { ...prev, tiles };
+    });
   };
 
   const DEFAULT_ADJUST = { scale: 1, x: 0, y: 0, rotate: 0 };
@@ -592,10 +802,15 @@ export const CreateStatusModal = ({
   const storyVideoInputRef = useRef(null);
   const storyAudioInputRef = useRef(null);
 
-  const uploadSingleStoryAsset = async (file) => {
+  const uploadSingleStoryAsset = async (file, { durationSeconds = 0 } = {}) => {
     const formData = new FormData();
     formData.append('file', file);
-    const res = await fetch('/api/users/upload', {
+    if (durationSeconds > 0) {
+      formData.append('durationSeconds', String(durationSeconds));
+    }
+    const qs = new URLSearchParams({ scope: storyMode });
+    if (durationSeconds > 0) qs.set('durationSeconds', String(durationSeconds));
+    const res = await fetch(`/api/users/upload?${qs.toString()}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       credentials: 'include',
@@ -642,9 +857,24 @@ export const CreateStatusModal = ({
     try {
       const { file: packedFile, spriteGrid } = await packImagesIntoSprite(selected);
       const url = await uploadSingleStoryAsset(packedFile);
+      const total = spriteGrid.tiles.length;
+      const freeTiles = spriteGrid.tiles.map((tile, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const offsetX = total === 2 ? (col === 0 ? -78 : 78) : (col === 0 ? -82 : 82);
+        const offsetY = (row - Math.floor((Math.ceil(total / 2) - 1) / 2)) * 125;
+        return {
+          ...tile,
+          pos: { x: offsetX, y: offsetY },
+          widthPct: total === 2 ? 48 : total <= 4 ? 44 : 38,
+          fullScreen: false,
+          fit: 'cover',
+          adjust: { scale: 1, x: 0, y: 0, rotate: 0 }
+        };
+      });
       setStoryMediaUrl(url);
       setStoryMediaType('image-grid');
-      setStorySpriteGrid(spriteGrid);
+      setStorySpriteGrid({ ...spriteGrid, layoutMode: 'free', tiles: freeTiles });
       setSelectedTileIdx(0);
       setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
       setShowMediaAdjust(true);
@@ -660,14 +890,21 @@ export const CreateStatusModal = ({
     }
   };
 
-  const handleStoryVideoUpload = async (e) => {
+  const handleStoryVideoUpload = (e) => {
     const file = (e.target.files || [])[0];
     e.target.value = '';
     if (!file) return;
+    setError('');
+    setVideoTrimFile(file);
+  };
+
+  const handleStoryVideoConfirmed = async (processedFile, durationSeconds = 0) => {
+    setVideoTrimFile(null);
+    if (!processedFile) return;
     setUploadingMedia(true);
     setError('');
     try {
-      const url = await uploadSingleStoryAsset(file);
+      const url = await uploadSingleStoryAsset(processedFile, { durationSeconds });
       setStoryMediaUrl(url);
       setStoryMediaType('video');
       setStorySpriteGrid(null);
@@ -733,6 +970,8 @@ export const CreateStatusModal = ({
 
   const [audience, setAudience] = useState(currentUser?.privacySettings?.statusAudience || 'everyone');
   const [bizVisibility, setBizVisibility] = useState('only_customers');
+  const [bizOfferBadge, setBizOfferBadge] = useState('');
+  const [officialAuthorName, setOfficialAuthorName] = useState('PulseChat');
   const [allowedUsers, setAllowedUsers] = useState([]);
   const [excludedUsers, setExcludedUsers] = useState([]);
   const [privacySheetOpen, setPrivacySheetOpen] = useState(false);
@@ -823,7 +1062,6 @@ export const CreateStatusModal = ({
   useEffect(() => {
     if (!isOpen) return;
 
-    setAudience(currentUser?.privacySettings?.statusAudience || 'everyone');
     setError('');
     setPrivacySheetOpen(false);
     setLifeSheetOpen(false);
@@ -834,43 +1072,91 @@ export const CreateStatusModal = ({
     setShowMediaAdjust(false);
     publishInFlightRef.current = false;
 
-    const initialAllowed = currentUser?.privacySettings?.statusAllowedUsers || [];
-    const initialExcluded = currentUser?.privacySettings?.statusExcludedUsers || [];
-    setAllowedUsers(Array.isArray(initialAllowed) ? initialAllowed : []);
-    setExcludedUsers(Array.isArray(initialExcluded) ? initialExcluded : []);
-
-    // Try restoring saved draft (personal stories only)
-    let restored = false;
-    if (!businessId) {
-      try {
-        const raw = localStorage.getItem(STORY_DRAFT_KEY);
-        if (raw) {
-          const d = JSON.parse(raw);
-          if (d && (d.text || d.storyMediaUrl || d.bgImageUrl || d.storyAudio?.url || d.hasPoll)) {
-            setText(d.text || '');
-            setBgStyle(d.bgStyle || PRESET_BACKGROUNDS[0].style);
-            setBgImageUrl(d.bgImageUrl || '');
-            setBgImageUrlInput(d.bgImageUrl || '');
-            setTextColor(d.textColor || '#ffffff');
-            setTextGradient(d.textGradient || '');
-            setFontIndex(Number(d.fontIndex) || 0);
-            setIsBold(Boolean(d.isBold));
-            setIsItalic(Boolean(d.isItalic));
-            setStoryMediaUrl(d.storyMediaUrl || '');
-            setStoryMediaType(d.storyMediaType || '');
-            setStorySpriteGrid(d.storySpriteGrid || null);
-            setStoryMediaAdjust(d.storyMediaAdjust || { scale: 1, x: 0, y: 0, rotate: 0 });
-            setStoryLayout(d.storyLayout || DEFAULT_STORY_LAYOUT);
-            setStoryAudio(d.storyAudio || null);
-            setHasPoll(Boolean(d.hasPoll));
-            setPollQuestion(d.pollQuestion || '');
-            setPollOptions(Array.isArray(d.pollOptions) && d.pollOptions.length >= 2 ? d.pollOptions : ['', '']);
-            setLifeMode(d.lifeMode || '24h');
-            restored = true;
-          }
-        }
-      } catch {}
+    if (!isOfficial && !businessId) {
+      setAudience(currentUser?.privacySettings?.statusAudience || 'everyone');
+      const initialAllowed = currentUser?.privacySettings?.statusAllowedUsers || [];
+      const initialExcluded = currentUser?.privacySettings?.statusExcludedUsers || [];
+      setAllowedUsers(Array.isArray(initialAllowed) ? initialAllowed : []);
+      setExcludedUsers(Array.isArray(initialExcluded) ? initialExcluded : []);
+    } else {
+      setAudience('everyone');
+      setAllowedUsers([]);
+      setExcludedUsers([]);
     }
+
+    // If reusing an existing story from history, load it directly into the studio
+    let restored = false;
+    if (initialData && typeof initialData === 'object') {
+      const src = initialData;
+      const srcStyle = src.style || {};
+      setText(src.richText || src.text || '');
+      setBgStyle(srcStyle.background || src.backgroundColor || PRESET_BACKGROUNDS[0].style);
+      setBgImageUrl(src.backgroundImageUrl || '');
+      setBgImageUrlInput(src.backgroundImageUrl || '');
+      setTextColor(srcStyle.textColor || '#ffffff');
+      setTextGradient(srcStyle.textGradient || '');
+      const fIdx = FONTS.findIndex((f) => f.id === (srcStyle.font || 'sans'));
+      setFontIndex(fIdx >= 0 ? fIdx : 0);
+      setIsBold(Boolean(srcStyle.bold));
+      setIsItalic(Boolean(srcStyle.italic));
+      setStoryMediaUrl(src.mediaUrl || '');
+      setStoryMediaType(src.mediaType || (src.mediaUrl ? 'image' : ''));
+      setStorySpriteGrid(src.spriteGrid || null);
+      setStoryMediaAdjust(src.mediaTransform || { scale: 1, x: 0, y: 0, rotate: 0 });
+      setStoryLayout(src.storyLayout ? { ...DEFAULT_STORY_LAYOUT, ...src.storyLayout } : DEFAULT_STORY_LAYOUT);
+      setStoryAudio(src.audio?.url ? src.audio : null);
+      setHasPoll(Boolean(src.hasPoll && src.poll));
+      setPollQuestion(src.poll?.question || '');
+      setPollOptions(
+        Array.isArray(src.poll?.options) && src.poll.options.length >= 2
+          ? src.poll.options.map((o) => (typeof o === 'string' ? o : (o?.text || '')))
+          : ['', '']
+      );
+      setLifeMode('24h');
+      if (isOfficial) setOfficialAuthorName(src.officialAuthorName || 'PulseChat');
+      if (businessId) {
+        setBizOfferBadge(src.offerBadge || '');
+        setBizVisibility(src.visibility || 'only_customers');
+      }
+      restored = true;
+    } else try {
+      const raw = localStorage.getItem(storyDraftKey);
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (d && (d.text || d.storyMediaUrl || d.bgImageUrl || d.storyAudio?.url || d.hasPoll)) {
+          setText(d.text || '');
+          setBgStyle(d.bgStyle || PRESET_BACKGROUNDS[0].style);
+          setBgImageUrl(d.bgImageUrl || '');
+          setBgImageUrlInput(d.bgImageUrl || '');
+          setTextColor(d.textColor || '#ffffff');
+          setTextGradient(d.textGradient || '');
+          setFontIndex(Number(d.fontIndex) || 0);
+          setIsBold(Boolean(d.isBold));
+          setIsItalic(Boolean(d.isItalic));
+          setStoryMediaUrl(d.storyMediaUrl || '');
+          setStoryMediaType(d.storyMediaType || '');
+          setStorySpriteGrid(d.storySpriteGrid || null);
+          setStoryMediaAdjust(d.storyMediaAdjust || { scale: 1, x: 0, y: 0, rotate: 0 });
+          const restoredLayout = d.storyLayout ? { ...DEFAULT_STORY_LAYOUT, ...d.storyLayout } : DEFAULT_STORY_LAYOUT;
+          const hasOtherElements = Boolean(d.storyMediaUrl || d.hasPoll || (restoredLayout.textLayers || []).length > 0);
+          if (!hasOtherElements && Array.isArray(restoredLayout.hiddenLayers)) {
+            restoredLayout.hiddenLayers = restoredLayout.hiddenLayers.filter((k) => k !== 'text');
+          }
+          setStoryLayout(restoredLayout);
+          setStoryAudio(d.storyAudio || null);
+          setHasPoll(Boolean(d.hasPoll));
+          setPollQuestion(d.pollQuestion || '');
+          setPollOptions(Array.isArray(d.pollOptions) && d.pollOptions.length >= 2 ? d.pollOptions : ['', '']);
+          setLifeMode(d.lifeMode || '24h');
+          if (isOfficial) setOfficialAuthorName(d.officialAuthorName || 'PulseChat');
+          if (businessId) {
+            setBizOfferBadge(d.bizOfferBadge || '');
+            setBizVisibility(d.bizVisibility || 'only_customers');
+          }
+          restored = true;
+        }
+      }
+    } catch {}
 
     if (!restored) {
       setText('');
@@ -879,6 +1165,8 @@ export const CreateStatusModal = ({
       setPollOptions(['', '']);
       setBgIndex(0);
       setBgStyle(PRESET_BACKGROUNDS[0].style);
+      setToolbarPanelPos({ x: 0, y: 0 });
+      setAdjustPanelPos({ x: 0, y: 0 });
       setBgImageUrl('');
       setBgImageUrlInput('');
       setTextColor('#ffffff');
@@ -895,24 +1183,29 @@ export const CreateStatusModal = ({
       setAudioUrlInput('');
       setAudioTitleInput('');
       setLifeMode('24h');
+      if (isOfficial) setOfficialAuthorName('PulseChat');
+      if (businessId) {
+        setBizOfferBadge('');
+        setBizVisibility('only_customers');
+      }
       setCustomExpiresAt(formatLocalDateTimeInput(new Date(Date.now() + 48 * 60 * 60 * 1000)));
     }
-  }, [isOpen, businessId, currentUser?.privacySettings]);
+  }, [isOpen, storyDraftKey, isOfficial, businessId, initialData, currentUser?.privacySettings]);
 
-  // Autosave unfinished story as draft (debounced)
+  // Autosave unfinished story as draft (debounced, isolated per mode & owner)
   useEffect(() => {
-    if (!isOpen || businessId) return undefined;
+    if (!isOpen) return undefined;
     const hasContent = Boolean(
       !isHtmlEmpty(text) || storyMediaUrl || bgImageUrl || storyAudio?.url || hasPoll
     );
     const t = setTimeout(() => {
       try {
         if (!hasContent) {
-          localStorage.removeItem(STORY_DRAFT_KEY);
+          localStorage.removeItem(storyDraftKey);
           return;
         }
         localStorage.setItem(
-          STORY_DRAFT_KEY,
+          storyDraftKey,
           JSON.stringify({
             text,
             bgStyle,
@@ -932,6 +1225,8 @@ export const CreateStatusModal = ({
             pollQuestion,
             pollOptions,
             lifeMode,
+            ...(isOfficial ? { officialAuthorName } : {}),
+            ...(businessId ? { bizOfferBadge, bizVisibility } : {}),
             updatedAt: Date.now()
           })
         );
@@ -939,18 +1234,21 @@ export const CreateStatusModal = ({
     }, 450);
     return () => clearTimeout(t);
   }, [
-    isOpen, businessId, text, bgStyle, bgImageUrl, textColor, textGradient,
+    isOpen, storyDraftKey, isOfficial, businessId, officialAuthorName, bizOfferBadge, bizVisibility,
+    text, bgStyle, bgImageUrl, textColor, textGradient,
     fontIndex, isBold, isItalic, storyMediaUrl, storyMediaType, storySpriteGrid,
     storyMediaAdjust, storyLayout, storyAudio, hasPoll, pollQuestion, pollOptions, lifeMode
   ]);
 
   const clearStoryDraft = () => {
-    try { localStorage.removeItem(STORY_DRAFT_KEY); } catch {}
+    try { localStorage.removeItem(storyDraftKey); } catch {}
     setText('');
     setHasPoll(false);
     setPollQuestion('');
     setPollOptions(['', '']);
     setBgStyle(PRESET_BACKGROUNDS[0].style);
+    setToolbarPanelPos({ x: 0, y: 0 });
+    setAdjustPanelPos({ x: 0, y: 0 });
     setBgImageUrl('');
     setBgImageUrlInput('');
     setStoryMediaUrl('');
@@ -1166,21 +1464,58 @@ export const CreateStatusModal = ({
           : {})
       };
 
-      const endpoint = businessId ? `/api/business/${businessId}/stories` : '/api/status';
-      const requestBody = businessId
+      const endpoint = isOfficial
+        ? '/api/admin/stories'
+        : businessId
+        ? `/api/business/${businessId}/stories`
+        : '/api/status';
+
+      const durationHours =
+        lifeMode === 'forever'
+          ? 168
+          : lifeMode === 'custom' && customExpiresAt
+            ? Math.max(1, Math.min(168, Math.round((new Date(customExpiresAt).getTime() - Date.now()) / 3600000)))
+            : 24;
+
+      const requestBody = isOfficial
         ? {
-            mediaType: 'text',
+            officialAuthorName: (officialAuthorName || 'PulseChat').trim() || 'PulseChat',
+            type: storyMediaUrl ? 'media' : 'text',
+            text: cleanText,
+            mediaUrl: storyMediaUrl || '',
+            mediaType: storyMediaType || '',
+            backgroundImageUrl: bgImageUrl || '',
+            spriteGrid: storySpriteGrid || null,
+            mediaTransform: storyMediaUrl && storyMediaType !== 'image-grid' ? storyMediaAdjust : null,
+            storyLayout,
+            audio: storyAudio || null,
+            style: payload.style,
+            hasPoll,
+            ...(hasPoll ? { poll: { question: cleanQuestion, options: cleanOptions } } : {}),
+            lifeMode,
+            durationHours: lifeMode === 'forever' ? 'never' : lifeMode === 'custom' ? 'custom' : 24,
+            ...(lifeMode === 'custom' && customExpiresAt
+              ? { customExpiresAt: new Date(customExpiresAt).toISOString() }
+              : {})
+          }
+        : businessId
+        ? {
+            mediaType: storyMediaUrl ? (storyMediaType || 'image') : 'text',
+            mediaUrl: storyMediaUrl || '',
+            backgroundImageUrl: bgImageUrl || '',
+            spriteGrid: storySpriteGrid || null,
+            mediaTransform: storyMediaUrl && storyMediaType !== 'image-grid' ? storyMediaAdjust : null,
+            storyLayout,
+            audio: storyAudio || null,
+            hasPoll,
+            ...(hasPoll ? { poll: { question: cleanQuestion, options: cleanOptions } } : {}),
             text: getPlainTextFromHtml(cleanText) || cleanText,
             richText: cleanText,
             backgroundColor: bgStyle,
             style: payload.style,
+            offerBadge: bizOfferBadge.trim(),
             visibility: bizVisibility,
-            hours:
-              lifeMode === 'forever'
-                ? 168
-                : lifeMode === 'custom' && customExpiresAt
-                  ? Math.max(1, Math.min(168, Math.round((new Date(customExpiresAt).getTime() - Date.now()) / 3600000)))
-                  : 24
+            hours: durationHours
           }
         : payload;
 
@@ -1201,7 +1536,7 @@ export const CreateStatusModal = ({
         return;
       }
 
-      if (!businessId) {
+      if (!businessId && !isOfficial) {
         // Persist chosen privacy settings to user profile defaults (like WhatsApp)
         fetch('/api/auth/privacy', {
           method: 'PUT',
@@ -1273,27 +1608,27 @@ export const CreateStatusModal = ({
             />
           </div>
         )}
-        {/* Top Studio Bar */}
-        <div className="space-y-1.5 text-white relative z-[70] min-w-0 pt-[env(safe-area-inset-top)]">
-          {/* Header row: Close / Discard on left, + Text & Toggle Tools on right */}
+        {/* Top Studio Bar — cohesive frosted glass hierarchy */}
+        <div className="space-y-2 text-white relative z-[70] min-w-0 pt-[env(safe-area-inset-top)]">
+          {/* Header row: Close / Discard on left, + Text & Hide/Show on right */}
           <div className="flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={onClose}
-                className="w-9 h-9 inline-flex items-center justify-center bg-black/40 hover:bg-black/60 backdrop-blur-md border border-white/15 rounded-full transition active:scale-95 cursor-pointer shadow-md"
+                className="w-9 h-9 inline-flex items-center justify-center bg-slate-950/45 hover:bg-slate-950/65 backdrop-blur-xl border border-white/15 rounded-full text-white/90 hover:text-white transition active:scale-95 cursor-pointer shadow-sm"
                 title="Close (draft saved automatically)"
                 aria-label="Close story editor"
               >
-                <X className="w-4.5 h-4.5" />
+                <X className="w-4 h-4" />
               </button>
-              {!businessId && canPublish && (
+              {canPublish && (
                 <button
                   type="button"
                   onClick={() => {
                     if (window.confirm('Discard this story draft?')) clearStoryDraft();
                   }}
-                  className="w-9 h-9 inline-flex items-center justify-center bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 text-rose-200 rounded-full transition cursor-pointer shadow-md"
+                  className="w-9 h-9 inline-flex items-center justify-center bg-slate-950/45 hover:bg-rose-500/30 backdrop-blur-xl border border-white/15 hover:border-rose-400/40 text-white/75 hover:text-rose-200 rounded-full transition active:scale-95 cursor-pointer shadow-sm"
                   title="Discard draft"
                   aria-label="Discard story draft"
                 >
@@ -1307,7 +1642,7 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={handleAddTextLayer}
-                  className="h-9 px-3 rounded-full bg-accent bg-accent-hover text-white font-bold text-xs transition active:scale-95 cursor-pointer flex items-center gap-1 shadow-md border border-white/15"
+                  className="h-9 px-3.5 rounded-full bg-white/95 hover:bg-white text-slate-950 font-semibold text-xs transition active:scale-95 cursor-pointer flex items-center gap-1 shadow-sm"
                   title="Add a new movable text box with its own style"
                 >
                   <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -1324,10 +1659,10 @@ export const CreateStatusModal = ({
                     return !prev;
                   });
                 }}
-                className={`w-9 h-9 rounded-full flex items-center justify-center transition active:scale-95 cursor-pointer backdrop-blur-md border shadow-md shrink-0 ${
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition active:scale-95 cursor-pointer backdrop-blur-xl border shadow-sm shrink-0 ${
                   showFormattingToolbars
-                    ? 'bg-black/40 hover:bg-black/60 border-white/20 text-white'
-                    : 'bg-accent bg-accent-hover border-accent text-white ring-2 ring-white/25 animate-pulse'
+                    ? 'bg-slate-950/45 hover:bg-slate-950/65 border-white/15 text-white/90 hover:text-white'
+                    : 'bg-accent bg-accent-hover border-accent text-white shadow-md'
                 }`}
                 title={showFormattingToolbars ? 'Hide formatting tools' : 'Show formatting tools'}
               >
@@ -1336,22 +1671,22 @@ export const CreateStatusModal = ({
             </div>
           </div>
 
-          {/* Two clean grouped bars: Upload/Content vs Style (never overflows!) */}
+          {/* Single-row glass dock: Content | Style */}
           {showFormattingToolbars && (
-            <div className="flex flex-wrap items-center justify-between gap-1.5 animate-in fade-in zoom-in-95">
-              {/* Group 1: Upload & Content */}
-              <div className="flex items-center gap-0.5 bg-black/45 backdrop-blur-xl px-1.5 py-1 rounded-full border border-white/15 shadow-lg">
+            <div className="flex items-center justify-center min-w-0 animate-in fade-in zoom-in-95">
+              <div className="max-w-full flex items-center gap-0.5 bg-slate-950/50 backdrop-blur-2xl p-1 rounded-full border border-white/15 shadow-[0_8px_24px_rgba(0,0,0,0.28)] overflow-x-auto no-scrollbar">
+                {/* Upload & Content */}
                 {canStoryMedia && (
                   <button
                     type="button"
                     onClick={() => setActiveToolbar((prev) => (prev === 'media' ? 'none' : 'media'))}
-                    className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer relative ${
-                      activeToolbar === 'media' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                    className={`w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full transition active:scale-95 cursor-pointer relative ${
+                      activeToolbar === 'media' ? 'bg-accent text-white shadow-sm' : 'text-white/85 hover:text-white hover:bg-white/15'
                     }`}
                     title="Attach Image(s) or Video (multi-image packs into 1 upload)"
                   >
                     <ImageIcon className="w-4 h-4" />
-                    {storyMediaUrl && <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-accent ring-1 ring-black/60" />}
+                    {storyMediaUrl && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-white ring-1 ring-slate-950/60" />}
                   </button>
                 )}
 
@@ -1359,13 +1694,13 @@ export const CreateStatusModal = ({
                   <button
                     type="button"
                     onClick={() => setActiveToolbar((prev) => (prev === 'audio' ? 'none' : 'audio'))}
-                    className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer relative ${
-                      activeToolbar === 'audio' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                    className={`w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full transition active:scale-95 cursor-pointer relative ${
+                      activeToolbar === 'audio' ? 'bg-accent text-white shadow-sm' : 'text-white/85 hover:text-white hover:bg-white/15'
                     }`}
                     title="Add Audio, Direct Sound URL, or YouTube Song"
                   >
                     <Music className="w-4 h-4" />
-                    {storyAudio?.url && <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-accent ring-1 ring-black/60" />}
+                    {storyAudio?.url && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-white ring-1 ring-slate-950/60" />}
                   </button>
                 )}
 
@@ -1383,8 +1718,8 @@ export const CreateStatusModal = ({
                       return next;
                     })
                   }
-                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
-                    hasPoll ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                  className={`w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full transition active:scale-95 cursor-pointer ${
+                    hasPoll ? 'bg-white/25 text-white' : 'text-white/85 hover:text-white hover:bg-white/15'
                   }`}
                   title={hasPoll ? 'Remove Poll' : 'Add Poll to Active Layer'}
                 >
@@ -1394,22 +1729,22 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={() => setActiveToolbar((prev) => (prev === 'layers' ? 'none' : 'layers'))}
-                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
-                    activeToolbar === 'layers' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                  className={`w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full transition active:scale-95 cursor-pointer ${
+                    activeToolbar === 'layers' ? 'bg-accent text-white shadow-sm' : 'text-white/85 hover:text-white hover:bg-white/15'
                   }`}
                   title="Layers, Visibility &amp; Arrange"
                 >
                   <Layers className="w-4 h-4" />
                 </button>
-              </div>
 
-              {/* Group 2: Normal Style Controls */}
-              <div className="flex items-center gap-0.5 bg-black/45 backdrop-blur-xl px-1.5 py-1 rounded-full border border-white/15 shadow-lg">
+                <span className="w-px h-4 bg-white/15 mx-1 shrink-0" aria-hidden="true" />
+
+                {/* Normal Style Controls */}
                 <button
                   type="button"
                   onClick={() => setActiveToolbar((prev) => (prev === 'bg' ? 'none' : 'bg'))}
-                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
-                    activeToolbar === 'bg' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                  className={`w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full transition active:scale-95 cursor-pointer ${
+                    activeToolbar === 'bg' ? 'bg-accent text-white shadow-sm' : 'text-white/85 hover:text-white hover:bg-white/15'
                   }`}
                   title="Story Background (Presets, Custom Gradient, Solid, Image)"
                 >
@@ -1419,8 +1754,8 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={() => setActiveToolbar((prev) => (prev === 'text' ? 'none' : 'text'))}
-                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
-                    activeToolbar === 'text' ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                  className={`w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full transition active:scale-95 cursor-pointer ${
+                    activeToolbar === 'text' ? 'bg-accent text-white shadow-sm' : 'text-white/85 hover:text-white hover:bg-white/15'
                   }`}
                   title="Text Color &amp; Gradient Options"
                 >
@@ -1430,7 +1765,7 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={cycleFont}
-                  className="p-1.5 hover:bg-white/20 rounded-full transition active:scale-95 text-white cursor-pointer"
+                  className="w-8 h-8 shrink-0 inline-flex items-center justify-center text-white/85 hover:text-white hover:bg-white/15 rounded-full transition active:scale-95 cursor-pointer"
                   title={activeTextLayer ? 'Change selected text box font' : 'Change Font Family'}
                 >
                   <Type className="w-4 h-4" />
@@ -1439,8 +1774,8 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={() => updateActiveTextStyle({ bold: !activeTextBold })}
-                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
-                    activeTextBold ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                  className={`w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full transition active:scale-95 cursor-pointer ${
+                    activeTextBold ? 'bg-white/25 text-white' : 'text-white/85 hover:text-white hover:bg-white/15'
                   }`}
                   title={activeTextLayer ? 'Toggle Bold (selected text)' : 'Toggle Bold'}
                 >
@@ -1450,8 +1785,8 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={() => updateActiveTextStyle({ italic: !activeTextItalic })}
-                  className={`p-1.5 rounded-full transition active:scale-95 cursor-pointer ${
-                    activeTextItalic ? 'bg-accent text-white font-bold shadow-sm' : 'hover:bg-white/20 text-white'
+                  className={`w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full transition active:scale-95 cursor-pointer ${
+                    activeTextItalic ? 'bg-white/25 text-white' : 'text-white/85 hover:text-white hover:bg-white/15'
                   }`}
                   title={activeTextLayer ? 'Toggle Italic (selected text)' : 'Toggle Italic'}
                 >
@@ -1462,75 +1797,71 @@ export const CreateStatusModal = ({
           )}
         </div>
 
-        {/* Slide-down Toolbar: Background Gradients & Colors */}
+        {/* Slide-down Toolbar: Background Gradients & Colors (movable, docked low so preview stays visible) */}
         {activeToolbar === 'bg' && (
-          <div className="absolute top-[116px] inset-x-4 z-[80] p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
-            <div className="flex items-center justify-between pb-2 border-b border-white/10">
-              <div className="flex items-center space-x-1">
-                <button
-                  type="button"
-                  onClick={() => setCustomBgTab('presets')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                    customBgTab === 'presets' ? 'bg-white text-slate-900' : 'text-white/70 hover:text-white'
-                  }`}
-                >
-                  Presets ({PRESET_BACKGROUNDS.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCustomBgTab('gradient')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                    customBgTab === 'gradient' ? 'bg-white text-slate-900' : 'text-white/70 hover:text-white'
-                  }`}
-                >
-                  Custom Gradient
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCustomBgTab('solid')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                    customBgTab === 'solid' ? 'bg-white text-slate-900' : 'text-white/70 hover:text-white'
-                  }`}
-                >
-                  Solid
-                </button>
-                {canBgImage && (
+          <div
+            className="absolute bottom-20 inset-x-3 sm:inset-x-4 z-[80] p-3.5 rounded-3xl bg-slate-950/80 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.55)] space-y-2.5 text-white"
+            style={{ transform: `translate3d(${toolbarPanelPos.x}px, ${toolbarPanelPos.y}px, 0)` }}
+          >
+            <ToolbarDragHandle />
+            <div className="flex items-center gap-2">
+              <div className="flex-1 min-w-0 flex items-center gap-1 bg-white/10 p-1 rounded-xl overflow-x-auto no-scrollbar">
+                {[
+                  { id: 'presets', label: 'Presets' },
+                  { id: 'gradient', label: 'Gradient' },
+                  { id: 'solid', label: 'Solid' },
+                  ...(canBgImage ? [{ id: 'image', label: 'Image' }] : [])
+                ].map((tab) => (
                   <button
+                    key={tab.id}
                     type="button"
-                    onClick={() => setCustomBgTab('image')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                      customBgTab === 'image' ? 'bg-white text-slate-900' : 'text-white/70 hover:text-white'
+                    onClick={() => setCustomBgTab(tab.id)}
+                    className={`flex-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      customBgTab === tab.id
+                        ? 'bg-white text-slate-950 shadow-sm'
+                        : 'text-white/70 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    Image
+                    {tab.label}
                   </button>
-                )}
+                ))}
               </div>
               <button
                 type="button"
                 onClick={() => setActiveToolbar('none')}
-                className="p-1 text-white/60 hover:text-white rounded-lg hover:bg-white/10"
+                className="w-8 h-8 shrink-0 inline-flex items-center justify-center text-white/65 hover:text-white rounded-xl bg-white/10 hover:bg-white/20 transition cursor-pointer"
+                aria-label="Close background panel"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Presets Grid */}
+            {/* Presets Grid (clean inner padding so active ring never clips) */}
             {customBgTab === 'presets' && (
-              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-36 overflow-y-auto pr-1">
-                {PRESET_BACKGROUNDS.map((bg) => (
-                  <button
-                    key={bg.id}
-                    type="button"
-                    onClick={() => setBgStyle(bg.style)}
-                    className={`h-9 rounded-xl flex items-center justify-center text-[9px] font-bold text-white shadow-xs transition transform hover:scale-105 active:scale-95 border ${
-                      bgStyle === bg.style ? 'ring-2 ring-white border-white scale-105' : 'border-transparent opacity-85 hover:opacity-100'
-                    }`}
-                    style={{ background: bg.style }}
-                  >
-                    {bg.label}
-                  </button>
-                ))}
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 p-1 max-h-44 overflow-y-auto no-scrollbar">
+                {PRESET_BACKGROUNDS.map((bg) => {
+                  const isActive = bgStyle === bg.style;
+                  return (
+                    <button
+                      key={bg.id}
+                      type="button"
+                      onClick={() => setBgStyle(bg.style)}
+                      className={`relative h-10 rounded-xl flex items-center justify-center text-[10px] font-bold text-white shadow-sm transition hover:scale-[1.03] active:scale-95 cursor-pointer ${
+                        isActive
+                          ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950'
+                          : 'ring-1 ring-white/15 opacity-90 hover:opacity-100'
+                      }`}
+                      style={{ background: bg.style }}
+                    >
+                      <span className="truncate px-2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">{bg.label}</span>
+                      {isActive && (
+                        <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-white text-slate-950 flex items-center justify-center shadow">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -1712,9 +2043,13 @@ export const CreateStatusModal = ({
           </div>
         )}
 
-        {/* Slide-down Toolbar: Story Media (Multi-image Grid or Video) */}
+        {/* Floating Panel: Story Media (Multi-image Grid or Video) */}
         {activeToolbar === 'media' && canStoryMedia && (
-          <div className="absolute top-[116px] inset-x-4 z-[80] p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+          <div
+            className="absolute bottom-20 inset-x-3 sm:inset-x-4 z-[80] p-3.5 rounded-3xl bg-slate-950/80 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.55)] space-y-2.5 text-white text-xs"
+            style={{ transform: `translate3d(${toolbarPanelPos.x}px, ${toolbarPanelPos.y}px, 0)` }}
+          >
+            <ToolbarDragHandle />
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <span className="font-bold flex items-center gap-1.5"><ImageIcon className="w-3.5 h-3.5 text-accent" /> Story Photo(s) &amp; Video</span>
               <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
@@ -1741,6 +2076,25 @@ export const CreateStatusModal = ({
                 <span>Video</span>
               </button>
             </div>
+            {isLayerHidden('text') && (
+              <button
+                type="button"
+                onClick={() =>
+                  setStoryLayout((prev) => ({
+                    ...prev,
+                    hiddenLayers: (prev.hiddenLayers || []).filter((k) => k !== 'text'),
+                    customLayers: (prev.customLayers || []).map((l) =>
+                      l.id === getItemLayerId('text') ? { ...l, hidden: false } : l
+                    )
+                  }))
+                }
+                className="w-full px-3 py-1.5 rounded-xl font-bold flex items-center justify-center gap-1.5 bg-accent bg-accent-hover text-white cursor-pointer transition shadow-sm"
+              >
+                <Type className="w-3.5 h-3.5" />
+                <span>Show Main Type Area</span>
+              </button>
+            )}
+
             {storyMediaUrl && (
               <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-accent-light border border-accent-subtle">
                 <span className="truncate text-[11px] text-white/90">
@@ -1763,9 +2117,13 @@ export const CreateStatusModal = ({
           </div>
         )}
 
-        {/* Slide-down Toolbar: Audio / Direct Sound URL / YouTube Song */}
+        {/* Floating Panel: Audio / Direct Sound URL / YouTube Song */}
         {activeToolbar === 'audio' && canStoryAudio && (
-          <div className="absolute top-[116px] inset-x-4 z-[80] p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+          <div
+            className="absolute bottom-20 inset-x-3 sm:inset-x-4 z-[80] p-3.5 rounded-3xl bg-slate-950/80 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.55)] space-y-2.5 text-white text-xs"
+            style={{ transform: `translate3d(${toolbarPanelPos.x}px, ${toolbarPanelPos.y}px, 0)` }}
+          >
+            <ToolbarDragHandle />
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <span className="font-bold flex items-center gap-1.5"><Volume2 className="w-3.5 h-3.5 text-accent" /> Story Audio &amp; Music</span>
               <button type="button" onClick={() => setActiveToolbar('none')} className="p-1 text-white/60 hover:text-white rounded-lg cursor-pointer"><X className="w-3.5 h-3.5" /></button>
@@ -1921,54 +2279,43 @@ export const CreateStatusModal = ({
           </div>
         )}
 
-        {/* Slide-down Toolbar: Text Color & Gradients */}
+        {/* Floating Panel: Text Color & Gradients */}
         {activeToolbar === 'text' && (
-          <div className="absolute top-[116px] inset-x-4 z-[80] p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-3 animate-in fade-in slide-in-from-top-2 text-white">
-            <div className="flex items-center justify-between pb-2 border-b border-white/10">
-              <div className="flex items-center space-x-1">
-                <button
-                  type="button"
-                  onClick={() => setCustomTextTab('presets')}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-bold transition ${
-                    customTextTab === 'presets' ? 'bg-white text-slate-900' : 'text-white/70 hover:text-white'
-                  }`}
-                >
-                  Solid Colors
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCustomTextTab('gradients')}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-bold transition ${
-                    customTextTab === 'gradients' ? 'bg-white text-slate-900' : 'text-white/70 hover:text-white'
-                  }`}
-                >
-                  Gradients
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCustomTextTab('custom_color')}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-bold transition ${
-                    customTextTab === 'custom_color' ? 'bg-white text-slate-900' : 'text-white/70 hover:text-white'
-                  }`}
-                >
-                  Custom Color
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCustomTextTab('custom_gradient')}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-bold transition ${
-                    customTextTab === 'custom_gradient' ? 'bg-white text-slate-900' : 'text-white/70 hover:text-white'
-                  }`}
-                >
-                  Custom Gradient
-                </button>
+          <div
+            className="absolute bottom-20 inset-x-3 sm:inset-x-4 z-[80] p-3.5 rounded-3xl bg-slate-950/80 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.55)] space-y-2.5 text-white"
+            style={{ transform: `translate3d(${toolbarPanelPos.x}px, ${toolbarPanelPos.y}px, 0)` }}
+          >
+            <ToolbarDragHandle />
+            <div className="flex items-center gap-2">
+              <div className="flex-1 min-w-0 flex items-center gap-1 bg-white/10 p-1 rounded-xl overflow-x-auto no-scrollbar">
+                {[
+                  { id: 'presets', label: 'Colors' },
+                  { id: 'gradients', label: 'Gradients' },
+                  { id: 'custom_color', label: 'Custom' },
+                  { id: 'custom_gradient', label: 'Mix' },
+                  { id: 'box', label: 'Box' }
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setCustomTextTab(tab.id)}
+                    className={`flex-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      customTextTab === tab.id
+                        ? 'bg-white text-slate-950 shadow-sm'
+                        : 'text-white/70 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
               <button
                 type="button"
                 onClick={() => setActiveToolbar('none')}
-                className="p-1 text-white/60 hover:text-white rounded-lg hover:bg-white/10"
+                className="w-8 h-8 shrink-0 inline-flex items-center justify-center text-white/65 hover:text-white rounded-xl bg-white/10 hover:bg-white/20 transition cursor-pointer"
+                aria-label="Close text color panel"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -2000,27 +2347,176 @@ export const CreateStatusModal = ({
               </div>
             )}
 
+            {/* Box Style, Fill Color & Border Controls */}
+            {customTextTab === 'box' && (
+              activeTextLayer ? (
+                <div className="space-y-2.5 text-[11px]">
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-semibold text-white/70">Box Background</span>
+                    <div className="flex items-center flex-wrap gap-1.5">
+                      {[
+                        { id: 'none', label: 'None' },
+                        { id: 'dark', label: 'Dark' },
+                        { id: 'light', label: 'Light' },
+                        { id: 'accent', label: 'Accent' }
+                      ].map((opt) => {
+                        const active = (activeTextLayer.boxStyle || 'dark') === opt.id && !activeTextLayer.boxBgColor;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateActiveTextStyle({ boxStyle: opt.id, boxBgColor: '' })}
+                            className={`px-2.5 py-1 rounded-lg font-semibold border cursor-pointer transition ${
+                              active ? 'bg-accent text-white border-accent' : 'bg-white/10 text-white/80 border-white/15 hover:bg-white/20'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                      <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 border border-white/15 cursor-pointer" title="Custom box fill color">
+                        <input
+                          type="color"
+                          value={activeTextLayer.boxBgColor || '#1e1b4b'}
+                          onChange={(e) => updateActiveTextStyle({ boxStyle: 'custom', boxBgColor: e.target.value })}
+                          className="w-4 h-4 rounded border-0 bg-transparent cursor-pointer"
+                        />
+                        <span className="text-[10px] text-white/80">Fill</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-semibold text-white/70">Border Style</span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[
+                        { id: 'none', label: 'None' },
+                        { id: 'solid', label: 'Solid' },
+                        { id: 'dashed', label: 'Dashed' },
+                        { id: 'dotted', label: 'Dotted' }
+                      ].map((bs) => {
+                        const active = (activeTextLayer.boxBorderStyle || 'none') === bs.id;
+                        return (
+                          <button
+                            key={bs.id}
+                            type="button"
+                            onClick={() => updateActiveTextStyle({ boxBorderStyle: bs.id })}
+                            className={`py-1 rounded-lg text-[10px] font-semibold border cursor-pointer transition ${
+                              active ? 'bg-white text-slate-950 border-white' : 'bg-white/10 text-white/80 border-white/15 hover:bg-white/20'
+                            }`}
+                          >
+                            {bs.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {(activeTextLayer.boxBorderStyle || 'none') !== 'none' && (
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-[10px] font-semibold text-white/70 shrink-0">Border Color</span>
+                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                        {['#ffffff', '#000000', '#facc15', '#38bdf8', '#22c55e', '#f43f5e', '#a855f7'].map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => updateActiveTextStyle({ boxBorderColor: hex })}
+                            className={`w-5 h-5 rounded-full cursor-pointer transition hover:scale-110 ${
+                              (activeTextLayer.boxBorderColor || '#ffffff') === hex
+                                ? 'ring-2 ring-white ring-offset-1 ring-offset-slate-950'
+                                : 'ring-1 ring-white/30'
+                            }`}
+                            style={{ backgroundColor: hex }}
+                            title={`Border ${hex}`}
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          value={activeTextLayer.boxBorderColor || '#ffffff'}
+                          onChange={(e) => updateActiveTextStyle({ boxBorderColor: e.target.value })}
+                          className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+                          title="Custom border color"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Highlight & Clickable Link (cleanly tucked inside Style > Box) */}
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
+                    <span className="text-[10px] font-semibold text-white/70 shrink-0">Highlight</span>
+                    <div className="flex items-center gap-1.5">
+                      {['', '#fde047', '#86efac', '#7dd3fc', '#f9a8d4'].map((hex) => {
+                        const active = (activeTextLayer.highlightBg || '') === hex;
+                        return (
+                          <button
+                            key={hex || 'none'}
+                            type="button"
+                            onClick={() => updateActiveTextStyle({ highlightBg: hex })}
+                            className={`w-5 h-5 rounded-full cursor-pointer transition hover:scale-110 flex items-center justify-center text-[9px] font-bold ${
+                              active ? 'ring-2 ring-white ring-offset-1 ring-offset-slate-950' : 'ring-1 ring-white/25'
+                            } ${!hex ? 'bg-white/10 text-white/70' : ''}`}
+                            style={hex ? { backgroundColor: hex } : undefined}
+                            title={hex ? `Highlight ${hex}` : 'No highlight'}
+                          >
+                            {!hex ? '×' : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 pt-0.5">
+                    <Link2 className="w-3.5 h-3.5 text-white/60 shrink-0" />
+                    <input
+                      type="url"
+                      value={activeTextLayer.linkUrl || ''}
+                      onChange={(e) => updateActiveTextStyle({ linkUrl: e.target.value })}
+                      placeholder="Optional link (https://...)"
+                      className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-[10px] text-white placeholder-white/40 outline-none focus:border-accent"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="py-2 text-center text-[11px] text-white/75 space-y-2">
+                  <p>Add or select a movable text box to customize its box fill, dotted/dashed border, and border color.</p>
+                  <button
+                    type="button"
+                    onClick={handleAddTextLayer}
+                    className="px-3 py-1.5 rounded-xl bg-accent bg-accent-hover text-white font-bold text-xs cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Text Box</span>
+                  </button>
+                </div>
+              )
+            )}
+
             {/* Preset Solid Colors */}
             {customTextTab === 'presets' && (
-              <div className="flex items-center justify-start flex-wrap gap-2 py-1">
-                {PRESET_TEXT_COLORS.map((col) => (
-                  <button
-                    key={col.id}
-                    type="button"
-                    onClick={() => {
-                      updateActiveTextStyle({ textColor: col.value, textGradient: '' });
-                    }}
-                    className={`w-7 h-7 rounded-full shadow-xs transition transform hover:scale-110 active:scale-95 border flex items-center justify-center ${
-                      activeTextColor === col.value && !activeTextGradient ? 'ring-2 ring-white border-white scale-110' : 'border-white/20'
-                    }`}
-                    style={{ background: col.value }}
-                    title={col.label}
-                  >
-                    {activeTextColor === col.value && !activeTextGradient && (
-                      <Check className={`w-3 h-3 stroke-[3] ${col.value === '#ffffff' || col.value === '#facc15' ? 'text-black' : 'text-white'}`} />
-                    )}
-                  </button>
-                ))}
+              <div className="flex items-center justify-between sm:justify-start flex-wrap gap-2.5 p-1">
+                {PRESET_TEXT_COLORS.map((col) => {
+                  const isActive = activeTextColor === col.value && !activeTextGradient;
+                  return (
+                    <button
+                      key={col.id}
+                      type="button"
+                      onClick={() => {
+                        updateActiveTextStyle({ textColor: col.value, textGradient: '' });
+                      }}
+                      className={`w-8 h-8 rounded-full shadow-sm transition hover:scale-110 active:scale-95 flex items-center justify-center cursor-pointer ${
+                        isActive
+                          ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950 scale-105'
+                          : 'ring-1 ring-white/25 hover:ring-white/60'
+                      }`}
+                      style={{ background: col.value }}
+                      title={col.label}
+                    >
+                      {isActive && (
+                        <Check className={`w-3.5 h-3.5 stroke-[3] ${col.value === '#ffffff' || col.value === '#facc15' ? 'text-slate-950' : 'text-white'}`} />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -2136,9 +2632,13 @@ export const CreateStatusModal = ({
           </div>
         )}
 
-        {/* Slide-down Toolbar: Layers, Full-Screen & Drag Arrange */}
+        {/* Floating Panel: Layers, Full-Screen & Drag Arrange */}
         {activeToolbar === 'layers' && (
-          <div className="absolute top-[116px] inset-x-4 z-[80] p-3 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 shadow-2xl space-y-2.5 animate-card-in text-white text-xs">
+          <div
+            className="absolute bottom-20 inset-x-3 sm:inset-x-4 z-[80] p-3.5 rounded-3xl bg-slate-950/80 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.55)] space-y-2.5 text-white text-xs"
+            style={{ transform: `translate3d(${toolbarPanelPos.x}px, ${toolbarPanelPos.y}px, 0)` }}
+          >
+            <ToolbarDragHandle />
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <span className="font-bold flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-accent" />
@@ -2163,6 +2663,25 @@ export const CreateStatusModal = ({
                 </button>
               </div>
             </div>
+
+            {isLayerHidden('text') && (
+              <button
+                type="button"
+                onClick={() =>
+                  setStoryLayout((prev) => ({
+                    ...prev,
+                    hiddenLayers: (prev.hiddenLayers || []).filter((k) => k !== 'text'),
+                    customLayers: (prev.customLayers || []).map((l) =>
+                      l.id === getItemLayerId('text') ? { ...l, hidden: false } : l
+                    )
+                  }))
+                }
+                className="w-full px-3 py-1.5 rounded-xl font-bold flex items-center justify-center gap-1.5 bg-accent bg-accent-hover text-white cursor-pointer transition shadow-sm"
+              >
+                <Type className="w-3.5 h-3.5" />
+                <span>Show Main Type Area</span>
+              </button>
+            )}
 
             {storyMediaUrl && (
               <button
@@ -2333,6 +2852,21 @@ export const CreateStatusModal = ({
           onPointerCancel={endLayerDrag}
           className="flex-1 flex flex-col justify-between my-2 relative z-10 isolate w-full min-h-0 overflow-hidden"
         >
+          {/* Smart Alignment Guide Lines (visible only while dragging) */}
+          {snapGuides.x !== null && (
+            <div
+              className="absolute top-0 bottom-0 w-px pointer-events-none z-[55] border-l border-dashed border-sky-400/90 shadow-[0_0_8px_rgba(56,189,248,0.65)]"
+              style={{ left: `calc(50% + ${snapGuides.x}px)` }}
+              aria-hidden="true"
+            />
+          )}
+          {snapGuides.y !== null && (
+            <div
+              className="absolute left-0 right-0 h-px pointer-events-none z-[55] border-t border-dashed border-sky-400/90 shadow-[0_0_8px_rgba(56,189,248,0.65)]"
+              style={{ top: `calc(50% + ${snapGuides.y}px)` }}
+              aria-hidden="true"
+            />
+          )}
           {error && (
             <div className="mb-2 px-3 py-1.5 bg-rose-900/80 text-rose-200 text-xs rounded-xl flex items-center space-x-1.5 border border-rose-700 shadow-sm animate-in shake shrink-0">
               <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
@@ -2342,18 +2876,107 @@ export const CreateStatusModal = ({
 
           {storyMediaUrl && !isLayerHidden('media') && (() => {
             const isGrid = storyMediaType === 'image-grid' && storySpriteGrid?.tiles?.length > 1;
+            const isFreeMulti = isGrid && storySpriteGrid?.layoutMode === 'free';
             const activeTile = isGrid ? storySpriteGrid.tiles[selectedTileIdx] || storySpriteGrid.tiles[0] : null;
-            const activeAdj = isGrid
-              ? { ...DEFAULT_ADJUST, ...(activeTile?.adjust || {}) }
-              : { ...DEFAULT_ADJUST, ...storyMediaAdjust };
-            const setAdj = (patch) => {
-              if (isGrid) updateTileAdjust(selectedTileIdx, patch);
-              else setStoryMediaAdjust((prev) => ({ ...prev, ...patch }));
-            };
 
             const mPos = storyLayout.positions?.media || { x: 0, y: 0 };
             const mFull = Boolean(storyLayout.mediaFullScreen);
             const mFit = storyLayout.mediaFit === 'contain' ? 'contain' : 'cover';
+
+            if (isFreeMulti) {
+              return (
+                <>
+                  {storySpriteGrid.tiles.map((tile, idx) => {
+                    const tAdj = { ...DEFAULT_ADJUST, ...(tile.adjust || {}) };
+                    const tPos = tile.pos || { x: 0, y: 0 };
+                    const tFull = Boolean(tile.fullScreen);
+                    const tWidth = Math.max(20, Math.min(100, Number(tile.widthPct) || 46));
+                    const tRadius = Number.isFinite(Number(tile.borderRadius)) ? Number(tile.borderRadius) : 16;
+                    const tZ = Number(tile.zOffset) || 0;
+                    const RATIO_MAP = {
+                      '1:1': '1 / 1',
+                      '4:5': '4 / 5',
+                      '9:16': '9 / 16',
+                      '16:9': '16 / 9',
+                      '4:3': '4 / 3'
+                    };
+                    const tAspect = tFull
+                      ? undefined
+                      : RATIO_MAP[tile.aspectRatio] || `${tile.sw} / ${tile.sh}`;
+                    const isSelected = idx === selectedTileIdx;
+                    return (
+                      <div
+                        key={tile.index ?? idx}
+                        onPointerDown={(e) => startTileDrag(idx, tile, e)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedTileIdx(idx);
+                          setShowMediaAdjust(true);
+                        }}
+                        className={
+                          tFull
+                            ? 'absolute inset-0 w-full h-full overflow-hidden bg-black cursor-pointer'
+                            : `absolute left-1/2 top-1/2 overflow-hidden bg-black/40 shadow-2xl cursor-grab active:cursor-grabbing touch-none transition-shadow ${
+                                isSelected ? 'ring-2 ring-accent shadow-accent/40' : 'ring-1 ring-white/25 hover:ring-white/60'
+                              }`
+                        }
+                        style={{
+                          width: tFull ? '100%' : `${tWidth}%`,
+                          aspectRatio: tAspect,
+                          borderRadius: tFull ? 0 : `${tRadius}px`,
+                          zIndex: tFull ? Math.max(1, getLayerZ('media') - 1) : getLayerZ('media') + tZ + (isSelected ? 2 : 0),
+                          transform: tFull
+                            ? undefined
+                            : `translate3d(calc(-50% + ${tPos.x}px), calc(-50% + ${tPos.y}px), 0)`
+                        }}
+                        title={`Drag to move Photo ${idx + 1} · Tap to resize & adjust`}
+                      >
+                        <div
+                          className="w-full h-full relative overflow-hidden"
+                          style={{
+                            transform: `translate(${tAdj.x}%, ${tAdj.y}%) scale(${tAdj.scale}) rotate(${tAdj.rotate}deg)`,
+                            transformOrigin: 'center center'
+                          }}
+                        >
+                          <img
+                            src={storyMediaUrl}
+                            alt={tile.name || `Photo ${idx + 1}`}
+                            draggable={false}
+                            style={getSpriteTileFrameStyle(storyMediaUrl, storySpriteGrid, tile)}
+                          />
+                        </div>
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/70 text-[9px] font-bold text-white leading-none pointer-events-none">
+                          {idx + 1}
+                        </span>
+                        {isSelected && (
+                          <div className="absolute top-1.5 right-1.5 flex items-center gap-1 z-20" onPointerDown={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => updateTileProps(idx, { fullScreen: !tFull })}
+                              className={`p-1 rounded-lg border cursor-pointer transition ${
+                                tFull ? 'bg-accent text-white border-accent' : 'bg-black/65 text-white border-white/20 hover:bg-black/85'
+                              }`}
+                              title={tFull ? 'Exit full screen for this photo' : 'Full screen this photo'}
+                            >
+                              {tFull ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowMediaAdjust(true)}
+                              className="p-1 rounded-lg bg-black/65 hover:bg-black/85 text-white border border-white/20 cursor-pointer"
+                              title="Resize & adjust this photo"
+                            >
+                              <Sliders className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </>
+              );
+            }
+
             return (
               <>
                 <div
@@ -2534,6 +3157,26 @@ export const CreateStatusModal = ({
             );
           })()}
 
+          {isLayerHidden('text') && (
+            <button
+              type="button"
+              onClick={() =>
+                setStoryLayout((prev) => ({
+                  ...prev,
+                  hiddenLayers: (prev.hiddenLayers || []).filter((k) => k !== 'text'),
+                  customLayers: (prev.customLayers || []).map((l) =>
+                    l.id === getItemLayerId('text') ? { ...l, hidden: false } : l
+                  )
+                }))
+              }
+              className="absolute bottom-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-950/50 hover:bg-slate-950/75 backdrop-blur-xl border border-white/15 text-white/85 hover:text-white text-[11px] font-medium flex items-center gap-1.5 cursor-pointer z-20 transition shadow-sm whitespace-nowrap"
+              title="Restore default typing area"
+            >
+              <Type className="w-3 h-3" />
+              <span>Show Type Area</span>
+            </button>
+          )}
+
           {!isLayerHidden('text') && (
           <div
             onClick={() => setSelectedTextId(null)}
@@ -2591,119 +3234,357 @@ export const CreateStatusModal = ({
             const isSel = selectedTextId === layer.id;
             const isEditing = editingTextId === layer.id;
             const fontObj = FONTS.find((f) => f.id === layer.font) || FONTS[0];
+            const boxStyle = layer.boxStyle || 'dark';
+            const BOX_CYCLE = ['none', 'dark', 'light', 'accent', 'outline'];
+            const boxStyleClass =
+              boxStyle === 'none'
+                ? 'bg-transparent'
+                : boxStyle === 'light'
+                ? 'bg-white/95 shadow-xl'
+                : boxStyle === 'accent'
+                ? 'bg-accent/90 shadow-xl'
+                : boxStyle === 'outline'
+                ? 'bg-transparent border-2 border-white shadow-lg'
+                : 'bg-black/55 backdrop-blur-md border border-white/15 shadow-xl';
+            const nextBoxStyle = BOX_CYCLE[(BOX_CYCLE.indexOf(boxStyle) + 1) % BOX_CYCLE.length];
+            const effectiveColor =
+              layer.textColor || (boxStyle === 'light' ? '#0f172a' : '#ffffff');
+            const flipBarBelow = (layer.y || 0) < -120;
+            const hasHighlight = Boolean(layer.highlightBg);
             return (
               <div
                 key={layer.id}
                 onPointerDown={(e) => {
-                  if (isEditing && e.target?.tagName === 'INPUT') return;
+                  if (isEditing && (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA')) return;
                   startExtraTextDrag(layer, e);
                 }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setSelectedTextId(layer.id);
+                  if (selectedTextId === layer.id && !isEditing) {
+                    setEditingTextId(layer.id);
+                  } else {
+                    setSelectedTextId(layer.id);
+                  }
                 }}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
                   setSelectedTextId(layer.id);
                   setEditingTextId(layer.id);
                 }}
-                className={`absolute left-1/2 top-1/2 min-w-[130px] max-w-[85%] px-3 py-2 rounded-xl cursor-grab active:cursor-grabbing touch-none transition ${
+                className={`absolute left-1/2 top-1/2 px-3 py-2 rounded-2xl cursor-grab active:cursor-grabbing touch-none transition ${boxStyleClass} ${
                   isSel
-                    ? 'ring-2 ring-white bg-black/45 backdrop-blur-sm shadow-xl'
-                    : 'hover:ring-1 hover:ring-white/40 bg-black/20'
+                    ? 'outline outline-1 outline-dashed outline-white/60 outline-offset-4'
+                    : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-white/30 hover:outline-offset-2'
                 }`}
                 style={{
+                  width: layer.boxWidth ? `${layer.boxWidth}px` : undefined,
+                  minWidth: '110px',
+                  maxWidth: '90%',
                   zIndex: getLayerZ(layer.id),
-                  transform: `translate3d(calc(-50% + ${layer.x || 0}px), calc(-50% + ${layer.y || 0}px), 0)`
+                  transform: `translate3d(calc(-50% + ${layer.x || 0}px), calc(-50% + ${layer.y || 0}px), 0)`,
+                  backgroundColor: layer.boxBgColor || undefined,
+                  borderStyle: layer.boxBorderStyle && layer.boxBorderStyle !== 'none' ? layer.boxBorderStyle : undefined,
+                  borderWidth: layer.boxBorderStyle && layer.boxBorderStyle !== 'none' ? '2px' : undefined,
+                  borderColor: layer.boxBorderStyle && layer.boxBorderStyle !== 'none' ? (layer.boxBorderColor || '#ffffff') : undefined
                 }}
               >
                 {isSel && (
-                  <div className="absolute -top-7 left-1/2 -translate-x-1/2 flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-black/80 backdrop-blur-md border border-white/20 shadow-lg z-[5]">
-                    <button
-                      type="button"
-                      onPointerDown={(e) => startExtraTextDrag(layer, e)}
-                      className="p-1 rounded text-white/90 hover:bg-white/20 cursor-grab active:cursor-grabbing touch-none"
-                      title="Drag to move anywhere"
-                    >
-                      <Move className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingTextId((prev) => (prev === layer.id ? null : layer.id));
-                      }}
-                      className={`p-1 rounded cursor-pointer transition ${
-                        isEditing ? 'bg-accent text-white' : 'text-white/90 hover:bg-white/20'
-                      }`}
-                      title={isEditing ? 'Done typing (drag mode)' : 'Edit text'}
-                    >
-                      <Type className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveToolbar('text');
-                      }}
-                      className="p-1 rounded bg-accent text-white shadow cursor-pointer"
-                      title="Style this text box"
-                    >
-                      <Sparkles className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRemoveTextLayer(layer.id);
-                      }}
-                      className="p-1 rounded bg-rose-600/90 hover:bg-rose-500 text-white shadow cursor-pointer"
-                      title="Delete text box"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
+                  <div
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.preventDefault()}
+                    className={`absolute left-1/2 -translate-x-1/2 ${
+                      flipBarBelow ? 'top-full mt-2' : 'bottom-full mb-2'
+                    } w-max max-w-[calc(100vw-2rem)] p-1 rounded-2xl bg-slate-950/90 backdrop-blur-2xl border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.55)] z-[20] space-y-1`}
+                  >
+                    {/* Row 1: Move · Edit · Align · Box · Style | Delete */}
+                    <div className="flex items-center justify-center gap-0.5 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onPointerDown={(e) => startExtraTextDrag(layer, e)}
+                        className="p-1.5 rounded-xl text-white/80 hover:text-white hover:bg-white/15 cursor-grab active:cursor-grabbing touch-none transition"
+                        title="Drag to move"
+                      >
+                        <Move className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingTextId((prev) => (prev === layer.id ? null : layer.id));
+                        }}
+                        className={`p-1.5 rounded-xl cursor-pointer transition ${
+                          isEditing ? 'bg-accent text-white' : 'text-white/80 hover:text-white hover:bg-white/15'
+                        }`}
+                        title={isEditing ? 'Done typing' : 'Edit text'}
+                      >
+                        <Type className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const ALIGN_CYCLE = ['center', 'left', 'right'];
+                          const nextAlign = ALIGN_CYCLE[(ALIGN_CYCLE.indexOf(layer.textAlign || 'center') + 1) % ALIGN_CYCLE.length];
+                          setStoryLayout((prev) => ({
+                            ...prev,
+                            textLayers: (prev.textLayers || []).map((t) =>
+                              t.id === layer.id ? { ...t, textAlign: nextAlign } : t
+                            )
+                          }));
+                        }}
+                        className="p-1.5 rounded-xl text-white/80 hover:text-white hover:bg-white/15 cursor-pointer transition"
+                        title={`Align: ${layer.textAlign || 'center'} (tap to cycle)`}
+                      >
+                        {layer.textAlign === 'left' ? (
+                          <AlignLeft className="w-3.5 h-3.5" />
+                        ) : layer.textAlign === 'right' ? (
+                          <AlignRight className="w-3.5 h-3.5" />
+                        ) : (
+                          <AlignCenter className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setStoryLayout((prev) => ({
+                            ...prev,
+                            textLayers: (prev.textLayers || []).map((t) =>
+                              t.id === layer.id
+                                ? {
+                                    ...t,
+                                    boxStyle: nextBoxStyle,
+                                    textColor:
+                                      nextBoxStyle === 'light' && (!t.textColor || t.textColor === '#ffffff')
+                                        ? '#0f172a'
+                                        : nextBoxStyle !== 'light' && t.textColor === '#0f172a'
+                                        ? '#ffffff'
+                                        : t.textColor
+                                  }
+                                : t
+                            )
+                          }));
+                        }}
+                        className={`p-1.5 rounded-xl cursor-pointer transition ${
+                          boxStyle !== 'none' ? 'text-white bg-white/15' : 'text-white/75 hover:text-white hover:bg-white/15'
+                        }`}
+                        title={`Box style: ${boxStyle} (tap to cycle)`}
+                      >
+                        <Square className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveToolbar('text');
+                        }}
+                        className={`p-1.5 rounded-xl cursor-pointer transition ${
+                          activeToolbar === 'text' ? 'bg-accent text-white' : 'text-white/80 hover:text-white hover:bg-white/15'
+                        }`}
+                        title="Full style panel (Colors, Gradients, Borders)"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-px h-3.5 bg-white/15 mx-0.5 shrink-0" aria-hidden="true" />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveTextLayer(layer.id);
+                        }}
+                        className="p-1.5 rounded-xl text-rose-300 hover:bg-rose-500/25 hover:text-rose-200 cursor-pointer transition"
+                        title="Delete text box"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Row 2: Size (A- 22 A+) | Highlight · Link */}
+                    <div className="flex items-center justify-center gap-0.5 pt-1 border-t border-white/10 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setStoryLayout((prev) => ({
+                            ...prev,
+                            textLayers: (prev.textLayers || []).map((t) =>
+                              t.id === layer.id
+                                ? { ...t, fontSize: Math.max(12, (t.fontSize || 22) - 2) }
+                                : t
+                            )
+                          }));
+                        }}
+                        className="px-2 py-1 rounded-lg text-[10px] font-bold text-white/85 hover:text-white hover:bg-white/15 cursor-pointer transition"
+                        title="Decrease text size"
+                      >
+                        A-
+                      </button>
+                      <span className="text-[10px] font-mono text-white/60 min-w-[24px] text-center select-none">
+                        {layer.fontSize || 22}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setStoryLayout((prev) => ({
+                            ...prev,
+                            textLayers: (prev.textLayers || []).map((t) =>
+                              t.id === layer.id
+                                ? { ...t, fontSize: Math.min(64, (t.fontSize || 22) + 2) }
+                                : t
+                            )
+                          }));
+                        }}
+                        className="px-2 py-1 rounded-lg text-[10px] font-bold text-white/85 hover:text-white hover:bg-white/15 cursor-pointer transition"
+                        title="Increase text size"
+                      >
+                        A+
+                      </button>
+                      <span className="w-px h-3.5 bg-white/15 mx-1 shrink-0" aria-hidden="true" />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const HL_CYCLE = ['', '#fde047', '#86efac', '#7dd3fc', '#f9a8d4'];
+                          const nextHl = HL_CYCLE[(HL_CYCLE.indexOf(layer.highlightBg || '') + 1) % HL_CYCLE.length];
+                          setStoryLayout((prev) => ({
+                            ...prev,
+                            textLayers: (prev.textLayers || []).map((t) =>
+                              t.id === layer.id ? { ...t, highlightBg: nextHl } : t
+                            )
+                          }));
+                        }}
+                        className={`p-1.5 rounded-lg cursor-pointer transition ${
+                          hasHighlight ? 'bg-accent text-white' : 'text-white/80 hover:text-white hover:bg-white/15'
+                        }`}
+                        title="Highlight text (tap to cycle colors)"
+                      >
+                        <Highlighter className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setLinkInputOpenId((prev) => (prev === layer.id ? null : layer.id));
+                        }}
+                        className={`p-1.5 rounded-lg cursor-pointer transition ${
+                          layer.linkUrl ? 'bg-accent text-white' : 'text-white/80 hover:text-white hover:bg-white/15'
+                        }`}
+                        title={layer.linkUrl ? `Linked: ${layer.linkUrl}` : 'Attach clickable link'}
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {linkInputOpenId === layer.id && (
+                      <div className="flex items-center gap-1 pt-1 border-t border-white/10">
+                        <input
+                          type="url"
+                          value={layer.linkUrl || ''}
+                          onChange={(e) =>
+                            setStoryLayout((prev) => ({
+                              ...prev,
+                              textLayers: (prev.textLayers || []).map((t) =>
+                                t.id === layer.id ? { ...t, linkUrl: e.target.value } : t
+                              )
+                            }))
+                          }
+                          placeholder="https://example.com"
+                          className="flex-1 min-w-[130px] px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-[10px] text-white placeholder-white/40 outline-none focus:border-accent"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setLinkInputOpenId(null)}
+                          className="px-2 py-1 rounded-lg bg-accent text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
-                <input
-                  type="text"
-                  value={layer.text}
-                  readOnly={!isEditing}
-                  autoFocus={isEditing}
-                  onFocus={() => {
-                    if (layer.text === 'Tap to edit') {
-                      setStoryLayout((prev) => ({
-                        ...prev,
-                        textLayers: (prev.textLayers || []).map((t) =>
-                          t.id === layer.id ? { ...t, text: '' } : t
-                        )
-                      }));
-                    }
-                  }}
-                  onBlur={() => {
-                    if (editingTextId === layer.id) setEditingTextId(null);
-                  }}
-                  onChange={(e) =>
-                    setStoryLayout((prev) => ({
-                      ...prev,
-                      textLayers: (prev.textLayers || []).map((t) =>
-                        t.id === layer.id ? { ...t, text: e.target.value } : t
-                      )
-                    }))
-                  }
-                  placeholder={isEditing ? 'Type your text...' : 'Double-tap to edit'}
-                  className={`w-full bg-transparent text-center outline-none placeholder-white/50 ${
-                    isEditing ? 'cursor-text select-text' : 'cursor-grab active:cursor-grabbing select-none pointer-events-none'
-                  } ${fontObj.class}`}
-                  style={{
-                    fontSize: `${layer.fontSize || 22}px`,
-                    ...getStoryTextStyle({
-                      textColor: layer.textColor || '#ffffff',
-                      textGradient: layer.textGradient || '',
-                      bold: Boolean(layer.bold),
-                      italic: Boolean(layer.italic)
-                    })
-                  }}
-                />
+
+                {/* Draggable bottom-right corner resize handle (selected box only) */}
+                {isSel && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => startResizeTextBox(layer, e)}
+                    className="absolute -bottom-2 -right-2 w-5 h-5 rounded-md bg-white text-slate-950 border border-slate-300 shadow-lg flex items-center justify-center cursor-nwse-resize touch-none z-[15]"
+                    title="Drag corner to resize box width"
+                    aria-label="Resize text box"
+                  >
+                    <Maximize2 className="w-3 h-3 rotate-90" />
+                  </button>
+                )}
+                {isEditing ? (
+                  <div
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-full"
+                  >
+                    <StoryRichTextEditor
+                      value={layer.text === 'Tap to edit' ? '' : (layer.text || '')}
+                      onChange={(html) =>
+                        setStoryLayout((prev) => ({
+                          ...prev,
+                          textLayers: (prev.textLayers || []).map((t) =>
+                            t.id === layer.id ? { ...t, text: html } : t
+                          )
+                        }))
+                      }
+                      maxLength={500}
+                      showToolbar={true}
+                      placeholder="Type your text... (select to style)"
+                      fontClass={fontObj.class}
+                      isCompact={true}
+                      minHeight="28px"
+                      containerStyle={{
+                        fontSize: `${layer.fontSize || 22}px`,
+                        textAlign: layer.textAlign || 'center',
+                        backgroundColor: layer.highlightBg || undefined,
+                        borderRadius: layer.highlightBg ? '6px' : undefined,
+                        padding: layer.highlightBg ? '0 4px' : undefined,
+                        ...getStoryTextStyle({
+                          textColor: layer.highlightBg ? '#0f172a' : effectiveColor,
+                          textGradient: layer.highlightBg ? '' : (layer.textGradient || ''),
+                          bold: Boolean(layer.bold),
+                          italic: Boolean(layer.italic)
+                        })
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div
+                    className={`w-full leading-snug break-words [overflow-wrap:anywhere] select-none cursor-grab active:cursor-grabbing ${
+                      layer.textAlign === 'left'
+                        ? 'text-left'
+                        : layer.textAlign === 'right'
+                        ? 'text-right'
+                        : 'text-center'
+                    } ${fontObj.class}`}
+                    style={{
+                      fontSize: `${layer.fontSize || 22}px`,
+                      minHeight: '1.35em',
+                      backgroundColor: layer.highlightBg || undefined,
+                      borderRadius: layer.highlightBg ? '6px' : undefined,
+                      padding: layer.highlightBg ? '0 4px' : undefined,
+                      ...getStoryTextStyle({
+                        textColor: layer.highlightBg ? '#0f172a' : effectiveColor,
+                        textGradient: layer.highlightBg ? '' : (layer.textGradient || ''),
+                        bold: Boolean(layer.bold),
+                        italic: Boolean(layer.italic)
+                      })
+                    }}
+                  >
+                    {!isHtmlEmpty(layer.text) ? (
+                      <span dangerouslySetInnerHTML={{ __html: autolinkStoryHtml(layer.text) }} />
+                    ) : (
+                      <span className={boxStyle === 'light' ? 'text-slate-500' : 'text-white/55'}>
+                        Tap to edit
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -2727,7 +3608,7 @@ export const CreateStatusModal = ({
                   >
                     <Move className="w-3 h-3" />
                   </button>
-                  <Vote className="w-4 h-4 text-purple-300" />
+                  <Vote className="w-4 h-4 text-accent" />
                   <span>Status Poll</span>
                 </div>
                 <button
@@ -2816,8 +3697,24 @@ export const CreateStatusModal = ({
               </div>
             );
           })()}
-          {/* Top-level Movable Floating Media Adjust Panel (never clipped, sliders never hijacked!) */}
-          {storyMediaUrl && showMediaAdjust && (() => {
+          {/* Top-level Movable Floating Media Adjust Panel (collapsible so content stays visible) */}
+          {storyMediaUrl && showMediaAdjust && showFormattingToolbars && (() => {
+            if (mediaAdjustMinimized) {
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMediaAdjustMinimized(false);
+                  }}
+                  className="absolute bottom-20 right-3 z-[90] h-8 px-3 rounded-full bg-slate-950/85 hover:bg-slate-900 backdrop-blur-xl border border-white/20 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-2xl cursor-pointer pointer-events-auto"
+                  title="Show Adjust Media controls"
+                >
+                  <Eye className="w-3.5 h-3.5 text-accent" />
+                  <span>Show Controls</span>
+                </button>
+              );
+            }
             const isGrid = storyMediaType === 'image-grid' && storySpriteGrid?.tiles?.length > 1;
             const activeTile = isGrid ? storySpriteGrid.tiles[selectedTileIdx] || storySpriteGrid.tiles[0] : null;
             const activeAdj = isGrid
@@ -2872,7 +3769,19 @@ export const CreateStatusModal = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => setShowMediaAdjust(false)}
+                      onClick={() => setMediaAdjustMinimized(true)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/85 text-[10px] font-semibold cursor-pointer"
+                      title="Hide controls to view full story"
+                    >
+                      <EyeOff className="w-3 h-3" />
+                      <span>Hide</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMediaAdjustMinimized(false);
+                        setShowMediaAdjust(false);
+                      }}
                       className="p-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/85 cursor-pointer"
                       title="Close adjust panel"
                     >
@@ -2882,21 +3791,225 @@ export const CreateStatusModal = ({
                 </div>
 
                 {isGrid && (
-                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1 border-b border-white/10" onPointerDown={(e) => e.stopPropagation()}>
-                    {storySpriteGrid.tiles.map((_, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setSelectedTileIdx(idx)}
-                        className={`px-2 py-0.5 rounded-md font-bold shrink-0 cursor-pointer ${
-                          idx === selectedTileIdx
-                            ? 'bg-accent text-white'
-                            : 'bg-white/10 text-white/70 hover:bg-white/20'
-                        }`}
-                      >
-                        Photo {idx + 1}
-                      </button>
-                    ))}
+                  <div className="space-y-1.5 pb-1.5 border-b border-white/10" onPointerDown={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                        {storySpriteGrid.tiles.map((_, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setSelectedTileIdx(idx)}
+                            className={`px-2 py-0.5 rounded-md font-bold shrink-0 cursor-pointer ${
+                              idx === selectedTileIdx
+                                ? 'bg-accent text-white'
+                                : 'bg-white/10 text-white/70 hover:bg-white/20'
+                            }`}
+                          >
+                            Photo {idx + 1}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStorySpriteGrid((prev) => ({
+                              ...prev,
+                              layoutMode: prev?.layoutMode === 'free' ? 'grid' : 'free'
+                            }))
+                          }
+                          className={`px-2 py-0.5 rounded-md font-bold cursor-pointer border ${
+                            storySpriteGrid.layoutMode === 'free'
+                              ? 'bg-accent text-white border-accent'
+                              : 'bg-white/10 text-white/80 border-white/15 hover:bg-white/20'
+                          }`}
+                          title="Switch between free movable photos and grid"
+                        >
+                          {storySpriteGrid.layoutMode === 'free' ? 'Free Move' : 'Grid'}
+                        </button>
+                        {storySpriteGrid.layoutMode === 'free' && activeTile && (
+                          <button
+                            type="button"
+                            onClick={() => updateTileProps(selectedTileIdx, { fullScreen: !activeTile.fullScreen })}
+                            className={`px-2 py-0.5 rounded-md font-bold cursor-pointer border ${
+                              activeTile.fullScreen
+                                ? 'bg-accent text-white border-accent'
+                                : 'bg-white/10 text-white/80 border-white/15 hover:bg-white/20'
+                            }`}
+                            title="Toggle full-screen for this photo"
+                          >
+                            {activeTile.fullScreen ? 'Card' : 'Full'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {storySpriteGrid.layoutMode === 'free' && activeTile && !activeTile.fullScreen && (
+                      <div className="space-y-2 pt-1">
+                        {/* Quick Layout Presets */}
+                        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                          <span className="text-[9px] font-bold uppercase tracking-wider text-white/55 shrink-0 mr-0.5">Layout:</span>
+                          {[
+                            { id: 'side', label: 'Side' },
+                            { id: 'stack', label: 'Stack' },
+                            { id: 'collage', label: 'Collage' },
+                            { id: 'diagonal', label: 'Cascade' }
+                          ].map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => {
+                                setStorySpriteGrid((prev) => {
+                                  if (!prev?.tiles?.length) return prev;
+                                  const n = prev.tiles.length;
+                                  const nextTiles = prev.tiles.map((t, i) => {
+                                    if (preset.id === 'side') {
+                                      const cols = Math.min(n, 3);
+                                      const col = i % cols;
+                                      const row = Math.floor(i / cols);
+                                      const rows = Math.ceil(n / cols);
+                                      return {
+                                        ...t,
+                                        fullScreen: false,
+                                        widthPct: cols === 2 ? 46 : 31,
+                                        pos: {
+                                          x: Math.round((col - (cols - 1) / 2) * (cols === 2 ? 155 : 108)),
+                                          y: Math.round((row - (rows - 1) / 2) * 145)
+                                        },
+                                        zOffset: i
+                                      };
+                                    }
+                                    if (preset.id === 'stack') {
+                                      return {
+                                        ...t,
+                                        fullScreen: false,
+                                        widthPct: 72,
+                                        aspectRatio: '16:9',
+                                        pos: { x: 0, y: Math.round((i - (n - 1) / 2) * 135) },
+                                        zOffset: i
+                                      };
+                                    }
+                                    if (preset.id === 'collage') {
+                                      return {
+                                        ...t,
+                                        fullScreen: i === 0,
+                                        widthPct: i === 0 ? 100 : 44,
+                                        aspectRatio: i === 0 ? 'original' : '1:1',
+                                        pos: i === 0 ? { x: 0, y: 0 } : { x: (i % 2 === 1 ? -75 : 75), y: 95 - Math.floor((i - 1) / 2) * 95 },
+                                        zOffset: i
+                                      };
+                                    }
+                                    // diagonal cascade
+                                    return {
+                                      ...t,
+                                      fullScreen: false,
+                                      widthPct: 50,
+                                      aspectRatio: '4:5',
+                                      pos: {
+                                        x: Math.round((i - (n - 1) / 2) * 44),
+                                        y: Math.round((i - (n - 1) / 2) * 52)
+                                      },
+                                      zOffset: i
+                                    };
+                                  });
+                                  return { ...prev, layoutMode: 'free', tiles: nextTiles };
+                                });
+                              }}
+                              className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/85 border border-white/10 text-[10px] font-semibold shrink-0 cursor-pointer"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Individual Photo Ratio Selector */}
+                        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                          <span className="text-[9px] font-bold uppercase tracking-wider text-white/55 shrink-0 mr-0.5">Ratio:</span>
+                          {[
+                            { id: 'original', label: 'Orig' },
+                            { id: '1:1', label: '1:1' },
+                            { id: '4:5', label: '4:5' },
+                            { id: '9:16', label: '9:16' },
+                            { id: '4:3', label: '4:3' },
+                            { id: '16:9', label: '16:9' }
+                          ].map((r) => {
+                            const curRatio = activeTile.aspectRatio || 'original';
+                            return (
+                              <button
+                                key={r.id}
+                                type="button"
+                                onClick={() => updateTileProps(selectedTileIdx, { aspectRatio: r.id })}
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 cursor-pointer border ${
+                                  curRatio === r.id
+                                    ? 'bg-accent text-white border-accent'
+                                    : 'bg-white/10 text-white/75 border-white/10 hover:bg-white/20'
+                                }`}
+                              >
+                                {r.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Box Width & Corner Radius + Layer Order */}
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="block space-y-0.5">
+                            <span className="flex justify-between text-white/80">
+                              <span>Box Width</span>
+                              <span>{Math.round(Number(activeTile.widthPct) || 46)}%</span>
+                            </span>
+                            <input
+                              type="range"
+                              min="20"
+                              max="100"
+                              step="1"
+                              value={Math.round(Number(activeTile.widthPct) || 46)}
+                              onChange={(e) => updateTileProps(selectedTileIdx, { widthPct: Number(e.target.value) })}
+                              className="w-full cursor-pointer"
+                              style={{ accentColor: 'var(--primary)' }}
+                            />
+                          </label>
+                          <label className="block space-y-0.5">
+                            <span className="flex justify-between text-white/80">
+                              <span>Radius</span>
+                              <span>{Number.isFinite(Number(activeTile.borderRadius)) ? Number(activeTile.borderRadius) : 16}px</span>
+                            </span>
+                            <input
+                              type="range"
+                              min="0"
+                              max="36"
+                              step="2"
+                              value={Number.isFinite(Number(activeTile.borderRadius)) ? Number(activeTile.borderRadius) : 16}
+                              onChange={(e) => updateTileProps(selectedTileIdx, { borderRadius: Number(e.target.value) })}
+                              className="w-full cursor-pointer"
+                              style={{ accentColor: 'var(--primary)' }}
+                            />
+                          </label>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[10px] text-white/65">Photo {selectedTileIdx + 1} Layer Order</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => updateTileProps(selectedTileIdx, { zOffset: Math.max(-5, (Number(activeTile.zOffset) || 0) - 1) })}
+                              className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer"
+                              title="Send backward"
+                            >
+                              <ArrowDown className="w-3 h-3" /><span>Back</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateTileProps(selectedTileIdx, { zOffset: Math.min(20, (Number(activeTile.zOffset) || 0) + 1) })}
+                              className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer"
+                              title="Bring forward"
+                            >
+                              <ArrowUp className="w-3 h-3" /><span>Front</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -2994,57 +4107,82 @@ export const CreateStatusModal = ({
           })()}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/15 relative z-[70] select-none">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {businessId ? (
-              <div className="flex items-center space-x-1.5 px-2.5 py-1 bg-black/40 rounded-xl text-white text-xs font-medium border border-white/20">
-                <Users className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                <select
-                  value={bizVisibility}
-                  onChange={(e) => setBizVisibility(e.target.value)}
-                  className="bg-transparent text-white text-xs font-medium focus:outline-none cursor-pointer"
-                >
-                  <option value="only_customers" className="bg-slate-900 text-white">Only Customers</option>
-                  <option value="customers_and_staff" className="bg-slate-900 text-white">Customers &amp; Staff</option>
-                  <option value="staff" className="bg-slate-900 text-white">Staff Only</option>
-                  <option value="public" className="bg-slate-900 text-white">Public (All)</option>
-                </select>
-              </div>
+        {/* Bottom Studio Dock — cohesive frosted glass pills matching top bar */}
+        <div className="flex items-center justify-between gap-2 pt-2.5 pb-[env(safe-area-inset-bottom)] relative z-[70] select-none min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {isOfficial ? (
+              <label className="h-9 flex items-center gap-1.5 px-3 bg-slate-950/45 backdrop-blur-xl rounded-full text-white/90 text-xs font-medium border border-white/15 shadow-sm min-w-0" title="Publisher name shown on the official story">
+                <Sparkles className="w-3.5 h-3.5 text-white/80 shrink-0" />
+                <input
+                  type="text"
+                  value={officialAuthorName}
+                  onChange={(e) => setOfficialAuthorName(e.target.value)}
+                  placeholder="PulseChat"
+                  maxLength={40}
+                  className="bg-transparent text-white placeholder-white/45 text-xs font-semibold outline-none w-[92px] sm:w-[110px]"
+                  aria-label="Official publisher name"
+                />
+              </label>
+            ) : businessId ? (
+              <>
+                <div className="h-9 flex items-center gap-1.5 px-3 bg-slate-950/45 backdrop-blur-xl rounded-full text-white/90 text-xs font-medium border border-white/15 shadow-sm min-w-0">
+                  <Users className="w-3.5 h-3.5 text-white/80 shrink-0" />
+                  <select
+                    value={bizVisibility}
+                    onChange={(e) => setBizVisibility(e.target.value)}
+                    className="bg-transparent text-white text-xs font-medium focus:outline-none cursor-pointer truncate max-w-[90px] sm:max-w-[120px]"
+                  >
+                    <option value="only_customers" className="bg-slate-900 text-white">Customers</option>
+                    <option value="customers_and_staff" className="bg-slate-900 text-white">All Members</option>
+                    <option value="staff" className="bg-slate-900 text-white">Staff Only</option>
+                    <option value="public" className="bg-slate-900 text-white">Public</option>
+                  </select>
+                </div>
+                <input
+                  type="text"
+                  value={bizOfferBadge}
+                  onChange={(e) => setBizOfferBadge(e.target.value)}
+                  placeholder="Badge (e.g. 20% OFF)"
+                  maxLength={24}
+                  className="hidden sm:block h-9 px-3 bg-slate-950/45 backdrop-blur-xl rounded-full text-white placeholder-white/45 text-[11px] font-medium border border-white/15 outline-none w-[124px]"
+                  aria-label="Business offer badge"
+                />
+              </>
             ) : (
               <button
                 type="button"
                 onClick={() => setPrivacySheetOpen(true)}
-                className="flex items-center space-x-1.5 px-3 py-1.5 bg-black/35 hover:bg-black/50 rounded-xl text-white text-xs font-medium border border-white/20 transition cursor-pointer active:scale-95 shadow-sm"
+                className="h-9 flex items-center gap-1.5 px-3 bg-slate-950/45 hover:bg-slate-950/65 backdrop-blur-xl rounded-full text-white/90 hover:text-white text-xs font-medium border border-white/15 transition cursor-pointer active:scale-95 shadow-sm min-w-0"
               >
                 {audience === 'everyone' ? (
-                  <Globe className="w-3.5 h-3.5 text-indigo-300" />
+                  <Globe className="w-3.5 h-3.5 text-white/80 shrink-0" />
                 ) : audience === 'custom' ? (
-                  <Lock className="w-3.5 h-3.5 text-amber-300" />
+                  <Lock className="w-3.5 h-3.5 text-white/80 shrink-0" />
                 ) : (
-                  <Users className="w-3.5 h-3.5 text-emerald-300" />
+                  <Users className="w-3.5 h-3.5 text-white/80 shrink-0" />
                 )}
-                <span className="truncate max-w-[140px]">{privacyLabel}</span>
+                <span className="truncate max-w-[130px] sm:max-w-[160px]">{privacyLabel}</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={() => setLifeSheetOpen(true)}
-              className="flex items-center space-x-1.5 px-2.5 py-1.5 bg-black/35 hover:bg-black/50 rounded-xl text-white text-xs font-medium border border-white/20 transition cursor-pointer active:scale-95 shadow-sm"
+              className="h-9 flex items-center gap-1.5 px-3 bg-slate-950/45 hover:bg-slate-950/65 backdrop-blur-xl rounded-full text-white/90 hover:text-white text-xs font-medium border border-white/15 transition cursor-pointer active:scale-95 shadow-sm shrink-0 whitespace-nowrap"
               title="Set how long this story stays visible"
             >
               {lifeMode === 'forever' ? (
-                <InfinityIcon className="w-3.5 h-3.5 text-fuchsia-300" />
+                <InfinityIcon className="w-3.5 h-3.5 text-white/80 shrink-0" />
               ) : lifeMode === 'custom' ? (
-                <Calendar className="w-3.5 h-3.5 text-amber-300" />
+                <Calendar className="w-3.5 h-3.5 text-white/80 shrink-0" />
               ) : (
-                <Clock className="w-3.5 h-3.5 text-sky-300" />
+                <Clock className="w-3.5 h-3.5 text-white/80 shrink-0" />
               )}
               <span>
                 {lifeMode === 'forever'
-                  ? 'Until Deleted'
+                  ? 'Forever'
                   : lifeMode === 'custom'
-                  ? 'Custom Date'
+                  ? 'Custom'
                   : '24h'}
               </span>
             </button>
@@ -3054,13 +4192,13 @@ export const CreateStatusModal = ({
             type="button"
             onClick={handlePublish}
             disabled={loading || publishInFlightRef.current || !canPublish}
-            className={`flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 text-white font-bold text-xs rounded-full shadow-lg shadow-indigo-950/40 border border-white/20 transition shrink-0 ${
+            className={`h-9 flex items-center gap-1.5 px-4 bg-accent bg-accent-hover text-white font-semibold text-xs rounded-full shadow-md border border-white/20 transition shrink-0 whitespace-nowrap ${
               loading || publishInFlightRef.current || !canPublish
-                ? 'opacity-40 cursor-not-allowed pointer-events-none'
-                : 'hover:brightness-110 active:scale-95 cursor-pointer'
+                ? 'opacity-45 cursor-not-allowed pointer-events-none'
+                : 'active:scale-95 cursor-pointer'
             }`}
           >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             <span>{loading ? 'Sharing...' : 'Share Story'}</span>
           </button>
         </div>
@@ -3139,7 +4277,7 @@ export const CreateStatusModal = ({
                         value={customExpiresAt}
                         min={formatLocalDateTimeInput(new Date(Date.now() + 5 * 60 * 1000))}
                         onChange={(e) => setCustomExpiresAt(e.target.value)}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-accent"
                       />
                     </div>
                   )}
@@ -3347,7 +4485,7 @@ export const CreateStatusModal = ({
                   placeholder="Search contacts..."
                   value={contactSearchQuery}
                   onChange={(e) => setContactSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 outline-none focus:border-indigo-500"
+                  className="w-full pl-9 pr-3 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 outline-none focus:border-accent"
                 />
               </div>
 
@@ -3443,13 +4581,24 @@ export const CreateStatusModal = ({
         }}
       />
 
+      <VideoTrimCropModal
+        isOpen={Boolean(videoTrimFile)}
+        file={videoTrimFile}
+        isOfficial={isOfficial}
+        maxDurationSeconds={isOfficial ? 0 : (featureFlags?.maxVideoDurationSeconds ?? 60)}
+        defaultAspect="9:16"
+        title="Trim & Crop Story Video"
+        onCancel={() => setVideoTrimFile(null)}
+        onConfirm={handleStoryVideoConfirmed}
+      />
+
       <ImageCropModal
         isOpen={cropState.isOpen}
         onClose={closeCropModal}
         imageSrc={cropState.src}
         initialAspectRatio="9:16"
         token={token}
-        uploadEndpoint="/api/users/upload"
+        uploadEndpoint={`/api/users/upload?scope=${storyMode}`}
         title={cropState.title}
         onCropComplete={(resultUrl) => {
           if (!resultUrl) {

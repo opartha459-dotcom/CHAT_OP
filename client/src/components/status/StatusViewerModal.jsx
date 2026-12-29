@@ -29,10 +29,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
+import { useFeatureFlags, getMentionCapsuleClasses } from '../../context/FeatureFlagsContext';
 import { Avatar } from '../common/Avatar';
 import { StoryRing } from '../common/StoryRing';
 import { getStoryTextStyle } from '../../utils/storyStyles';
-import { autolinkStoryHtml, getPlainTextFromHtml } from '../../utils/storyRichText';
+import { autolinkStoryHtml, getPlainTextFromHtml, injectMentionCapsulesHtml } from '../../utils/storyRichText';
 import { getSpriteTileFrameStyle } from '../../utils/imageSpritePacker';
 import { parseCssImageUrl } from '../common/ImageCropModal';
 import {
@@ -56,6 +57,7 @@ export const StatusViewerModal = ({
 }) => {
   const { user: currentUser, token } = useAuth();
   const { socket } = useSocket();
+  const { mentionCapsuleConfig } = useFeatureFlags();
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [activeStatus, setActiveStatus] = useState(null);
@@ -105,6 +107,11 @@ export const StatusViewerModal = ({
   const currentUserId = currentUser?._id?.toString();
   const isMine = Boolean(authorUserId && currentUserId && authorUserId === currentUserId);
   const isOwnerOrAdmin = isMine || Boolean(currentUser?.role === 'admin' && (activeStatus?.isAdminStory || statusGroup?.isOfficial));
+  const viewerIsOfficial = Boolean(
+    activeStatus?.isAdminStory ||
+    statusGroup?.user?.isOfficial ||
+    (statusGroup?.user?.nickname || '').toLowerCase().includes('pulsechat')
+  );
 
   // Floating reaction particle spawner.
   const spawnFloatingReaction = (emoji) => {
@@ -1190,9 +1197,9 @@ export const StatusViewerModal = ({
               size="sm"
               hasStatus={true}
               hasUnviewed={true}
-              isOfficial={Boolean(activeStatus?.isAdminStory || statusGroup.user?.isOfficial || (statusGroup.user?.nickname || '').toLowerCase().includes('pulsechat'))}
+              isOfficial={viewerIsOfficial}
             >
-              {Boolean(activeStatus?.isAdminStory || statusGroup.user?.isOfficial || (statusGroup.user?.nickname || '').toLowerCase().includes('pulsechat')) ? (
+              {viewerIsOfficial ? (
                 <img
                   src={
                     (activeStatus?.officialAuthorAvatar && !activeStatus.officialAuthorAvatar.includes('1618005182384'))
@@ -1356,8 +1363,69 @@ export const StatusViewerModal = ({
             activeStatus.hasPoll && poll ? 'justify-between gap-2' : 'justify-center space-y-3'
           }`}
         >
-          {/* Media Display (Full-Screen or Card, Portrait/Landscape Images & Videos) */}
-          {activeStatus.mediaUrl && !isViewerHidden('media') && (
+          {/* Media Display (Full-Screen, Free Multi-Photo, Grid, or Single Card) */}
+          {activeStatus.mediaUrl && !isViewerHidden('media') && hasSpriteGrid && activeStatus.spriteGrid?.layoutMode === 'free' ? (
+            <>
+              {activeStatus.spriteGrid.tiles.map((tile, idx) => {
+                const tAdj = tile.adjust || {};
+                const hasAdj = tAdj.scale !== 1 || tAdj.x || tAdj.y || tAdj.rotate;
+                const tPos = tile.pos || { x: 0, y: 0 };
+                const tFull = Boolean(tile.fullScreen);
+                const tWidth = Math.max(20, Math.min(100, Number(tile.widthPct) || 46));
+                const tRadius = Number.isFinite(Number(tile.borderRadius)) ? Number(tile.borderRadius) : 16;
+                const tZ = Number(tile.zOffset) || 0;
+                const RATIO_MAP = {
+                  '1:1': '1 / 1',
+                  '4:5': '4 / 5',
+                  '9:16': '9 / 16',
+                  '16:9': '16 / 9',
+                  '4:3': '4 / 3'
+                };
+                const tAspect = tFull
+                  ? undefined
+                  : RATIO_MAP[tile.aspectRatio] || `${tile.sw} / ${tile.sh}`;
+                return (
+                  <div
+                    key={tile.index ?? idx}
+                    className={
+                      tFull
+                        ? 'absolute inset-0 w-full h-full overflow-hidden pointer-events-none'
+                        : 'absolute left-1/2 top-1/2 overflow-hidden shadow-2xl pointer-events-none bg-black/30'
+                    }
+                    style={{
+                      width: tFull ? '100%' : `${tWidth}%`,
+                      aspectRatio: tAspect,
+                      borderRadius: tFull ? 0 : `${tRadius}px`,
+                      zIndex: tFull ? Math.max(1, getViewerZ('media') - 1) : getViewerZ('media') + tZ,
+                      transform: tFull
+                        ? undefined
+                        : `translate3d(calc(-50% + ${tPos.x || 0}px), calc(-50% + ${tPos.y || 0}px), 0)`
+                    }}
+                  >
+                    <div
+                      className="w-full h-full relative"
+                      style={
+                        hasAdj
+                          ? {
+                              transform: `translate(${tAdj.x || 0}%, ${tAdj.y || 0}%) scale(${tAdj.scale || 1}) rotate(${tAdj.rotate || 0}deg)`,
+                              transformOrigin: 'center center'
+                            }
+                          : undefined
+                      }
+                    >
+                      <img
+                        src={activeStatus.mediaUrl}
+                        alt={tile.name || `Story photo ${idx + 1}`}
+                        draggable={false}
+                        style={getSpriteTileFrameStyle(activeStatus.mediaUrl, activeStatus.spriteGrid, tile)}
+                        onError={() => setMediaError(true)}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </>
+          ) : activeStatus.mediaUrl && !isViewerHidden('media') && (
             <div
               className={
                 mediaFull
@@ -1582,7 +1650,11 @@ export const StatusViewerModal = ({
                       : 'select-text'
                   }`}
                   dangerouslySetInnerHTML={{
-                    __html: autolinkStoryHtml(activeStatus.text)
+                    __html: injectMentionCapsulesHtml(
+                      autolinkStoryHtml(activeStatus.text),
+                      mentionCapsuleConfig,
+                      getMentionCapsuleClasses
+                    )
                   }}
                 />
 
@@ -1599,7 +1671,7 @@ export const StatusViewerModal = ({
                     className={`mt-2.5 px-4 py-1.5 rounded-full text-xs font-bold flex items-center space-x-1.5 shadow-xl transition transform active:scale-95 z-30 cursor-pointer ${
                       isTextExpanded
                         ? 'bg-white/20 hover:bg-white/30 text-white border border-white/30 backdrop-blur-md'
-                        : 'bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white border border-white/30'
+                        : 'bg-accent bg-accent-hover text-white border border-white/25'
                     }`}
                   >
                     <span>{isTextExpanded ? 'Read Less' : 'Read More'}</span>
@@ -1621,23 +1693,87 @@ export const StatusViewerModal = ({
                     : layer.font === 'mono'
                     ? 'font-mono'
                     : 'font-sans';
+                const boxCls =
+                  layer.boxStyle === 'dark'
+                    ? 'bg-black/55 backdrop-blur-md border border-white/15 shadow-xl px-3 py-1.5 rounded-2xl'
+                    : layer.boxStyle === 'light'
+                    ? 'bg-white/95 shadow-xl px-3 py-1.5 rounded-2xl'
+                    : layer.boxStyle === 'accent'
+                    ? 'bg-accent/90 shadow-xl px-3 py-1.5 rounded-2xl'
+                    : layer.boxStyle === 'outline'
+                    ? 'border-2 border-white shadow-lg px-3 py-1.5 rounded-2xl'
+                    : 'px-2 py-1';
+                const safeLink =
+                  layer.linkUrl && /^https?:\/\//i.test(layer.linkUrl.trim())
+                    ? layer.linkUrl.trim()
+                    : '';
+                const hasHtmlTags = /<[a-z][\s\S]*>/i.test(layer.text || '');
+                const textInner = (
+                  <span
+                    style={
+                      layer.highlightBg
+                        ? { backgroundColor: layer.highlightBg, color: '#0f172a', borderRadius: '6px', padding: '1px 5px' }
+                        : undefined
+                    }
+                  >
+                    {hasHtmlTags || (layer.text || '').includes('@') ? (
+                      <span
+                        dangerouslySetInnerHTML={{
+                          __html: injectMentionCapsulesHtml(
+                            autolinkStoryHtml(layer.text),
+                            mentionCapsuleConfig,
+                            getMentionCapsuleClasses
+                          )
+                        }}
+                      />
+                    ) : (
+                      layer.text
+                    )}
+                  </span>
+                );
                 return (
                   <div
                     key={layer.id || layer.text}
-                    className={`absolute left-1/2 top-1/2 max-w-[85%] text-center pointer-events-none px-2 py-1 break-words ${fontCls}`}
+                    className={`absolute left-1/2 top-1/2 whitespace-pre-wrap leading-snug break-words [overflow-wrap:anywhere] ${
+                      layer.textAlign === 'left'
+                        ? 'text-left'
+                        : layer.textAlign === 'right'
+                        ? 'text-right'
+                        : 'text-center'
+                    } ${
+                      safeLink ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
+                    } ${boxCls} ${fontCls}`}
                     style={{
+                      width: layer.boxWidth ? `${layer.boxWidth}px` : undefined,
+                      maxWidth: '90%',
                       zIndex: getViewerZ(layer.id),
                       transform: `translate3d(calc(-50% + ${layer.x || 0}px), calc(-50% + ${layer.y || 0}px), 0)`,
                       fontSize: `${layer.fontSize || 22}px`,
+                      backgroundColor: layer.boxBgColor || undefined,
+                      borderStyle: layer.boxBorderStyle && layer.boxBorderStyle !== 'none' ? layer.boxBorderStyle : undefined,
+                      borderWidth: layer.boxBorderStyle && layer.boxBorderStyle !== 'none' ? '2px' : undefined,
+                      borderColor: layer.boxBorderStyle && layer.boxBorderStyle !== 'none' ? (layer.boxBorderColor || '#ffffff') : undefined,
                       ...getStoryTextStyle({
-                        textColor: layer.textColor || '#ffffff',
+                        textColor: layer.textColor || (layer.boxStyle === 'light' ? '#0f172a' : '#ffffff'),
                         textGradient: layer.textGradient || '',
                         bold: Boolean(layer.bold),
                         italic: Boolean(layer.italic)
                       })
                     }}
                   >
-                    {layer.text}
+                    {safeLink ? (
+                      <a
+                        href={safeLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="underline underline-offset-2"
+                      >
+                        {textInner}
+                      </a>
+                    ) : (
+                      textInner
+                    )}
                   </div>
                 );
               })}
@@ -1712,9 +1848,9 @@ export const StatusViewerModal = ({
                     <div
                       key={optIdx}
                       className={`relative overflow-hidden rounded-xl border transition-[border-color,background-color,box-shadow] duration-100 ${hasVoted
-                        ? 'border-indigo-400 bg-indigo-900/40 text-white font-medium ring-1 ring-indigo-400/60'
-                        : isTopOption && isPollClosed && !isPollDraw
-                        ? 'border-amber-400/60 bg-amber-900/20 text-white/90'
+                        ? 'border-accent bg-accent-light text-white font-medium ring-1 ring-white/25'
+                        : isTopOption
+                        ? 'border-purple-400/60 bg-white/10 text-white'
                         : 'border-white/20 bg-white/10 hover:border-white/40 hover:bg-white/15 text-white/90'
                         }`}
                     >
@@ -1725,15 +1861,16 @@ export const StatusViewerModal = ({
                           e.stopPropagation();
                           handleVotePoll(optIdx);
                         }}
-                        className={`w-full text-left p-2.5 relative z-10 ${isPollClosed
-                          ? 'cursor-default'
-                          : 'cursor-pointer active:scale-[0.99]'
-                          }`}
+                        className={`w-full text-left p-2.5 relative z-10 transition-colors duration-100 active:scale-[0.99] ${
+                          isPollClosed
+                            ? 'cursor-default'
+                            : 'hover:bg-white/20 cursor-pointer'
+                        } ${hasVoted ? 'font-bold' : ''}`}
                       >
                         <div
                           className={`absolute inset-y-0 left-0 rounded-xl transition-[width] duration-500 ease-in-out pointer-events-none ${
-                            isTopOption && isPollClosed && !isPollDraw
-                              ? 'bg-amber-500/25'
+                            isTopOption && !isPollDraw
+                              ? 'bg-purple-400/25'
                               : hasVoted
                               ? 'bg-indigo-500/35'
                               : 'bg-white/15'
@@ -1755,13 +1892,13 @@ export const StatusViewerModal = ({
                               {opt.text}
                             </span>
 
-                            {isTopOption && pollMaxVotes > 0 && (
+                            {isPollClosed && pollMaxVotes > 0 && isTopOption && (
                               <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border shrink-0 ${
                                 isPollDraw
                                   ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
                                   : 'bg-amber-500/20 text-amber-300 border-amber-400/40'
                               }`}>
-                                {isPollDraw ? '🤝 Draw' : isPollClosed ? '🏆 Winner' : '▲ Top'}
+                                {isPollDraw ? '🤝 Draw' : '🏆 Winner'}
                               </span>
                             )}
                           </div>

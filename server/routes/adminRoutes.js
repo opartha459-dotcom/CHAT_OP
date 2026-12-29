@@ -65,6 +65,12 @@ const {
   createAdminStory,
   updateAdminStory,
   deleteAdminStory,
+  getAllStoriesAdmin,
+  deleteAnyStoryAdmin,
+  bulkDeleteStoriesAdmin,
+  getAdminMentions,
+  markAdminMentionRead,
+  deleteAdminMention,
   toggleAdminStoryPoll,
   getOfficialConversationMessages,
   sendOfficialReply,
@@ -238,6 +244,12 @@ router.delete('/stories/replies/conversation/:id', requirePermission('statuses.d
 router.post('/stories', requirePermission('statuses.create'), createAdminStory);
 router.put('/stories/:id', requirePermission('statuses.edit'), updateAdminStory);
 router.delete('/stories/:id', requirePermission('statuses.delete'), deleteAdminStory);
+router.get('/all-stories', requirePermission('statuses.view'), getAllStoriesAdmin);
+router.delete('/all-stories/:scope/:id', requirePermission('statuses.delete'), deleteAnyStoryAdmin);
+router.post('/all-stories/bulk-delete', requirePermission('statuses.delete'), bulkDeleteStoriesAdmin);
+router.get('/mentions', requirePermission('statuses.view'), getAdminMentions);
+router.post('/mentions/:id/read', requirePermission('statuses.view'), markAdminMentionRead);
+router.delete('/mentions/:id', requirePermission('statuses.delete'), deleteAdminMention);
 router.post('/stories/:id/poll/close', requirePermission('statuses.edit'), toggleAdminStoryPoll);
 
 module.exports = router;

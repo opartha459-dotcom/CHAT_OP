@@ -25,6 +25,15 @@ const systemConfigSchema = new mongoose.Schema(
       customAvatarUpload: { type: Boolean, default: true },
       allowOldDataRequests: { type: Boolean, default: true },
       imageUploadEnabled: { type: Boolean, default: true },
+      maxVideoDurationSeconds: { type: Number, default: 60 },
+      mediaQuotaPeriod: {
+        type: String,
+        enum: ['unlimited', 'day', 'month', 'year', 'custom'],
+        default: 'unlimited'
+      },
+      mediaQuotaCustomDays: { type: Number, default: 7 },
+      maxPhotoUploadsPerPeriod: { type: Number, default: 0 },
+      maxVideoUploadsPerPeriod: { type: Number, default: 0 },
       friendMatchEnabled: { type: Boolean, default: true },
       locationMatchingEnabled: { type: Boolean, default: true },
       exploreAppsEnabled: { type: Boolean, default: true },
@@ -99,7 +108,58 @@ const systemConfigSchema = new mongoose.Schema(
         },
         gradientAngle: { type: Number, default: 45 }
       },
-      viewedColor: { type: String, default: '#94a3b8' }
+      group: {
+        type: { type: String, enum: ['solid', 'gradient'], default: 'gradient' },
+        solidColor: { type: String, default: '#06b6d4' },
+        gradientColors: {
+          type: [String],
+          default: ['#06b6d4', '#3b82f6', '#6366f1']
+        },
+        gradientAngle: { type: Number, default: 45 }
+      },
+      contact: {
+        type: { type: String, enum: ['solid', 'gradient'], default: 'gradient' },
+        solidColor: { type: String, default: '#10b981' },
+        gradientColors: {
+          type: [String],
+          default: ['#10b981', '#14b8a6', '#06b6d4']
+        },
+        gradientAngle: { type: Number, default: 45 }
+      },
+      viewedColor: { type: String, default: '#94a3b8' },
+      animationEnabled: { type: Boolean, default: false },
+      animationStyle: {
+        type: String,
+        enum: ['spin', 'pulse', 'bounce', 'ping', 'glow', 'custom'],
+        default: 'spin'
+      },
+      animationSpeedSeconds: { type: Number, default: 6 },
+      animationDirection: {
+        type: String,
+        enum: ['normal', 'reverse', 'alternate'],
+        default: 'normal'
+      },
+      animationEasing: {
+        type: String,
+        enum: ['linear', 'ease-in-out'],
+        default: 'linear'
+      }
+    },
+    mentionCapsuleConfig: {
+      official: {
+        bgColor: { type: String, default: '#7c3aed' },
+        textColor: { type: String, default: '#ffffff' },
+        borderColor: { type: String, default: '#c084fc' },
+        shape: { type: String, enum: ['pill', 'rounded', 'square', 'tag'], default: 'pill' },
+        animation: { type: String, enum: ['none', 'pulse', 'glow', 'bounce'], default: 'glow' }
+      },
+      user: {
+        bgColor: { type: String, default: '#1e293b' },
+        textColor: { type: String, default: '#38bdf8' },
+        borderColor: { type: String, default: '#0ea5e9' },
+        shape: { type: String, enum: ['pill', 'rounded', 'square', 'tag'], default: 'pill' },
+        animation: { type: String, enum: ['none', 'pulse', 'glow', 'bounce'], default: 'none' }
+      }
     },
     storageConfig: {
       activeProvider: {

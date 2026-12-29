@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Camera,
   X,
@@ -169,16 +170,59 @@ export const ImageCropModal = ({
     probe.src = resolvedSrc;
   }, [resolvedSrc]);
 
-  // Determine viewport box dimensions based on chosen aspect ratio
+  // Determine responsive viewport box dimensions based on chosen aspect ratio (never overflows phone width)
   const getBoxDimensions = () => {
+    const safeMaxW = typeof window !== 'undefined'
+      ? Math.max(210, Math.min(390, window.innerWidth - 64))
+      : 340;
+    const safeMaxH = typeof window !== 'undefined'
+      ? Math.max(200, Math.min(340, Math.round(window.innerHeight * 0.44)))
+      : 300;
+
+    if (aspectRatio === '9:16') {
+      const h = safeMaxH;
+      const w = Math.min(safeMaxW, Math.round((h * 9) / 16));
+      return { width: w, height: Math.round((w * 16) / 9), outputW: 720, outputH: 1280, rounded: 'rounded-2xl' };
+    }
     if (aspectRatio === '1:1') {
-      return { width: 300, height: 300, outputW: 600, outputH: 600, rounded: 'rounded-2xl' };
+      const side = Math.min(safeMaxW, safeMaxH, 300);
+      return { width: side, height: side, outputW: 720, outputH: 720, rounded: 'rounded-2xl' };
     }
     if (aspectRatio === '4:3') {
-      return { width: 360, height: 270, outputW: 960, outputH: 720, rounded: 'rounded-2xl' };
+      let w = Math.min(safeMaxW, 360);
+      let h = Math.round((w * 3) / 4);
+      if (h > safeMaxH) {
+        h = safeMaxH;
+        w = Math.round((h * 4) / 3);
+      }
+      return { width: w, height: h, outputW: 960, outputH: 720, rounded: 'rounded-2xl' };
+    }
+    if (aspectRatio === 'original') {
+      const natW = naturalSize.width || 800;
+      const natH = naturalSize.height || 600;
+      const ratio = natW / natH;
+      let w = safeMaxW;
+      let h = Math.round(w / ratio);
+      if (h > safeMaxH) {
+        h = safeMaxH;
+        w = Math.round(h * ratio);
+      }
+      return {
+        width: Math.max(160, w),
+        height: Math.max(140, h),
+        outputW: Math.min(1280, natW),
+        outputH: Math.min(1280, natH),
+        rounded: 'rounded-2xl'
+      };
     }
     // Default 16:9 banner / screenshot
-    return { width: 380, height: 214, outputW: 1280, outputH: 720, rounded: 'rounded-2xl' };
+    let w = Math.min(safeMaxW, 380);
+    let h = Math.round((w * 9) / 16);
+    if (h > safeMaxH) {
+      h = safeMaxH;
+      w = Math.round((h * 16) / 9);
+    }
+    return { width: w, height: h, outputW: 1280, outputH: 720, rounded: 'rounded-2xl' };
   };
 
   const { width: boxWidth, height: boxHeight, outputW, outputH, rounded } = getBoxDimensions();
@@ -437,30 +481,30 @@ export const ImageCropModal = ({
 
   const currentDisplaySrc = resolvedSrc || imageSrc;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md select-none animate-fadeIn"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md select-none animate-fadeIn"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-lg max-h-[94vh] overflow-y-auto rounded-3xl border border-violet-900/40 bg-[#1E1833] p-5 sm:p-6 space-y-4 shadow-2xl text-slate-100"
+        className="relative w-full max-w-lg max-h-[95dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-white/15 bg-slate-950/95 p-3.5 sm:p-5 space-y-3.5 shadow-2xl text-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-violet-900/30">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-violet-600/20 border border-violet-500/30 flex items-center justify-center text-violet-400">
+        <div className="flex items-center justify-between pb-3 border-b border-white/10">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-accent-light border border-accent-subtle flex items-center justify-center text-accent shrink-0">
               <Crop className="w-4 h-4" />
             </div>
-            <div>
-              <span className="text-sm font-bold text-white uppercase tracking-wider block">{title}</span>
-              <span className="text-[11px] text-violet-300/60 font-mono">Precision Zoom, Pan &amp; Crop</span>
+            <div className="min-w-0">
+              <span className="text-sm font-bold text-white uppercase tracking-wider block truncate">{title}</span>
+              <span className="text-[11px] text-slate-400 font-mono">Zoom, Pan &amp; Crop</span>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-violet-300/60 hover:text-white rounded-xl hover:bg-violet-900/30 transition cursor-pointer"
+            className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-white rounded-full bg-white/5 hover:bg-white/15 border border-white/10 transition cursor-pointer shrink-0"
             title="Close"
           >
             <X className="w-4 h-4" />
@@ -473,41 +517,38 @@ export const ImageCropModal = ({
           </div>
         )}
 
-        {/* Aspect Ratio Switcher Pills */}
-        <div className="flex items-center justify-between gap-2 p-1.5 bg-[#161226] rounded-xl border border-violet-900/30">
-          <span className="text-[11px] font-semibold text-violet-300/80 pl-1.5 flex items-center gap-1.5">
-            <Layers className="w-3.5 h-3.5 text-violet-400" /> Ratio
-          </span>
-          <div className="flex items-center gap-1">
-            {[
-              { id: '16:9', label: '16:9 Banner' },
-              { id: '4:3', label: '4:3 Box' },
-              { id: '1:1', label: '1:1 Square' }
-            ].map((ratio) => (
-              <button
-                key={ratio.id}
-                type="button"
-                onClick={() => {
-                  setAspectRatio(ratio.id);
-                  setOffset({ x: 0, y: 0 });
-                }}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
-                  aspectRatio === ratio.id
-                    ? 'bg-violet-600 text-white shadow-xs'
-                    : 'text-violet-300/70 hover:text-white hover:bg-violet-900/30'
-                }`}
-              >
-                {ratio.label}
-              </button>
-            ))}
-          </div>
+        {/* Aspect Ratio Switcher Pills (single-line scrollable on phone, never wraps) */}
+        <div className="flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/10 overflow-x-auto no-scrollbar">
+          {[
+            { id: '9:16', label: '9:16 Story' },
+            { id: 'original', label: 'Original' },
+            { id: '1:1', label: '1:1' },
+            { id: '4:3', label: '4:3' },
+            { id: '16:9', label: '16:9' }
+          ].map((ratio) => (
+            <button
+              key={ratio.id}
+              type="button"
+              onClick={() => {
+                setAspectRatio(ratio.id);
+                setOffset({ x: 0, y: 0 });
+              }}
+              className={`flex-1 whitespace-nowrap px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition cursor-pointer ${
+                aspectRatio === ratio.id
+                  ? 'bg-accent text-white shadow-sm'
+                  : 'text-slate-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              {ratio.label}
+            </button>
+          ))}
         </div>
 
         {/* Crop Viewport Box */}
         <div className="flex flex-col items-center justify-center py-1">
           <div
             ref={boxRef}
-            className={`relative overflow-hidden border-2 border-violet-500/70 bg-[#161226] cursor-grab active:cursor-grabbing shadow-2xl touch-none ${rounded}`}
+            className={`relative overflow-hidden border-2 border-accent-subtle bg-black/70 cursor-grab active:cursor-grabbing shadow-2xl touch-none max-w-full ${rounded}`}
             style={{ width: boxWidth, height: boxHeight }}
             onMouseDown={handleMouseDown}
             onTouchStart={handleTouchStart}
@@ -549,25 +590,25 @@ export const ImageCropModal = ({
             </div>
           </div>
 
-          <p className="mt-2 text-[11px] text-violet-300/60 flex items-center gap-1.5">
-            <Sliders className="w-3 h-3 text-violet-400" />
-            <span>Drag image to position &bull; use slider below to zoom &amp; rotate</span>
+          <p className="mt-2 text-[11px] text-slate-400 flex items-center gap-1.5 text-center">
+            <Sliders className="w-3 h-3 text-accent shrink-0" />
+            <span>Drag to position &bull; use slider to zoom &amp; rotate</span>
           </p>
         </div>
 
         {/* Zoom Slider */}
-        <div className="space-y-1.5 bg-[#19142B] p-3 rounded-xl border border-violet-900/30">
-          <div className="flex items-center justify-between text-xs text-violet-200">
+        <div className="space-y-1.5 bg-white/[0.04] p-3 rounded-xl border border-white/10">
+          <div className="flex items-center justify-between text-xs text-slate-200">
             <span className="font-medium flex items-center gap-1.5">
-              <ZoomIn className="w-3.5 h-3.5 text-violet-400" /> Zoom Scale
+              <ZoomIn className="w-3.5 h-3.5 text-accent" /> Zoom Scale
             </span>
-            <span className="font-mono text-violet-300 font-semibold">{scale.toFixed(2)}&times;</span>
+            <span className="font-mono text-slate-300 font-semibold">{scale.toFixed(2)}&times;</span>
           </div>
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setScale((s) => Math.max(1, +(s - 0.2).toFixed(2)))}
-              className="p-1.5 rounded-lg bg-[#231C38] hover:bg-[#2A2242] text-violet-300 transition"
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 transition cursor-pointer"
               title="Zoom out"
             >
               <ZoomOut className="w-4 h-4" />
@@ -579,12 +620,12 @@ export const ImageCropModal = ({
               step="0.05"
               value={scale}
               onChange={(e) => setScale(parseFloat(e.target.value))}
-              className="flex-1 accent-violet-500 cursor-pointer"
+              className="flex-1 accent-indigo-500 cursor-pointer"
             />
             <button
               type="button"
               onClick={() => setScale((s) => Math.min(4, +(s + 0.2).toFixed(2)))}
-              className="p-1.5 rounded-lg bg-[#231C38] hover:bg-[#2A2242] text-violet-300 transition"
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 transition cursor-pointer"
               title="Zoom in"
             >
               <ZoomIn className="w-4 h-4" />
@@ -592,25 +633,25 @@ export const ImageCropModal = ({
           </div>
         </div>
 
-        {/* Rotation & Reset Actions */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        {/* Rotation & Reset Actions (responsive wrap, never overflows) */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setDrawOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-200 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 rounded-xl transition cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-accent-light hover:bg-white/20 border border-accent-subtle rounded-xl transition cursor-pointer whitespace-nowrap"
               title="Draw, highlight, hide info, or erase"
             >
-              <Pen className="w-3.5 h-3.5 text-indigo-300" />
-              <span>Draw / Hide</span>
+              <Pen className="w-3.5 h-3.5" />
+              <span>Draw</span>
             </button>
             <button
               type="button"
               onClick={() => setRotation((r) => (r + 90) % 360)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-violet-200 bg-[#231C38] hover:bg-[#2A2242] border border-violet-900/30 rounded-xl transition cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl transition cursor-pointer whitespace-nowrap"
             >
-              <RotateCw className="w-3.5 h-3.5 text-violet-400" />
-              <span>Rotate 90&deg;</span>
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>Rotate</span>
             </button>
             <button
               type="button"
@@ -619,23 +660,23 @@ export const ImageCropModal = ({
                 setScale(1);
                 setRotation(0);
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-violet-300/70 hover:text-white bg-[#231C38]/60 hover:bg-[#2A2242] rounded-xl transition cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-white/5 hover:bg-white/15 rounded-xl transition cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset</span>
             </button>
           </div>
           {rotation !== 0 && (
-            <span className="text-[11px] text-violet-400 font-mono">{rotation}&deg;</span>
+            <span className="text-[11px] text-slate-300 font-mono">{rotation}&deg;</span>
           )}
         </div>
 
         {/* Modal Action Buttons */}
-        <div className="flex gap-2.5 pt-2 border-t border-violet-900/30">
+        <div className="flex gap-2.5 pt-2 border-t border-white/10">
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 px-4 py-2.5 text-xs font-semibold text-violet-300 bg-[#231C38] hover:bg-[#2A2242] border border-violet-900/30 rounded-xl transition cursor-pointer"
+            className="flex-1 px-4 py-2.5 text-xs font-semibold text-slate-300 hover:text-white bg-white/5 hover:bg-white/15 border border-white/10 rounded-full transition cursor-pointer"
           >
             Cancel
           </button>
@@ -643,17 +684,18 @@ export const ImageCropModal = ({
             type="button"
             onClick={handleApply}
             disabled={uploading}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 rounded-xl transition shadow-lg shadow-violet-900/40 cursor-pointer disabled:opacity-50"
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-accent bg-accent-hover rounded-full transition shadow-lg cursor-pointer disabled:opacity-50"
           >
             {uploading ? (
               <>
-                <RefreshCw className="animate-spin w-4 h-4 text-white" />
-                <span>Cropping &amp; Uploading...</span>
+                <RefreshCw className="animate-spin w-4 h-4 text-white shrink-0" />
+                <span className="truncate">Saving...</span>
               </>
             ) : (
               <>
-                <CheckCircle2 className="w-4 h-4" />
-                <span>{isRemoteUrl ? 'Apply (CSS · No Re-upload)' : 'Apply Crop & Save'}</span>
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span className="sm:hidden">Apply</span>
+                <span className="hidden sm:inline">{isRemoteUrl ? 'Apply Crop' : 'Apply Crop & Save'}</span>
               </>
             )}
           </button>
@@ -670,6 +712,7 @@ export const ImageCropModal = ({
           setResolvedSrc(previewUrl);
         }}
       />
-    </div>
+    </div>,
+    document.body
   );
 };

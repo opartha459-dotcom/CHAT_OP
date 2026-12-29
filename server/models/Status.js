@@ -13,6 +13,17 @@ const statusSchema = new mongoose.Schema(
       default: false,
       index: true
     },
+    isGroupStory: {
+      type: Boolean,
+      default: false,
+      index: true
+    },
+    group: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Conversation',
+      default: null,
+      index: true
+    },
     officialAuthorName: {
       type: String,
       default: 'PulseChat',

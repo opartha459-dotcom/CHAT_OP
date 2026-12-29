@@ -25,6 +25,7 @@ export const AnnouncementBanner = () => {
   const { featureFlags } = useFeatureFlags();
   const [announcements, setAnnouncements] = useState([]);
   const [collapsedIds, setCollapsedIds] = useState(new Set());
+  const [activeIndex, setActiveIndex] = useState(0);
   const [votingId, setVotingId] = useState(null);
 
   // Poll race-condition guard: generation counter per announcementId.
@@ -386,9 +387,14 @@ export const AnnouncementBanner = () => {
     return null;
   }
 
+  const validAnnouncements = announcements.filter(Boolean);
+  if (validAnnouncements.length === 0) return null;
+  const safeIndex = Math.min(activeIndex, validAnnouncements.length - 1);
+  const visibleAnnouncement = validAnnouncements[safeIndex];
+
   return (
-    <div className="w-full flex flex-col space-y-1 z-30 select-none">
-      {announcements.filter(Boolean).map((announcement) => {
+    <div className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-full sm:max-w-lg z-[70] pointer-events-none select-none">
+      {[visibleAnnouncement].map((announcement) => {
         const design = announcement.design || {};
         const theme = themeStyles[design.theme] || themeStyles.default;
         const fontClass = fontClasses[design.font] || fontClasses.sans;
@@ -400,7 +406,7 @@ export const AnnouncementBanner = () => {
         const userVotedIndices = Array.isArray(announcement.userVotedIndices) ? announcement.userVotedIndices : [];
         const totalVotes = announcement.totalPollVotes || 0;
         const content = announcement.content || '';
-        const hasLongContent = content.length > 80;
+        const hasLongContent = content.length > 60;
 
         // Calculate leading / winning option for results (draw-aware)
         let maxVotes = 0;
@@ -419,83 +425,73 @@ export const AnnouncementBanner = () => {
         return (
           <div
             key={announcement._id}
-            className={`w-full border-b backdrop-blur-xl transition-all duration-300 px-4 py-2.5 ${theme.bg} ${theme.text} ${fontClass} ${animClass}`}
+            className={`pointer-events-auto w-full rounded-2xl border backdrop-blur-2xl shadow-[0_20px_50px_-12px_rgba(0,0,0,0.65)] transition-all duration-300 px-3.5 py-2.5 sm:px-4 sm:py-3 max-h-[75dvh] overflow-y-auto ${theme.bg} ${theme.text} ${fontClass} ${animClass}`}
           >
-            {/* Top Bar: Badge, Title, Content Preview / Poll Result, Controls */}
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center space-x-2.5 min-w-0 flex-1">
-                <span className="text-base select-none shrink-0" role="img" aria-label="badge">
+            {/* Header Row: Badge, Title, Carousel Counter, Controls */}
+            <div className="flex items-center justify-between gap-2.5">
+              <div
+                onClick={() => (announcement.hasPoll || hasLongContent) && toggleExpand(announcement._id)}
+                className={`flex items-center space-x-2.5 min-w-0 flex-1 ${announcement.hasPoll || hasLongContent ? 'cursor-pointer' : ''}`}
+              >
+                <span className="w-8 h-8 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-sm select-none shrink-0" role="img" aria-label="badge">
                   {badge}
                 </span>
 
-                <div className="flex items-center space-x-2 min-w-0 flex-1">
-                  <span className="font-bold text-xs shrink-0 tracking-wide">
-                    {announcement.title || 'Announcement'}
-                  </span>
-                  {announcement.hasPoll && (
-                    <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 dark:bg-white/10 uppercase tracking-wider shrink-0">
-                      <BarChart3 className="w-3 h-3" />
-                      <span>Poll</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-bold text-xs sm:text-[13px] tracking-wide truncate">
+                      {announcement.title || 'Announcement'}
                     </span>
-                  )}
-                  {!isExpanded && (
-                    <div className="flex items-center space-x-2 min-w-0 flex-1">
-                      <span className={`text-xs truncate opacity-85 ${theme.subtext}`}>
-                        {content}
+                    {announcement.hasPoll && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-white/15 uppercase tracking-wider shrink-0">
+                        <BarChart3 className="w-2.5 h-2.5" />
+                        <span>Poll</span>
                       </span>
-                      {announcement.hasPoll && poll && (
-                        <span className="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-lg bg-black/25 dark:bg-white/10 shrink-0 text-[11px] font-mono border border-white/10">
-                          {poll.isClosed ? (
-                            <span className="text-amber-300 font-bold flex items-center space-x-1">
-                              <Lock className="w-3 h-3" />
-                              <span>Closed</span>
-                            </span>
-                          ) : (
-                            <span className="text-emerald-300 font-bold flex items-center space-x-1">
-                              <BarChart3 className="w-3 h-3" />
-                              <span>Active</span>
-                            </span>
-                          )}
-                          {isDraw && maxVotes > 0 ? (
-                            <span className="text-amber-300 font-bold flex items-center space-x-1">
-                              <span>🤝</span>
-                              <span>Draw ({maxVotes}v each)</span>
-                            </span>
-                          ) : leadingOption ? (
-                            <span className="text-white/90">
-                              Top: <strong className="text-white">{leadingOption.text}</strong> ({winningPct}% · {getVotesCount(leadingOption)}v)
-                            </span>
-                          ) : (
-                            <span className="text-white/70">No votes yet</span>
-                          )}
-                        </span>
-                      )}
+                    )}
+                    {validAnnouncements.length > 1 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold bg-black/25 text-white/75 shrink-0">
+                        {safeIndex + 1}/{validAnnouncements.length}
+                      </span>
+                    )}
+                  </div>
+                  {!isExpanded && (
+                    <div className={`text-[11px] truncate opacity-80 mt-0.5 ${theme.subtext}`}>
+                      {content || (announcement.hasPoll && poll ? `${poll.question || 'Tap to vote'} · ${totalVotes} votes` : '')}
                     </div>
                   )}
                 </div>
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center space-x-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
+                {validAnnouncements.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveIndex((i) => (i + 1) % validAnnouncements.length)}
+                    className="px-1.5 py-1 hover:bg-white/15 rounded-lg transition text-[10px] font-bold cursor-pointer"
+                    title="Next announcement"
+                  >
+                    Next ›
+                  </button>
+                )}
                 {(announcement.hasPoll || hasLongContent) && (
                   <button
+                    type="button"
                     onClick={() => toggleExpand(announcement._id)}
-                    className="p-1 hover:bg-white/15 dark:hover:bg-white/10 rounded-lg transition text-xs flex items-center space-x-1 cursor-pointer"
-                    title={isExpanded ? 'Collapse' : 'Expand full announcement'}
+                    className="w-7 h-7 flex items-center justify-center hover:bg-white/15 rounded-full transition cursor-pointer"
+                    title={isExpanded ? 'Minimize' : 'Expand'}
                   >
-                    <span className="text-[11px] font-medium hidden sm:inline">
-                      {isExpanded ? 'Collapse' : 'View'}
-                    </span>
-                    {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                   </button>
                 )}
 
                 <button
+                  type="button"
                   onClick={() => handleDismiss(announcement._id)}
-                  className="p-1 hover:bg-white/15 dark:hover:bg-white/10 rounded-lg transition opacity-75 hover:opacity-100 cursor-pointer"
+                  className="w-7 h-7 flex items-center justify-center hover:bg-white/15 rounded-full transition opacity-75 hover:opacity-100 cursor-pointer"
                   title="Dismiss announcement"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             </div>

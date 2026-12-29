@@ -166,7 +166,7 @@ export const ExportModal = ({ isOpen, onClose, conversation }) => {
                   <div className="text-[11px] text-slate-400 truncate">{opt.desc}</div>
                 </div>
               </div>
-              <input type="radio" name="format" checked={active} readOnly className="accent-purple-500 shrink-0 ml-2" />
+              <input type="radio" name="format" checked={active} readOnly className="accent-indigo-500 shrink-0 ml-2" />
             </label>
           );
         })}
@@ -191,7 +191,7 @@ export const ExportModal = ({ isOpen, onClose, conversation }) => {
           type="button"
           onClick={handleExport}
           disabled={downloading}
-          className="px-5 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-40 rounded-xl shadow-lg shadow-purple-600/25 transition flex items-center space-x-1.5 cursor-pointer"
+          className="px-5 py-2.5 text-xs font-bold text-white bg-accent bg-accent-hover disabled:opacity-40 rounded-xl shadow-lg transition flex items-center space-x-1.5 cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" />
           <span>{downloading ? 'Exporting...' : 'Export Chat'}</span>

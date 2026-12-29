@@ -496,9 +496,16 @@ export const ChatProvider = ({ children }) => {
                         .replace(/<[^>]+>/g, '')
                         .replace(/\s+/g, ' ')
                         .trim();
+                  let brandIcon = '/icons/icon-192.png';
+                  try {
+                    const cached = JSON.parse(localStorage.getItem('pulsechat_admin_theme') || '{}');
+                    if (cached.appLogoUrl || cached.faviconUrl) {
+                      brandIcon = cached.appLogoUrl || cached.faviconUrl;
+                    }
+                  } catch {}
                   const notif = new Notification(senderName, {
                     body: rawBody.slice(0, 140),
-                    icon: '/icons/icon-192.png',
+                    icon: brandIcon,
                     tag: `chat-${incomingConvId}`
                   });
                   notif.onclick = () => {

@@ -9,6 +9,7 @@ import {
   Settings,
   SlidersHorizontal,
   Shield,
+  History,
   Search,
   Pin,
   Archive,
@@ -83,6 +84,8 @@ import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { usePushNotifications } from '../../hooks/usePushNotifications';
 import { StatusRail } from '../status/StatusRail';
 import { StatusViewerModal } from '../status/StatusViewerModal';
+import { StoryHistorySection } from '../status/StoryHistorySection';
+import { CreateStatusModal } from '../status/CreateStatusModal';
 import { StoryRing } from '../common/StoryRing';
 import { getPlainTextFromHtml } from '../../utils/storyRichText';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
@@ -157,6 +160,9 @@ export const Sidebar = () => {
   const [sidebarBusinesses, setSidebarBusinesses] = useState([]);
   const [businessStoriesFeed, setBusinessStoriesFeed] = useState([]);
   const [activeBizStoryGroup, setActiveBizStoryGroup] = useState(null);
+  const [showStoryHistory, setShowStoryHistory] = useState(false);
+  const [reuseStoryData, setReuseStoryData] = useState(null);
+  const [reuseStoryOpen, setReuseStoryOpen] = useState(false);
   const { socket, onlineUsers, typingMap } = useSocket();
   const [sidebarApps, setSidebarApps] = useState([]);
   const [loadingSidebarApps, setLoadingSidebarApps] = useState(false);
@@ -171,6 +177,22 @@ export const Sidebar = () => {
   const [friendPrefs, setFriendPrefs] = useState(() => getFriendPrefs(user?._id));
   const [chatTagFilter, setChatTagFilter] = useState('all');
   const [isEditingFriends, setIsEditingFriends] = useState(false);
+  const [selectedChatIds, setSelectedChatIds] = useState(() => new Set());
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const chatLongPressRef = useRef(null);
+  const toggleChatSelection = useCallback((convId) => {
+    const id = String(convId);
+    setSelectedChatIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const clearChatSelection = useCallback(() => {
+    setSelectedChatIds(new Set());
+    setIsSelectMode(false);
+  }, []);
   const [editingFriendId, setEditingFriendId] = useState(null);
   const [friendEditMode, setFriendEditMode] = useState('nickname'); // 'nickname' | 'tag'
   const [friendDraft, setFriendDraft] = useState('');
@@ -217,21 +239,45 @@ export const Sidebar = () => {
   useEffect(() => {
     if (mainTab !== 'updates' || !user?._id || !isFeatureEnabled('businessStoriesEnabled')) return;
     let active = true;
-    fetch('/api/business/stories/feed', {
-      headers: authHeaders(),
-      credentials: 'include'
-    })
-      .then((r) => r.json())
-      .then((d) => {
-        if (active && d.success) {
-          setBusinessStoriesFeed(d.businessStories || []);
-        }
+    const loadBusinessStories = () => {
+      fetch('/api/business/stories/feed', {
+        headers: authHeaders(),
+        credentials: 'include'
       })
-      .catch(() => {});
+        .then((r) => r.json())
+        .then((d) => {
+          if (active && d.success) {
+            setBusinessStoriesFeed(d.businessStories || []);
+          }
+        })
+        .catch(() => {});
+    };
+    loadBusinessStories();
+
+    const onBizStoryDeleted = (payload) => {
+      const delId = String(payload?.storyId || payload?.statusId || '');
+      if (delId) {
+        setBusinessStoriesFeed((prev) =>
+          prev
+            .map((bg) => ({
+              ...bg,
+              stories: (bg.stories || []).filter((st) => String(st._id) !== delId)
+            }))
+            .filter((bg) => (bg.stories || []).length > 0)
+        );
+      } else {
+        loadBusinessStories();
+      }
+    };
+    socket?.on('business:story_deleted', onBizStoryDeleted);
+    socket?.on('business:story_created', loadBusinessStories);
+
     return () => {
       active = false;
+      socket?.off('business:story_deleted', onBizStoryDeleted);
+      socket?.off('business:story_created', loadBusinessStories);
     };
-  }, [mainTab, user?._id, isFeatureEnabled, authHeaders]);
+  }, [mainTab, user?._id, isFeatureEnabled, authHeaders, socket]);
 
   useEffect(() => {
     const syncPrefs = () => setFriendPrefs(getFriendPrefs(user?._id));
@@ -1435,6 +1481,7 @@ export const Sidebar = () => {
               onClick={() => {
                 setIsEditingFriends((v) => !v);
                 setEditingFriendId(null);
+                if (isSelectMode) clearChatSelection();
               }}
               className={`px-2.5 py-1 rounded-full font-semibold transition flex-shrink-0 text-[11px] cursor-pointer flex items-center gap-1 ${
                 isEditingFriends
@@ -1543,6 +1590,83 @@ export const Sidebar = () => {
                 </div>
               )}
 
+              {/* Multi-Select Action Bar */}
+              {isSelectMode && (
+                <div className="px-3.5 py-2 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-2 text-xs sticky top-0 z-20">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={clearChatSelection}
+                      className="p-0.5 rounded text-slate-400 hover:text-white cursor-pointer shrink-0"
+                      title="Cancel selection"
+                      aria-label="Cancel selection"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedChatIds.size === filteredConversations.length && filteredConversations.length > 0) {
+                          setSelectedChatIds(new Set());
+                        } else {
+                          setSelectedChatIds(new Set(filteredConversations.map((c) => String(c._id))));
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer shrink-0"
+                    >
+                      {selectedChatIds.size === filteredConversations.length && filteredConversations.length > 0
+                        ? 'Clear'
+                        : 'Select All'}
+                    </button>
+                    <span className="text-[11px] text-slate-300 font-semibold truncate">
+                      {selectedChatIds.size} selected
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {selectedChatIds.size === 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetId = Array.from(selectedChatIds)[0];
+                          setIsSelectMode(false);
+                          setIsEditingFriends(true);
+                          setEditingFriendId(targetId);
+                          setFriendEditMode('nickname');
+                          const pref = friendPrefs[targetId] || {};
+                          setFriendDraft(pref.customNickname || '');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-violet-600/90 hover:bg-violet-500 text-white font-semibold text-[11px] flex items-center gap-1 cursor-pointer"
+                        title="Edit selected chat"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                    {selectedChatIds.size > 0 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ids = Array.from(selectedChatIds);
+                          const msg = ids.length === 1
+                            ? 'Delete this conversation? This will remove the chat history for you.'
+                            : `Delete ${ids.length} selected conversations? This will remove their chat history for you.`;
+                          if (!window.confirm(msg)) return;
+                          for (const id of ids) {
+                            await deleteConversation(id);
+                          }
+                          clearChatSelection();
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-[11px] flex items-center gap-1 cursor-pointer"
+                        title="Delete selected chat(s)"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Delete{selectedChatIds.size > 1 ? ` (${selectedChatIds.size})` : ''}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Chat list */}
               {loadingConversations ? (
                 <SidebarSkeleton count={6} />
@@ -1624,20 +1748,98 @@ export const Sidebar = () => {
                           moveFriendItem(user?._id, orderedIds, conv._id, 'down');
                         }
                       }}
-                      onClick={() => {
-                        if (!isEditingFriends) selectConversation(conv);
+                      onPointerDown={(e) => {
+                        if (isEditingFriends || isSelectMode) return;
+                        if (e.button !== undefined && e.button !== 0) return;
+                        if (e.target?.closest?.('button, input, a')) return;
+                        if (chatLongPressRef.current) clearTimeout(chatLongPressRef.current);
+                        chatLongPressRef.current = setTimeout(() => {
+                          chatLongPressRef.current = null;
+                          if (navigator?.vibrate) {
+                            try { navigator.vibrate(18); } catch {}
+                          }
+                          setIsSelectMode(true);
+                          setSelectedChatIds((prev) => {
+                            const next = new Set(prev);
+                            next.add(String(conv._id));
+                            return next;
+                          });
+                        }, 450);
+                      }}
+                      onPointerUp={() => {
+                        if (chatLongPressRef.current) {
+                          clearTimeout(chatLongPressRef.current);
+                          chatLongPressRef.current = null;
+                        }
+                      }}
+                      onPointerLeave={() => {
+                        if (chatLongPressRef.current) {
+                          clearTimeout(chatLongPressRef.current);
+                          chatLongPressRef.current = null;
+                        }
+                      }}
+                      onPointerCancel={() => {
+                        if (chatLongPressRef.current) {
+                          clearTimeout(chatLongPressRef.current);
+                          chatLongPressRef.current = null;
+                        }
+                      }}
+                      onTouchMove={() => {
+                        if (chatLongPressRef.current) {
+                          clearTimeout(chatLongPressRef.current);
+                          chatLongPressRef.current = null;
+                        }
+                      }}
+                      onContextMenu={(e) => {
+                        if (isEditingFriends) return;
+                        e.preventDefault();
+                        setIsSelectMode(true);
+                        toggleChatSelection(conv._id);
+                      }}
+                      onClick={(e) => {
+                        if (isEditingFriends) return;
+                        if (e.ctrlKey || e.metaKey) {
+                          e.preventDefault();
+                          setIsSelectMode(true);
+                          toggleChatSelection(conv._id);
+                          return;
+                        }
+                        if (isSelectMode) {
+                          toggleChatSelection(conv._id);
+                          return;
+                        }
+                        selectConversation(conv);
                       }}
                       className={`px-4 py-3 flex flex-col transition relative group ${
                         isEditingFriends ? 'cursor-grab active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-violet-500/50' : 'cursor-pointer'
                       } ${
                         isDragOver
                           ? 'bg-violet-500/20 ring-1 ring-violet-400'
+                          : isSelectMode && selectedChatIds.has(String(conv._id))
+                          ? 'bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/40'
                           : isSelected
                           ? 'bg-emerald-500/10 dark:bg-emerald-500/15'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-900/60'
                         }`}
                     >
                       <div className="flex items-center space-x-3 w-full">
+                        {isSelectMode && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleChatSelection(conv._id);
+                            }}
+                            className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition cursor-pointer ${
+                              selectedChatIds.has(String(conv._id))
+                                ? 'bg-emerald-500 border-emerald-500 text-white'
+                                : 'border-slate-400/60 dark:border-slate-600 bg-transparent'
+                            }`}
+                            aria-label="Select chat"
+                          >
+                            {selectedChatIds.has(String(conv._id)) && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                          </button>
+                        )}
                         {isEditingFriends && (
                           <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
                         )}
@@ -1727,21 +1929,8 @@ export const Sidebar = () => {
                             )}
                           </div>
 
-                          {/* Actions: Delete Conversation, Unread badge & Pin */}
+                          {/* Actions: Pin & Unread only (Edit/Delete only appear after hold-to-select) */}
                           <div className="flex items-center space-x-1.5 flex-shrink-0 ml-2">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (window.confirm(`Delete conversation with "${title}"? This will remove the chat history for you.`)) {
-                                  deleteConversation(conv._id);
-                                }
-                              }}
-                              className="p-1 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 transition cursor-pointer"
-                              title="Delete conversation"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
                             {conv.isPinned && (
                               <Pin className="w-3 h-3 text-slate-400 fill-slate-400 rotate-45" />
                             )}
@@ -1872,13 +2061,26 @@ export const Sidebar = () => {
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">My Pulse Story</span>
-                    <button
-                      onClick={() => openSettingsTo('privacy')}
-                      className="text-emerald-500 dark:text-emerald-400 text-[11px] font-semibold hover:underline cursor-pointer flex items-center space-x-1"
-                    >
-                      <Shield className="w-3 h-3" />
-                      <span>Story Privacy</span>
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setShowStoryHistory((v) => !v)}
+                        className={`text-[11px] font-semibold hover:underline cursor-pointer flex items-center space-x-1 ${
+                          showStoryHistory ? 'text-accent' : 'text-slate-500 dark:text-slate-300'
+                        }`}
+                      >
+                        <History className="w-3 h-3" />
+                        <span>{showStoryHistory ? 'Hide History' : 'History'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openSettingsTo('privacy')}
+                        className="text-emerald-500 dark:text-emerald-400 text-[11px] font-semibold hover:underline cursor-pointer flex items-center space-x-1"
+                      >
+                        <Shield className="w-3 h-3" />
+                        <span>Story Privacy</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div
@@ -1936,6 +2138,18 @@ export const Sidebar = () => {
                       </div>
                     </div>
                   </div>
+                  {showStoryHistory && (
+                    <div className="mt-2">
+                      <StoryHistorySection
+                        mode="user"
+                        title="Story History"
+                        onReuse={(st) => {
+                          setReuseStoryData(st);
+                          setReuseStoryOpen(true);
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* ── Recent Stories (Unviewed) ── */}
@@ -2022,8 +2236,17 @@ export const Sidebar = () => {
                                 },
                                 statuses: (bg.stories || []).map((st) => ({
                                   _id: st._id,
-                                  type: st.mediaType === 'image' ? 'image' : st.mediaType === 'video' ? 'video' : 'text',
+                                  type: st.mediaUrl ? 'media' : 'text',
+                                  mediaType: st.mediaType || '',
                                   mediaUrl: st.mediaUrl || '',
+                                  backgroundImageUrl: st.backgroundImageUrl || '',
+                                  spriteGrid: st.spriteGrid || null,
+                                  mediaTransform: st.mediaTransform || null,
+                                  storyLayout: st.storyLayout || null,
+                                  audio: st.audio || null,
+                                  hasPoll: Boolean(st.hasPoll),
+                                  poll: st.poll || null,
+                                  offerBadge: st.offerBadge || '',
                                   text: st.richText || st.text || '',
                                   style: st.style || { background: st.backgroundColor || '#1e1b4b' },
                                   createdAt: st.createdAt,
@@ -3184,6 +3407,15 @@ export const Sidebar = () => {
         isOpen={Boolean(activeBizStoryGroup)}
         onClose={() => setActiveBizStoryGroup(null)}
         statusGroup={activeBizStoryGroup}
+      />
+
+      <CreateStatusModal
+        isOpen={reuseStoryOpen}
+        onClose={() => {
+          setReuseStoryOpen(false);
+          setReuseStoryData(null);
+        }}
+        initialData={reuseStoryData}
       />
     </>
   );

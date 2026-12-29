@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bold,
   Italic,
@@ -17,7 +18,8 @@ import {
   Type,
   Check,
   X,
-  ChevronDown
+  ChevronDown,
+  GripVertical
 } from 'lucide-react';
 import { autolinkStoryHtml, isHtmlEmpty, getPlainTextFromHtml } from '../../utils/storyRichText';
 
@@ -74,8 +76,43 @@ export const StoryRichTextEditor = ({
   const [floatingToolbar, setFloatingToolbar] = useState({
     show: false,
     top: 0,
-    left: 0
+    left: 0,
+    below: false
   });
+  const [toolbarOffset, setToolbarOffset] = useState({ x: 0, y: 0 });
+  const [draggingToolbar, setDraggingToolbar] = useState(null); // { startX, startY, origX, origY }
+
+  const startToolbarDrag = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target?.closest?.('button, input, textarea, select')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    setDraggingToolbar({
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: toolbarOffset.x,
+      origY: toolbarOffset.y
+    });
+  };
+
+  useEffect(() => {
+    if (!draggingToolbar) return;
+    const onMove = (e) => {
+      setToolbarOffset({
+        x: draggingToolbar.origX + Math.round(e.clientX - draggingToolbar.startX),
+        y: draggingToolbar.origY + Math.round(e.clientY - draggingToolbar.startY)
+      });
+    };
+    const onUp = () => setDraggingToolbar(null);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [draggingToolbar]);
 
   // Active formats on current selection
   const [activeFormats, setActiveFormats] = useState({
@@ -181,10 +218,17 @@ export const StoryRichTextEditor = ({
     savedRangeRef.current = range.cloneRange();
 
     const rect = range.getBoundingClientRect();
-    const containerRect = containerRef.current?.getBoundingClientRect() || { top: 0, left: 0, width: 300 };
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 700;
 
-    const top = rect.top - containerRect.top - 46;
-    const left = rect.left - containerRect.left + rect.width / 2;
+    // Position in fixed viewport coords so narrow parent text boxes NEVER squish/clip the toolbar
+    const halfMaxW = Math.min(vw - 24, 340) / 2;
+    const rawLeft = rect.left + rect.width / 2;
+    const clampedLeft = Math.max(halfMaxW + 12, Math.min(vw - halfMaxW - 12, rawLeft));
+    const showBelow = rect.top < 110;
+    const clampedTop = showBelow
+      ? Math.min(vh - 96, rect.bottom + 12)
+      : Math.max(16, rect.top - 12);
 
     const parentEl = range.commonAncestorContainer.nodeType === 1
       ? range.commonAncestorContainer
@@ -206,8 +250,9 @@ export const StoryRichTextEditor = ({
 
     setFloatingToolbar({
       show: true,
-      top: Math.max(10, top),
-      left: Math.max(140, Math.min(containerRect.width - 140, left))
+      top: clampedTop,
+      left: clampedLeft,
+      below: showBelow
     });
   }, [activeMenu]);
 
@@ -455,20 +500,44 @@ export const StoryRichTextEditor = ({
       className={`relative w-full flex flex-col justify-between ${className}`}
       style={containerStyle}
     >
-      {/* ─── Floating Formatting & Alignment Toolbar (appears only when text is selected) ─── */}
-      {showToolbar && floatingToolbar.show && (
+      {/* ─── Floating Formatting & Alignment Toolbar (portaled to body, always stays inside viewport) ─── */}
+      {showToolbar && floatingToolbar.show && typeof document !== 'undefined' && createPortal(
         <div
-          className="absolute z-[9999] flex items-center justify-center flex-wrap gap-0.5 max-w-[96%] bg-slate-950/95 backdrop-blur-2xl border border-accent-subtle rounded-2xl px-2 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)] animate-in fade-in zoom-in-95 duration-150 select-none text-white text-xs"
+          className="fixed z-[10050] flex items-center justify-center flex-wrap gap-0.5 w-max max-w-[calc(100vw-1.5rem)] bg-slate-950/95 backdrop-blur-2xl border border-white/20 rounded-2xl px-2 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.7)] select-none text-white text-xs cursor-grab active:cursor-grabbing touch-none"
           style={{
             top: `${floatingToolbar.top}px`,
             left: `${floatingToolbar.left}px`,
-            transform: 'translate(-50%, -100%)'
+            transform: floatingToolbar.below
+              ? `translate(calc(-50% + ${toolbarOffset.x}px), ${toolbarOffset.y}px)`
+              : `translate(calc(-50% + ${toolbarOffset.x}px), calc(-100% + ${toolbarOffset.y}px))`
+          }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            startToolbarDrag(e);
           }}
           onMouseDown={(e) => {
             e.preventDefault();
             e.stopPropagation();
           }}
         >
+          {/* Drag Handle */}
+          <span
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              setDraggingToolbar({
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: toolbarOffset.x,
+                origY: toolbarOffset.y
+              });
+            }}
+            className="p-1 text-white/45 hover:text-white/85 cursor-grab active:cursor-grabbing touch-none shrink-0"
+            title="Drag toolbar anywhere"
+            aria-label="Drag formatting toolbar"
+          >
+            <GripVertical className="w-3.5 h-3.5" />
+          </span>
           {/* Bold */}
           <button
             type="button"
@@ -592,7 +661,7 @@ export const StoryRichTextEditor = ({
             {/* Font Size Dropdown */}
             {activeMenu === 'fontSize' && (
               <div
-                className="absolute left-0 top-full mt-2 bg-[#1C1530] border border-violet-800/60 rounded-xl p-1.5 shadow-2xl flex flex-col space-y-1 min-w-[95px] z-50"
+                className="absolute left-0 top-full mt-2 bg-slate-950/95 backdrop-blur-2xl border border-white/15 rounded-xl p-1.5 shadow-2xl flex flex-col space-y-1 min-w-[95px] z-[10055]"
                 onMouseDown={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -631,13 +700,13 @@ export const StoryRichTextEditor = ({
             {/* Color Palette Popover */}
             {activeMenu === 'color' && (
               <div
-                className="absolute -left-12 top-full mt-2 bg-[#1C1530] border border-violet-800/60 rounded-2xl p-2.5 shadow-2xl z-50 w-48 space-y-2"
+                className="absolute -left-12 top-full mt-2 bg-slate-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl p-2.5 shadow-2xl z-[10055] w-48 space-y-2"
                 onMouseDown={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
                 }}
               >
-                <div className="text-[10px] font-bold text-violet-300 uppercase">Text Color</div>
+                <div className="text-[10px] font-bold text-slate-300 uppercase">Text Color</div>
                 <div className="grid grid-cols-5 gap-1.5">
                   {COLOR_PRESETS.map((c) => (
                     <button
@@ -651,7 +720,7 @@ export const StoryRichTextEditor = ({
                     />
                   ))}
                 </div>
-                <div className="flex items-center space-x-1.5 pt-1 border-t border-violet-900/50">
+                <div className="flex items-center space-x-1.5 pt-1 border-t border-white/10">
                   <input
                     type="color"
                     value={customColor}
@@ -662,7 +731,7 @@ export const StoryRichTextEditor = ({
                     className="w-6 h-6 rounded-md cursor-pointer border border-white/20 bg-transparent"
                     title="Custom Color"
                   />
-                  <span className="text-[10px] text-violet-300 font-medium">Custom Color</span>
+                  <span className="text-[10px] text-slate-300 font-medium">Custom Color</span>
                 </div>
               </div>
             )}
@@ -686,13 +755,13 @@ export const StoryRichTextEditor = ({
             {/* Highlight Palette Popover */}
             {activeMenu === 'highlight' && (
               <div
-                className="absolute -left-16 top-full mt-2 bg-[#1C1530] border border-violet-800/60 rounded-2xl p-2.5 shadow-2xl z-50 w-48 space-y-2"
+                className="absolute -left-16 top-full mt-2 bg-slate-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl p-2.5 shadow-2xl z-[10055] w-48 space-y-2"
                 onMouseDown={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
                 }}
               >
-                <div className="text-[10px] font-bold text-violet-300 uppercase">Highlight Glow</div>
+                <div className="text-[10px] font-bold text-slate-300 uppercase">Highlight Glow</div>
                 <div className="grid grid-cols-4 gap-1.5">
                   {HIGHLIGHT_PRESETS.map((bg, idx) => (
                     <button
@@ -708,7 +777,7 @@ export const StoryRichTextEditor = ({
                     </button>
                   ))}
                 </div>
-                <div className="flex items-center space-x-1.5 pt-1 border-t border-violet-900/50">
+                <div className="flex items-center space-x-1.5 pt-1 border-t border-white/10">
                   <input
                     type="color"
                     value={customHighlight}
@@ -719,7 +788,7 @@ export const StoryRichTextEditor = ({
                     className="w-6 h-6 rounded-md cursor-pointer border border-white/20 bg-transparent"
                     title="Custom Highlight"
                   />
-                  <span className="text-[10px] text-violet-300 font-medium">Custom Glow</span>
+                  <span className="text-[10px] text-slate-300 font-medium">Custom Glow</span>
                 </div>
               </div>
             )}
@@ -763,18 +832,20 @@ export const StoryRichTextEditor = ({
           >
             <RemoveFormatting className="w-3.5 h-3.5" />
           </button>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ─── Inline Hyperlink Modal / Popover ─── */}
-      {activeMenu === 'link' && (
+      {activeMenu === 'link' && typeof document !== 'undefined' && createPortal(
         <div
-          className="absolute z-50 left-1/2 -translate-x-1/2 top-14 w-80 bg-[#160E2E]/98 backdrop-blur-2xl border border-violet-600/50 rounded-2xl p-3.5 shadow-2xl space-y-2.5 animate-in fade-in zoom-in-95"
+          className="fixed z-[10060] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(320px,calc(100vw-2rem))] bg-slate-950/98 backdrop-blur-2xl border border-white/20 rounded-2xl p-3.5 shadow-2xl space-y-2.5 text-white"
+          onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-white flex items-center space-x-1.5">
-              <LinkIcon className="w-3.5 h-3.5 text-sky-400" />
+              <LinkIcon className="w-3.5 h-3.5 text-accent" />
               <span>Attach Hyperlink / Direct URL</span>
             </span>
             <button
@@ -788,7 +859,7 @@ export const StoryRichTextEditor = ({
 
           <div className="space-y-2.5">
             <div>
-              <label className="block text-[10px] font-semibold text-violet-300 mb-1 text-left">
+              <label className="block text-[10px] font-semibold text-slate-300 mb-1 text-left">
                 Destination URL
               </label>
               <input
@@ -803,13 +874,13 @@ export const StoryRichTextEditor = ({
                   }
                 }}
                 placeholder="https://example.com"
-                className="w-full px-3 py-2 bg-[#211642] border border-violet-700/60 rounded-xl text-xs text-white placeholder:text-violet-400/40 focus:outline-none focus:ring-2 focus:ring-sky-400/50"
+                className="w-full px-3 py-2 bg-white/10 border border-white/15 rounded-xl text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-accent"
                 autoFocus
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-semibold text-violet-300 mb-1 text-left">
+              <label className="block text-[10px] font-semibold text-slate-300 mb-1 text-left">
                 Display Text (Optional / Direct URL)
               </label>
               <input
@@ -824,7 +895,7 @@ export const StoryRichTextEditor = ({
                   }
                 }}
                 placeholder="e.g. Visit Website"
-                className="w-full px-3 py-2 bg-[#211642] border border-violet-700/60 rounded-xl text-xs text-white placeholder:text-violet-400/40 focus:outline-none focus:ring-2 focus:ring-sky-400/50"
+                className="w-full px-3 py-2 bg-white/10 border border-white/15 rounded-xl text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-accent"
               />
             </div>
 
@@ -850,14 +921,15 @@ export const StoryRichTextEditor = ({
                 type="button"
                 onClick={handleApplyLink}
                 disabled={!linkUrl.trim()}
-                className="px-4 py-1.5 bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-bold rounded-xl text-xs shadow-md transition disabled:opacity-40 cursor-pointer flex items-center space-x-1"
+                className="px-4 py-1.5 bg-accent bg-accent-hover text-white font-bold rounded-xl text-xs shadow-md transition disabled:opacity-40 cursor-pointer flex items-center space-x-1"
               >
                 <Check className="w-3.5 h-3.5 stroke-[3]" />
                 <span>Apply Link</span>
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ─── Rich Text contentEditable Workspace ─── */}

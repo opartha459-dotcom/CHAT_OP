@@ -47,6 +47,7 @@ const {
   updateAnnouncement,
   deleteAnnouncement,
   getStories,
+  getStoryHistory,
   getMyBusinessStoriesFeed,
   createStory,
   viewStory,
@@ -231,6 +232,12 @@ router.get(
   requireBusinessFeature('businessStoriesEnabled', 'Business Stories'),
   requireBusinessAccess(null, { allowCustomerRead: true }),
   getStories
+);
+router.get(
+  '/:businessId/stories/history',
+  requireBusinessFeature('businessStoriesEnabled', 'Business Stories'),
+  requireBusinessAccess('stories'),
+  getStoryHistory
 );
 router.post(
   '/:businessId/stories',

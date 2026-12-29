@@ -105,6 +105,38 @@ export function autolinkStoryHtml(input) {
 }
 
 /**
+ * Injects admin-styled mention capsules (@pulse, @pulsechat, @username) into sanitized HTML
+ * while skipping links, HTML tag attributes, and email addresses.
+ */
+export function injectMentionCapsulesHtml(html, mentionCapsuleConfig, getCapsuleClasses) {
+  if (!html || typeof html !== 'string' || !html.includes('@')) return html;
+  const offCap = mentionCapsuleConfig?.official || { bgColor: '#7c3aed', textColor: '#ffffff', borderColor: '#c084fc', shape: 'pill', animation: 'glow' };
+  const usrCap = mentionCapsuleConfig?.user || { bgColor: '#1e293b', textColor: '#38bdf8', borderColor: '#0ea5e9', shape: 'pill', animation: 'none' };
+  const tokens = html.split(/(<[^>]+>)/g);
+  let insideAnchor = false;
+  return tokens
+    .map((tok) => {
+      if (!tok) return '';
+      if (/^<a[\s>]/i.test(tok)) { insideAnchor = true; return tok; }
+      if (/^<\/a>/i.test(tok)) { insideAnchor = false; return tok; }
+      if (tok.startsWith('<') && tok.endsWith('>')) return tok;
+      if (insideAnchor) return tok;
+      return tok.replace(/(^|[\s>])(@[a-zA-Z0-9_]{2,32})\b/g, (full, prefix, handle) => {
+        const clean = handle.replace(/^@/, '').toLowerCase();
+        const cap = clean === 'pulse' || clean === 'pulsechat' ? offCap : usrCap;
+        const cls = typeof getCapsuleClasses === 'function'
+          ? getCapsuleClasses(cap.shape, cap.animation)
+          : 'inline-flex items-center px-1.5 py-0.2 mx-0.5 text-[11px] font-bold border rounded-full';
+        const bg = String(cap.bgColor || '').replace(/"/g, '');
+        const tc = String(cap.textColor || '').replace(/"/g, '');
+        const bc = String(cap.borderColor || '').replace(/"/g, '');
+        return `${prefix}<span class="${cls}" style="background-color:${bg};color:${tc};border-color:${bc};">${handle}</span>`;
+      });
+    })
+    .join('');
+}
+
+/**
  * Strips HTML tags for length checks or plain text preview
  */
 export function getPlainTextFromHtml(html) {

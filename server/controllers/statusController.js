@@ -442,6 +442,24 @@ const createStatus = async (req, res) => {
       userId: getId(currentUserId)
     });
 
+    // Notify ONLY contacts mentioned in the user's story (never strangers)
+    if (populated?.text) {
+      const { getUserContactIds, notifyMentionedUsers } = require('../utils/mentions');
+      getUserContactIds(currentUserId)
+        .then((contactIds) =>
+          notifyMentionedUsers({
+            io: req.app.get('io'),
+            sender: req.user,
+            text: populated.text,
+            contextType: 'story',
+            allowedUserIds: contactIds,
+            storyId: status._id,
+            url: '/chat'
+          })
+        )
+        .catch(() => {});
+    }
+
     return res.status(201).json({
       success: true,
       message: 'Status published successfully.',
@@ -694,6 +712,161 @@ const getMyStatuses = async (req, res) => {
       success: false,
       message: 'Error retrieving your statuses.'
     });
+  }
+};
+
+const getMyStatusHistory = async (req, res) => {
+  try {
+    const currentUserId = req.user._id;
+    const statuses = await Status.find({
+      user: currentUserId,
+      isAdminStory: { $ne: true }
+    })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .populate('viewers.user', PUBLIC_USER_FIELDS)
+      .populate('reactions.user', PUBLIC_USER_FIELDS)
+      .lean();
+
+    return res.json({
+      success: true,
+      statuses
+    });
+  } catch (error) {
+    console.error('[Get My Status History Error]', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Error retrieving your story history.'
+    });
+  }
+};
+
+const canUserManageGroupStories = (conv, userId) => {
+  if (!conv || conv.type !== 'group' || !userId) return false;
+  const uid = String(userId);
+  const isParticipant = Array.isArray(conv.participants) && conv.participants.some((p) => String(p._id || p) === uid);
+  if (!isParticipant) return false;
+  if (conv.groupDetails?.owner && String(conv.groupDetails.owner) === uid) return true;
+  if (Array.isArray(conv.groupDetails?.admins) && conv.groupDetails.admins.some((a) => String(a._id || a) === uid)) {
+    return true;
+  }
+  const roleName = conv.groupDetails?.memberRoles?.get
+    ? conv.groupDetails.memberRoles.get(uid)
+    : conv.groupDetails?.memberRoles?.[uid];
+  if (roleName && Array.isArray(conv.groupDetails?.customRoles)) {
+    const roleDef = conv.groupDetails.customRoles.find((r) => r.name === roleName);
+    if (roleDef?.permissions?.createStories) return true;
+  }
+  return false;
+};
+
+const getGroupStoryHistory = async (req, res) => {
+  try {
+    const { groupId } = req.params;
+    const conv = await Conversation.findById(groupId);
+    if (!conv || conv.type !== 'group') {
+      return res.status(404).json({ success: false, message: 'Group not found or has been deleted.' });
+    }
+    if (!canUserManageGroupStories(conv, req.user._id)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only the group owner, admins, or members with story permission can access group story history.'
+      });
+    }
+    const statuses = await Status.find({
+      isGroupStory: true,
+      group: groupId
+    })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .populate('user', PUBLIC_USER_FIELDS)
+      .populate('viewers.user', PUBLIC_USER_FIELDS)
+      .lean();
+    return res.json({ success: true, statuses });
+  } catch (error) {
+    console.error('[Get Group Story History Error]', error);
+    return res.status(500).json({ success: false, message: 'Error retrieving group story history.' });
+  }
+};
+
+const createGroupStory = async (req, res) => {
+  try {
+    const { groupId } = req.params;
+    const conv = await Conversation.findById(groupId);
+    if (!conv || conv.type !== 'group') {
+      return res.status(404).json({ success: false, message: 'Group not found or has been deleted.' });
+    }
+    if (!canUserManageGroupStories(conv, req.user._id)) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to create stories for this group.'
+      });
+    }
+    const {
+      type = 'text',
+      text = '',
+      mediaUrl = '',
+      mediaType = '',
+      backgroundImageUrl = '',
+      spriteGrid = null,
+      mediaTransform = null,
+      storyLayout = null,
+      audio = null,
+      style = null,
+      hasPoll = false,
+      poll = null,
+      lifeMode = '24h',
+      customExpiresAt = null
+    } = req.body || {};
+
+    let resolvedExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    if (lifeMode === 'forever') resolvedExpiresAt = null;
+    else if (lifeMode === 'custom' && customExpiresAt) {
+      const dt = new Date(customExpiresAt);
+      if (!Number.isNaN(dt.getTime()) && dt.getTime() > Date.now()) resolvedExpiresAt = dt;
+    }
+
+    const status = await Status.create({
+      user: req.user._id,
+      isGroupStory: true,
+      group: conv._id,
+      type: mediaUrl ? 'media' : type,
+      text: String(text || '').trim(),
+      mediaUrl: String(mediaUrl || ''),
+      mediaType: String(mediaType || ''),
+      backgroundImageUrl: String(backgroundImageUrl || '').trim(),
+      spriteGrid: spriteGrid && typeof spriteGrid === 'object' ? spriteGrid : null,
+      mediaTransform: mediaTransform && typeof mediaTransform === 'object' ? mediaTransform : null,
+      storyLayout: storyLayout && typeof storyLayout === 'object' ? storyLayout : null,
+      audio: audio && audio.url ? audio : undefined,
+      style: style || undefined,
+      hasPoll: Boolean(hasPoll && poll),
+      poll: hasPoll && poll ? poll : undefined,
+      privacy: {
+        audience: 'only',
+        allowedUsers: conv.participants.map((p) => p._id || p),
+        excludedUsers: []
+      },
+      lifeMode,
+      expiresAt: resolvedExpiresAt
+    });
+
+    const populated = await Status.findById(status._id)
+      .populate('user', PUBLIC_USER_FIELDS)
+      .lean();
+
+    const io = req.app.get('io');
+    if (io) {
+      const payload = { status: populated, isGroupStory: true, groupId: String(conv._id) };
+      (conv.participants || []).forEach((pId) => {
+        io.to(`user:${String(pId._id || pId)}`).emit('status:new', payload);
+      });
+    }
+
+    return res.status(201).json({ success: true, status: populated });
+  } catch (error) {
+    console.error('[Create Group Story Error]', error);
+    return res.status(500).json({ success: false, message: 'Failed to publish group story.' });
   }
 };
 
@@ -1551,6 +1724,9 @@ module.exports = {
   createStatus,
   getStatusFeed,
   getMyStatuses,
+  getMyStatusHistory,
+  getGroupStoryHistory,
+  createGroupStory,
   viewStatus,
   reactToStatus,
   replyToStatus,

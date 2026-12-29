@@ -1318,9 +1318,57 @@ const updateSystemSettings = async (req, res) => {
           gradientColors: ['#f97316', '#f59e0b', '#fb923c'],
           gradientAngle: 45
         }),
-        viewedColor: isValidColor(incoming.viewedColor) ? incoming.viewedColor.trim() : (currentRing.viewedColor || '#94a3b8')
+        group: sanitizeRingSection(incoming.group, currentRing.group || {
+          type: 'gradient',
+          solidColor: '#06b6d4',
+          gradientColors: ['#06b6d4', '#3b82f6', '#6366f1'],
+          gradientAngle: 45
+        }),
+        contact: sanitizeRingSection(incoming.contact, currentRing.contact || {
+          type: 'gradient',
+          solidColor: '#10b981',
+          gradientColors: ['#10b981', '#14b8a6', '#06b6d4'],
+          gradientAngle: 45
+        }),
+        viewedColor: isValidColor(incoming.viewedColor) ? incoming.viewedColor.trim() : (currentRing.viewedColor || '#94a3b8'),
+        animationEnabled: Boolean(incoming.animationEnabled ?? currentRing.animationEnabled),
+        animationStyle: ['spin', 'pulse', 'bounce', 'ping', 'glow', 'custom'].includes(incoming.animationStyle)
+          ? incoming.animationStyle
+          : (currentRing.animationStyle || 'spin'),
+        animationSpeedSeconds: Math.max(1, Math.min(20, Number(incoming.animationSpeedSeconds ?? currentRing.animationSpeedSeconds ?? 6) || 6)),
+        animationDirection: ['normal', 'reverse', 'alternate'].includes(incoming.animationDirection)
+          ? incoming.animationDirection
+          : (currentRing.animationDirection || 'normal'),
+        animationEasing: ['linear', 'ease-in-out'].includes(incoming.animationEasing)
+          ? incoming.animationEasing
+          : (currentRing.animationEasing || 'linear')
       };
       config.markModified('storyRingConfig');
+    }
+
+    if (req.body.mentionCapsuleConfig && typeof req.body.mentionCapsuleConfig === 'object') {
+      const sanitizeCapsule = (sec, fb) => {
+        if (!sec || typeof sec !== 'object') return fb;
+        const okHex = (v) => typeof v === 'string' && v.trim().length >= 3 && v.trim().length <= 40;
+        return {
+          bgColor: okHex(sec.bgColor) ? sec.bgColor.trim() : fb.bgColor,
+          textColor: okHex(sec.textColor) ? sec.textColor.trim() : fb.textColor,
+          borderColor: okHex(sec.borderColor) ? sec.borderColor.trim() : fb.borderColor,
+          shape: ['pill', 'rounded', 'square', 'tag'].includes(sec.shape) ? sec.shape : fb.shape,
+          animation: ['none', 'pulse', 'glow', 'bounce'].includes(sec.animation) ? sec.animation : fb.animation
+        };
+      };
+      const curCap = config.mentionCapsuleConfig?.toObject ? config.mentionCapsuleConfig.toObject() : config.mentionCapsuleConfig || {};
+      const incCap = req.body.mentionCapsuleConfig;
+      config.mentionCapsuleConfig = {
+        official: sanitizeCapsule(incCap.official, curCap.official || {
+          bgColor: '#7c3aed', textColor: '#ffffff', borderColor: '#c084fc', shape: 'pill', animation: 'glow'
+        }),
+        user: sanitizeCapsule(incCap.user, curCap.user || {
+          bgColor: '#1e293b', textColor: '#38bdf8', borderColor: '#0ea5e9', shape: 'pill', animation: 'none'
+        })
+      };
+      config.markModified('mentionCapsuleConfig');
     }
 
     config.lastUpdatedBy = req.user._id;
@@ -1330,6 +1378,11 @@ const updateSystemSettings = async (req, res) => {
     const io = req.app.get('io');
     if (io) {
       io.emit('system:features_updated', config.featureFlags);
+      io.to('admin:room').emit('admin:settings_updated', {
+        updatedBy: req.user?.nickname || req.user?.username || 'Admin',
+        updatedById: String(req.user?._id || ''),
+        settings: config
+      });
       if (req.body.defaultTheme) {
         io.emit('system:theme_updated', config.defaultTheme);
       }
@@ -1338,6 +1391,9 @@ const updateSystemSettings = async (req, res) => {
       }
       if (req.body.storyRingConfig) {
         io.emit('system:story_rings_updated', config.storyRingConfig);
+      }
+      if (req.body.mentionCapsuleConfig) {
+        io.emit('system:mention_style_updated', config.mentionCapsuleConfig);
       }
     }
 
@@ -1381,6 +1437,11 @@ const getPublicFeatureFlags = async (req, res) => {
       customAvatarUpload: true,
       allowOldDataRequests: true,
       imageUploadEnabled: true,
+      maxVideoDurationSeconds: 60,
+      mediaQuotaPeriod: 'unlimited',
+      mediaQuotaCustomDays: 7,
+      maxPhotoUploadsPerPeriod: 0,
+      maxVideoUploadsPerPeriod: 0,
       friendMatchEnabled: true,
       locationMatchingEnabled: true,
       exploreAppsEnabled: true,
@@ -1427,6 +1488,10 @@ const getPublicFeatureFlags = async (req, res) => {
           gradientAngle: 45
         },
         viewedColor: '#94a3b8'
+      },
+      mentionCapsuleConfig: config?.mentionCapsuleConfig || {
+        official: { bgColor: '#7c3aed', textColor: '#ffffff', borderColor: '#c084fc', shape: 'pill', animation: 'glow' },
+        user: { bgColor: '#1e293b', textColor: '#38bdf8', borderColor: '#0ea5e9', shape: 'pill', animation: 'none' }
       }
     });
   } catch (error) {
@@ -2996,6 +3061,19 @@ const createAdminStory = async (req, res) => {
       details: `Published official story as "${cleanAuthorName}" (${lifeMode === 'forever' ? 'stays until deleted' : lifeMode === 'custom' ? `expires at ${expiresAt?.toISOString()}` : `expires in ${Math.round((expiresAt - Date.now()) / 3600000)}h`})`
     }).catch(() => { });
 
+    if (cleanText) {
+      const { notifyMentionedUsers } = require('../utils/mentions');
+      notifyMentionedUsers({
+        io,
+        sender: { _id: req.user._id, nickname: cleanAuthorName, username: 'pulse' },
+        text: cleanText,
+        contextType: 'official_story',
+        allowAll: true,
+        storyId: story._id,
+        url: '/chat'
+      }).catch(() => {});
+    }
+
     return res.status(201).json({
       success: true,
       message: `Official story published as "${cleanAuthorName}" successfully!`,
@@ -3036,6 +3114,274 @@ const deleteAdminStory = async (req, res) => {
   } catch (error) {
     console.error('[Delete Admin Story Error]', error);
     return res.status(500).json({ success: false, message: 'Failed to delete story.' });
+  }
+};
+
+// @desc Get all stories across User, Business, and Official categories with counts
+// @route GET /api/admin/all-stories?type=all|user|business|official
+const getAllStoriesAdmin = async (req, res) => {
+  try {
+    const filterType = String(req.query.type || 'all').toLowerCase();
+    const BusinessStory = require('../models/BusinessStory');
+    const now = new Date();
+
+    const [userStoriesRaw, officialStoriesRaw, businessStoriesRaw] = await Promise.all([
+      Status.find({ isAdminStory: { $ne: true } })
+        .sort({ createdAt: -1 })
+        .limit(200)
+        .populate('user', 'username nickname avatar isOfficial')
+        .lean(),
+      Status.find({ isAdminStory: true })
+        .sort({ createdAt: -1 })
+        .limit(200)
+        .populate('user', 'username nickname avatar isOfficial')
+        .lean(),
+      BusinessStory.find({})
+        .sort({ createdAt: -1 })
+        .limit(200)
+        .populate('business', 'name logo category')
+        .populate('createdBy', 'username nickname avatar')
+        .lean()
+    ]);
+
+    const mapStatus = (s, scope) => ({
+      _id: s._id,
+      scope,
+      type: s.type || (s.mediaUrl ? 'media' : 'text'),
+      mediaType: s.mediaType || '',
+      mediaUrl: s.mediaUrl || '',
+      backgroundImageUrl: s.backgroundImageUrl || '',
+      style: s.style || null,
+      text: s.text || '',
+      hasPoll: Boolean(s.hasPoll),
+      viewsCount: Array.isArray(s.viewers) ? s.viewers.length : 0,
+      ownerName:
+        scope === 'official'
+          ? (s.officialAuthorName || 'PulseChat')
+          : (s.user?.nickname || s.user?.username || 'User'),
+      ownerAvatar:
+        scope === 'official'
+          ? (s.officialAuthorAvatar || '/icons/icon-192.png')
+          : (s.user?.avatar || ''),
+      ownerSub: scope === 'official' ? 'Official Broadcast' : `@${s.user?.username || 'user'}`,
+      isActive: !s.expiresAt || new Date(s.expiresAt) > now,
+      expiresAt: s.expiresAt || null,
+      createdAt: s.createdAt
+    });
+
+    const mapBiz = (s) => ({
+      _id: s._id,
+      scope: 'business',
+      businessId: s.business?._id || null,
+      type: s.mediaType === 'text' ? 'text' : 'media',
+      mediaType: s.mediaType || 'text',
+      mediaUrl: s.mediaUrl || '',
+      backgroundImageUrl: s.backgroundImageUrl || '',
+      style: s.style || { background: s.backgroundColor || '#1e1b4b' },
+      text: s.richText || s.text || '',
+      offerBadge: s.offerBadge || '',
+      hasPoll: Boolean(s.hasPoll),
+      viewsCount: Array.isArray(s.views) ? s.views.length : 0,
+      ownerName: s.business?.name || 'Business',
+      ownerAvatar: s.business?.logo || '',
+      ownerSub: s.createdBy?.nickname || s.createdBy?.username || 'Business Story',
+      isActive: !s.expiresAt || new Date(s.expiresAt) > now,
+      expiresAt: s.expiresAt || null,
+      createdAt: s.createdAt
+    });
+
+    const userItems = userStoriesRaw.map((s) => mapStatus(s, 'user'));
+    const officialItems = officialStoriesRaw.map((s) => mapStatus(s, 'official'));
+    const businessItems = businessStoriesRaw.map(mapBiz);
+
+    const counts = {
+      all: userItems.length + officialItems.length + businessItems.length,
+      user: userItems.length,
+      business: businessItems.length,
+      official: officialItems.length
+    };
+
+    let stories;
+    if (filterType === 'user') stories = userItems;
+    else if (filterType === 'business') stories = businessItems;
+    else if (filterType === 'official') stories = officialItems;
+    else {
+      stories = [...userItems, ...officialItems, ...businessItems].sort(
+        (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+      );
+    }
+
+    return res.json({ success: true, counts, stories });
+  } catch (error) {
+    console.error('[Get All Stories Admin Error]', error);
+    return res.status(500).json({ success: false, message: 'Failed to load stories.' });
+  }
+};
+
+// @desc Get paginated Official/Admin mentions (privacy-safe snippet only)
+// @route GET /api/admin/mentions?page=1&limit=30
+const getAdminMentions = async (req, res) => {
+  try {
+    const Mention = require('../models/Mention');
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.max(1, Math.min(50, Number(req.query.limit) || 30));
+    const skip = (page - 1) * limit;
+    const query = { isOfficialMention: true };
+
+    const [mentions, total, unreadCount] = await Promise.all([
+      Mention.find(query)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .populate('sender', 'username nickname avatar')
+        .populate('recipient', 'username nickname isOfficial role')
+        .lean(),
+      Mention.countDocuments(query),
+      Mention.countDocuments({ ...query, isRead: false })
+    ]);
+
+    return res.json({
+      success: true,
+      mentions,
+      total,
+      unreadCount,
+      page,
+      hasMore: skip + mentions.length < total
+    });
+  } catch (error) {
+    console.error('[Get Admin Mentions Error]', error);
+    return res.status(500).json({ success: false, message: 'Failed to load official mentions.' });
+  }
+};
+
+const markAdminMentionRead = async (req, res) => {
+  try {
+    const Mention = require('../models/Mention');
+    await Mention.updateOne(
+      { _id: req.params.id, isOfficialMention: true },
+      { $set: { isRead: true, readAt: new Date() } }
+    );
+    return res.json({ success: true });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to mark mention read.' });
+  }
+};
+
+const deleteAdminMention = async (req, res) => {
+  try {
+    const Mention = require('../models/Mention');
+    await Mention.deleteOne({ _id: req.params.id, isOfficialMention: true });
+    return res.json({ success: true });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to delete mention.' });
+  }
+};
+
+// @desc Delete any story (user, official, or business) with realtime broadcast
+// @route DELETE /api/admin/all-stories/:scope/:id
+const deleteAnyStoryAdmin = async (req, res) => {
+  try {
+    const scope = String(req.params.scope || '').toLowerCase();
+    const { id } = req.params;
+    const io = req.app.get('io');
+
+    if (scope === 'business') {
+      const BusinessStory = require('../models/BusinessStory');
+      const story = await BusinessStory.findByIdAndDelete(id).lean();
+      if (!story) {
+        return res.status(404).json({ success: false, message: 'Business story not found.' });
+      }
+      if (io) {
+        io.emit('business:story_deleted', {
+          storyId: String(id),
+          businessId: String(story.business || '')
+        });
+      }
+      await AuditLog.create({
+        admin: req.user._id,
+        action: 'delete_business_story',
+        target: story._id,
+        targetModel: 'BusinessStory',
+        details: `Deleted business story ${id}`
+      }).catch(() => {});
+      return res.json({ success: true, message: 'Business story deleted live.' });
+    }
+
+    const story = await Status.findByIdAndDelete(id).lean();
+    if (!story) {
+      return res.status(404).json({ success: false, message: 'Story not found.' });
+    }
+    if (io) {
+      io.emit('status:deleted', { statusId: String(id), scope: story.isAdminStory ? 'official' : 'user' });
+    }
+    await AuditLog.create({
+      admin: req.user._id,
+      action: story.isAdminStory ? 'delete_admin_story' : 'delete_user_story',
+      target: story._id,
+      targetModel: 'Status',
+      details: `Deleted ${story.isAdminStory ? 'official' : 'user'} story ${id}`
+    }).catch(() => {});
+
+    return res.json({ success: true, message: 'Story deleted live.' });
+  } catch (error) {
+    console.error('[Delete Any Story Admin Error]', error);
+    return res.status(500).json({ success: false, message: 'Failed to delete story.' });
+  }
+};
+
+// @desc Bulk delete stories across User, Business, and Official with realtime broadcast
+// @route POST /api/admin/all-stories/bulk-delete
+const bulkDeleteStoriesAdmin = async (req, res) => {
+  try {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (items.length === 0) {
+      return res.status(400).json({ success: false, message: 'No stories selected.' });
+    }
+
+    const BusinessStory = require('../models/BusinessStory');
+    const io = req.app.get('io');
+    const bizIds = [];
+    const statusIds = [];
+
+    items.forEach((it) => {
+      if (!it?.id) return;
+      if (String(it.scope).toLowerCase() === 'business') bizIds.push(String(it.id));
+      else statusIds.push(String(it.id));
+    });
+
+    let deletedCount = 0;
+    if (bizIds.length > 0) {
+      const bizDocs = await BusinessStory.find({ _id: { $in: bizIds } }).select('_id business').lean();
+      await BusinessStory.deleteMany({ _id: { $in: bizIds } });
+      deletedCount += bizDocs.length;
+      if (io) {
+        bizDocs.forEach((d) => {
+          io.emit('business:story_deleted', {
+            storyId: String(d._id),
+            businessId: String(d.business || '')
+          });
+        });
+      }
+    }
+
+    if (statusIds.length > 0) {
+      const statusDocs = await Status.find({ _id: { $in: statusIds } }).select('_id isAdminStory').lean();
+      await Status.deleteMany({ _id: { $in: statusIds } });
+      deletedCount += statusDocs.length;
+      if (io) {
+        statusDocs.forEach((d) => {
+          io.emit('status:deleted', {
+            statusId: String(d._id),
+            scope: d.isAdminStory ? 'official' : 'user'
+          });
+        });
+      }
+    }
+
+    return res.json({ success: true, deletedCount, message: `Deleted ${deletedCount} story(ies) live.` });
+  } catch (error) {
+    console.error('[Bulk Delete Stories Admin Error]', error);
+    return res.status(500).json({ success: false, message: 'Bulk delete failed.' });
   }
 };
 
@@ -4212,6 +4558,12 @@ module.exports = {
   createAdminStory,
   updateAdminStory,
   deleteAdminStory,
+  getAllStoriesAdmin,
+  deleteAnyStoryAdmin,
+  bulkDeleteStoriesAdmin,
+  getAdminMentions,
+  markAdminMentionRead,
+  deleteAdminMention,
   toggleAdminStoryPoll,
   getOfficialConversationMessages,
   sendOfficialReply,

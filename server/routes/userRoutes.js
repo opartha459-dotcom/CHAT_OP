@@ -14,6 +14,9 @@ const {
   revokeSession,
   revokeOtherSessions,
   uploadFile,
+  searchMentionUsers,
+  getMyMentions,
+  markMentionRead,
   getPushPublicKey,
   subscribePush,
   unsubscribePush,
@@ -35,6 +38,9 @@ router.post('/call/:callId/answer', protect, answerCall);
 const multer = require('multer');
 
 router.get('/search', protect, searchUsers);
+router.get('/mentions/search', protect, searchMentionUsers);
+router.get('/mentions', protect, getMyMentions);
+router.post('/mentions/:id/read', protect, markMentionRead);
 router.get('/blocked', protect, getBlockedUsers);
 router.get('/sessions', protect, getActiveSessions);
 router.delete('/sessions/others', protect, revokeOtherSessions);
