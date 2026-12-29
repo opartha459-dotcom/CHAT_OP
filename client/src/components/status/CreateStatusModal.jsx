@@ -135,6 +135,8 @@ export const CreateStatusModal = ({
   const [selectedTileIdx, setSelectedTileIdx] = useState(0);
   const [showMediaAdjust, setShowMediaAdjust] = useState(false);
   const [mediaAdjustMinimized, setMediaAdjustMinimized] = useState(false);
+  const [mediaAdjustTab, setMediaAdjustTab] = useState('layout'); // 'layout' | 'transform'
+  const [adjustAllTiles, setAdjustAllTiles] = useState(false);
   const [drawModalOpen, setDrawModalOpen] = useState(false);
   const [videoTrimFile, setVideoTrimFile] = useState(null);
   const [cropState, setCropState] = useState({
@@ -221,6 +223,64 @@ export const CreateStatusModal = ({
     };
   }, [resizeTextState]);
   const [dragTileState, setDragTileState] = useState(null); // { idx, startX, startY, origX, origY }
+  const [resizeTileState, setResizeTileState] = useState(null); // { idx, mode, startX, startY, origWidthPct, origHeightPct, canvasW, canvasH }
+
+  const startResizeTile = (idx, tile, e, mode = 'se') => {
+    e.stopPropagation();
+    e.preventDefault();
+    setSelectedTileIdx(idx);
+    const canvasW = storyCanvasRef.current?.clientWidth || 360;
+    const canvasH = storyCanvasRef.current?.clientHeight || 640;
+    setResizeTileState({
+      idx,
+      mode,
+      startX: e.clientX,
+      startY: e.clientY,
+      origWidthPct: Math.max(20, Math.min(100, Number(tile.widthPct) || 46)),
+      origHeightPct: tile.heightPct ? Math.max(12, Math.min(95, Number(tile.heightPct))) : null,
+      canvasW,
+      canvasH
+    });
+  };
+
+  useEffect(() => {
+    if (!resizeTileState) return;
+    const { mode, startX, startY, origWidthPct, origHeightPct, canvasW, canvasH, idx } = resizeTileState;
+    const onMove = (e) => {
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      const patch = {};
+
+      // Horizontal resize sign by side/corner
+      const xSign = mode === 'right' || mode === 'ne' || mode === 'se' ? 1 : mode === 'left' || mode === 'nw' || mode === 'sw' ? -1 : 0;
+      if (xSign !== 0) {
+        const deltaW = ((dx * xSign * 2) / Math.max(200, canvasW)) * 100;
+        patch.widthPct = Math.round(Math.max(20, Math.min(100, origWidthPct + deltaW)));
+      }
+
+      // Vertical resize sign by side/corner
+      const ySign = mode === 'bottom' || mode === 'sw' || mode === 'se' ? 1 : mode === 'top' || mode === 'nw' || mode === 'ne' ? -1 : 0;
+      const isCorner = mode === 'nw' || mode === 'ne' || mode === 'sw' || mode === 'se';
+      if (ySign !== 0 && (!isCorner || origHeightPct != null)) {
+        const baseH = origHeightPct ?? 35;
+        const deltaH = ((dy * ySign * 2) / Math.max(300, canvasH)) * 100;
+        patch.heightPct = Math.round(Math.max(12, Math.min(95, baseH + deltaH)));
+      }
+
+      if (Object.keys(patch).length > 0) {
+        updateTileProps(idx, patch);
+      }
+    };
+    const onUp = () => setResizeTileState(null);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [resizeTileState]);
   const [adjustPanelPos, setAdjustPanelPos] = useState({ x: 0, y: 0 });
   const [dragPanelState, setDragPanelState] = useState(null); // { startX, startY, origX, origY }
   const [toolbarPanelPos, setToolbarPanelPos] = useState({ x: 0, y: 0 });
@@ -867,6 +927,7 @@ export const CreateStatusModal = ({
           ...tile,
           pos: { x: offsetX, y: offsetY },
           widthPct: total === 2 ? 48 : total <= 4 ? 44 : 38,
+          zOffset: idx,
           fullScreen: false,
           fit: 'cover',
           adjust: { scale: 1, x: 0, y: 0, rotate: 0 }
@@ -2900,9 +2961,14 @@ export const CreateStatusModal = ({
                       '16:9': '16 / 9',
                       '4:3': '4 / 3'
                     };
-                    const tAspect = tFull
+                    const tAspect = tFull || tile.heightPct
                       ? undefined
                       : RATIO_MAP[tile.aspectRatio] || `${tile.sw} / ${tile.sh}`;
+                    const tHeight = tFull
+                      ? '100%'
+                      : tile.heightPct
+                        ? `${Math.max(12, Math.min(95, Number(tile.heightPct)))}%`
+                        : undefined;
                     const isSelected = idx === selectedTileIdx;
                     return (
                       <div
@@ -2922,9 +2988,12 @@ export const CreateStatusModal = ({
                         }
                         style={{
                           width: tFull ? '100%' : `${tWidth}%`,
+                          height: tHeight,
                           aspectRatio: tAspect,
                           borderRadius: tFull ? 0 : `${tRadius}px`,
-                          zIndex: tFull ? Math.max(1, getLayerZ('media') - 1) : getLayerZ('media') + tZ + (isSelected ? 2 : 0),
+                          zIndex: tFull
+                            ? Math.max(1, getLayerZ('media') + tZ - 1)
+                            : getLayerZ('media') + tZ + (isSelected ? 20 : 0),
                           transform: tFull
                             ? undefined
                             : `translate3d(calc(-50% + ${tPos.x}px), calc(-50% + ${tPos.y}px), 0)`
@@ -2945,16 +3014,26 @@ export const CreateStatusModal = ({
                             style={getSpriteTileFrameStyle(storyMediaUrl, storySpriteGrid, tile)}
                           />
                         </div>
-                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/70 text-[9px] font-bold text-white leading-none pointer-events-none">
-                          {idx + 1}
-                        </span>
+                        {!isSelected && (
+                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/70 text-[9px] font-bold text-white leading-none pointer-events-none">
+                            {idx + 1}
+                          </span>
+                        )}
                         {isSelected && (
-                          <div className="absolute top-1.5 right-1.5 flex items-center gap-1 z-20" onPointerDown={(e) => e.stopPropagation()}>
+                          <div
+                            className={`absolute flex items-center gap-1 z-20 px-1.5 py-0.5 rounded-full bg-slate-950/80 backdrop-blur-md border border-white/20 shadow-lg ${
+                              tFull ? 'top-2 right-2' : 'top-5 left-1/2 -translate-x-1/2'
+                            }`}
+                            onPointerDown={(e) => e.stopPropagation()}
+                          >
+                            <span className="px-1 text-[9px] font-bold text-white/90 leading-none select-none">
+                              {idx + 1}
+                            </span>
                             <button
                               type="button"
                               onClick={() => updateTileProps(idx, { fullScreen: !tFull })}
-                              className={`p-1 rounded-lg border cursor-pointer transition ${
-                                tFull ? 'bg-accent text-white border-accent' : 'bg-black/65 text-white border-white/20 hover:bg-black/85'
+                              className={`p-1 rounded-full cursor-pointer transition ${
+                                tFull ? 'bg-accent text-white' : 'text-white/85 hover:text-white hover:bg-white/20'
                               }`}
                               title={tFull ? 'Exit full screen for this photo' : 'Full screen this photo'}
                             >
@@ -2962,13 +3041,81 @@ export const CreateStatusModal = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => setShowMediaAdjust(true)}
-                              className="p-1 rounded-lg bg-black/65 hover:bg-black/85 text-white border border-white/20 cursor-pointer"
+                              onClick={() => {
+                                setMediaAdjustMinimized(false);
+                                setShowMediaAdjust(true);
+                              }}
+                              className="p-1 rounded-full text-white/85 hover:text-white hover:bg-white/20 cursor-pointer transition"
                               title="Resize & adjust this photo"
                             >
                               <Sliders className="w-3 h-3" />
                             </button>
                           </div>
+                        )}
+                        {isSelected && !tFull && (
+                          <>
+                            {/* 4 Corner Handles */}
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startResizeTile(idx, tile, e, 'nw')}
+                              className="absolute top-1 left-1 z-30 w-4 h-4 rounded-full bg-white shadow-md border border-black/30 cursor-nwse-resize touch-none hover:scale-125 transition"
+                              title="Resize from top-left corner"
+                              aria-label="Resize top-left"
+                            />
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startResizeTile(idx, tile, e, 'ne')}
+                              className="absolute top-1 right-1 z-30 w-4 h-4 rounded-full bg-white shadow-md border border-black/30 cursor-nesw-resize touch-none hover:scale-125 transition"
+                              title="Resize from top-right corner"
+                              aria-label="Resize top-right"
+                            />
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startResizeTile(idx, tile, e, 'sw')}
+                              className="absolute bottom-1 left-1 z-30 w-4 h-4 rounded-full bg-white shadow-md border border-black/30 cursor-nesw-resize touch-none hover:scale-125 transition"
+                              title="Resize from bottom-left corner"
+                              aria-label="Resize bottom-left"
+                            />
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startResizeTile(idx, tile, e, 'se')}
+                              className="absolute bottom-1 right-1 z-30 w-5 h-5 rounded-full bg-white text-slate-950 shadow-md border border-black/30 flex items-center justify-center cursor-nwse-resize touch-none hover:scale-125 transition"
+                              title="Resize from bottom-right corner"
+                              aria-label="Resize bottom-right"
+                            >
+                              <Maximize2 className="w-2.5 h-2.5 rotate-90" />
+                            </button>
+
+                            {/* 4 Side Edge Handles */}
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startResizeTile(idx, tile, e, 'left')}
+                              className="absolute top-1/2 -translate-y-1/2 left-0.5 z-30 w-2 h-8 rounded-full bg-white/95 shadow border border-black/25 cursor-ew-resize touch-none hover:scale-x-125 transition"
+                              title="Drag left edge to resize width"
+                              aria-label="Resize left width"
+                            />
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startResizeTile(idx, tile, e, 'right')}
+                              className="absolute top-1/2 -translate-y-1/2 right-0.5 z-30 w-2 h-8 rounded-full bg-white/95 shadow border border-black/25 cursor-ew-resize touch-none hover:scale-x-125 transition"
+                              title="Drag right edge to resize width"
+                              aria-label="Resize right width"
+                            />
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startResizeTile(idx, tile, e, 'top')}
+                              className="absolute left-1/2 -translate-x-1/2 top-0.5 z-30 h-2 w-8 rounded-full bg-white/95 shadow border border-black/25 cursor-ns-resize touch-none hover:scale-y-125 transition"
+                              title="Drag top edge to resize height"
+                              aria-label="Resize top height"
+                            />
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startResizeTile(idx, tile, e, 'bottom')}
+                              className="absolute left-1/2 -translate-x-1/2 bottom-0.5 z-30 h-2 w-8 rounded-full bg-white/95 shadow border border-black/25 cursor-ns-resize touch-none hover:scale-y-125 transition"
+                              title="Drag bottom edge to resize height"
+                              aria-label="Resize bottom height"
+                            />
+                          </>
                         )}
                       </div>
                     );
@@ -3721,8 +3868,35 @@ export const CreateStatusModal = ({
               ? { ...DEFAULT_ADJUST, ...(activeTile?.adjust || {}) }
               : { ...DEFAULT_ADJUST, ...storyMediaAdjust };
             const setAdj = (patch) => {
-              if (isGrid) updateTileAdjust(selectedTileIdx, patch);
-              else setStoryMediaAdjust((prev) => ({ ...prev, ...patch }));
+              if (isGrid && adjustAllTiles) {
+                setStorySpriteGrid((prev) => {
+                  if (!prev?.tiles?.length) return prev;
+                  return {
+                    ...prev,
+                    tiles: prev.tiles.map((t) => ({
+                      ...t,
+                      adjust: { ...DEFAULT_ADJUST, ...(t.adjust || {}), ...patch }
+                    }))
+                  };
+                });
+              } else if (isGrid) {
+                updateTileAdjust(selectedTileIdx, patch);
+              } else {
+                setStoryMediaAdjust((prev) => ({ ...prev, ...patch }));
+              }
+            };
+            const applyTileProps = (patch) => {
+              if (isGrid && adjustAllTiles) {
+                setStorySpriteGrid((prev) => {
+                  if (!prev?.tiles?.length) return prev;
+                  return {
+                    ...prev,
+                    tiles: prev.tiles.map((t) => ({ ...t, ...patch }))
+                  };
+                });
+              } else {
+                updateTileProps(selectedTileIdx, patch);
+              }
             };
             const mFull = Boolean(storyLayout.mediaFullScreen);
             const mFit = storyLayout.mediaFit === 'contain' ? 'contain' : 'cover';
@@ -3730,82 +3904,111 @@ export const CreateStatusModal = ({
             return (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-3 inset-x-2 z-[90] p-2.5 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/25 shadow-2xl space-y-2 text-[10px] text-white pointer-events-auto"
+                className="absolute bottom-3 inset-x-2 z-[90] p-3 rounded-3xl bg-slate-950/90 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85)] space-y-2.5 text-[10px] text-white pointer-events-auto"
                 style={{
                   transform: `translate3d(${adjustPanelPos.x}px, ${adjustPanelPos.y}px, 0)`
                 }}
               >
-                {/* Dedicated drag handle header */}
+                {/* Clean drag header */}
                 <div
                   onPointerDown={startAdjustPanelDrag}
-                  className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/15 cursor-grab active:cursor-grabbing touch-none select-none"
+                  className="space-y-2 cursor-grab active:cursor-grabbing touch-none select-none"
                 >
-                  <span className="inline-flex items-center gap-1.5 font-bold text-white/95">
-                    <Move className="w-3 h-3 text-accent" />
-                    <span>Adjust Media (Drag Header)</span>
-                  </span>
-                  <div className="flex items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
-                    {mFull && !isGrid && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setStoryLayout((prev) => ({ ...prev, mediaFit: 'cover' }))}
-                          className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition ${
-                            mFit === 'cover' ? 'bg-accent text-white' : 'bg-white/10 text-white/75 hover:bg-white/20'
-                          }`}
-                        >
-                          Cover
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setStoryLayout((prev) => ({ ...prev, mediaFit: 'contain' }))}
-                          className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition ${
-                            mFit === 'contain' ? 'bg-accent text-white' : 'bg-white/10 text-white/75 hover:bg-white/20'
-                          }`}
-                        >
-                          Fit
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setMediaAdjustMinimized(true)}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/85 text-[10px] font-semibold cursor-pointer"
-                      title="Hide controls to view full story"
-                    >
-                      <EyeOff className="w-3 h-3" />
-                      <span>Hide</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMediaAdjustMinimized(false);
-                        setShowMediaAdjust(false);
-                      }}
-                      className="p-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/85 cursor-pointer"
-                      title="Close adjust panel"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
+                  <div className="flex justify-center -mt-1">
+                    <span className="w-9 h-1 rounded-full bg-white/25" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-bold text-[11px] text-white tracking-tight truncate">
+                        Adjust Media
+                      </span>
+                      {isGrid && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-accent/25 border border-accent/40 text-white text-[9px] font-bold shrink-0">
+                          {adjustAllTiles ? 'All Photos' : `Photo ${selectedTileIdx + 1}`}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0" onPointerDown={(e) => e.stopPropagation()}>
+                      {mFull && !isGrid && (
+                        <div className="flex items-center p-0.5 rounded-full bg-white/10 border border-white/10 mr-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setStoryLayout((prev) => ({ ...prev, mediaFit: 'cover' }))}
+                            className={`px-2 py-0.5 rounded-full font-semibold cursor-pointer transition ${
+                              mFit === 'cover' ? 'bg-accent text-white' : 'text-white/70 hover:text-white'
+                            }`}
+                          >
+                            Cover
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStoryLayout((prev) => ({ ...prev, mediaFit: 'contain' }))}
+                            className={`px-2 py-0.5 rounded-full font-semibold cursor-pointer transition ${
+                              mFit === 'contain' ? 'bg-accent text-white' : 'text-white/70 hover:text-white'
+                            }`}
+                          >
+                            Fit
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setMediaAdjustMinimized(true)}
+                        className="h-6 px-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-white/85 text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                        title="Hide controls to view full story"
+                      >
+                        <EyeOff className="w-3 h-3" />
+                        <span>Hide</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMediaAdjustMinimized(false);
+                          setShowMediaAdjust(false);
+                        }}
+                        className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-white/85 inline-flex items-center justify-center cursor-pointer transition"
+                        title="Close adjust panel"
+                        aria-label="Close adjust panel"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
+                {/* Multi-photo selector & mode row (zero clipping!) */}
                 {isGrid && (
-                  <div className="space-y-1.5 pb-1.5 border-b border-white/10" onPointerDown={(e) => e.stopPropagation()}>
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                  <div className="space-y-2 pb-2 border-b border-white/10" onPointerDown={(e) => e.stopPropagation()}>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0 py-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setAdjustAllTiles((v) => !v)}
+                          className={`h-6 px-2.5 rounded-full text-[10px] font-bold shrink-0 whitespace-nowrap cursor-pointer transition border ${
+                            adjustAllTiles
+                              ? 'bg-white text-slate-950 border-white shadow-sm'
+                              : 'bg-white/[0.06] text-white/80 border-white/15 hover:bg-white/15 hover:text-white'
+                          }`}
+                          title="Control all photos together"
+                        >
+                          All
+                        </button>
                         {storySpriteGrid.tiles.map((_, idx) => (
                           <button
                             key={idx}
                             type="button"
-                            onClick={() => setSelectedTileIdx(idx)}
-                            className={`px-2 py-0.5 rounded-md font-bold shrink-0 cursor-pointer ${
-                              idx === selectedTileIdx
-                                ? 'bg-accent text-white'
-                                : 'bg-white/10 text-white/70 hover:bg-white/20'
+                            onClick={() => {
+                              setAdjustAllTiles(false);
+                              setSelectedTileIdx(idx);
+                            }}
+                            className={`min-w-[26px] h-6 px-2 rounded-full text-[10px] font-bold shrink-0 whitespace-nowrap cursor-pointer transition border ${
+                              adjustAllTiles || idx === selectedTileIdx
+                                ? 'bg-accent text-white border-accent shadow-sm'
+                                : 'bg-white/[0.06] text-white/75 border-white/10 hover:bg-white/15 hover:text-white'
                             }`}
+                            title={`Select Photo ${idx + 1}`}
                           >
-                            Photo {idx + 1}
+                            {idx + 1}
                           </button>
                         ))}
                       </div>
@@ -3818,10 +4021,10 @@ export const CreateStatusModal = ({
                               layoutMode: prev?.layoutMode === 'free' ? 'grid' : 'free'
                             }))
                           }
-                          className={`px-2 py-0.5 rounded-md font-bold cursor-pointer border ${
+                          className={`h-6 px-2.5 rounded-full text-[10px] font-bold whitespace-nowrap cursor-pointer border transition ${
                             storySpriteGrid.layoutMode === 'free'
                               ? 'bg-accent text-white border-accent'
-                              : 'bg-white/10 text-white/80 border-white/15 hover:bg-white/20'
+                              : 'bg-white/[0.06] text-white/80 border-white/15 hover:bg-white/15'
                           }`}
                           title="Switch between free movable photos and grid"
                         >
@@ -3831,10 +4034,10 @@ export const CreateStatusModal = ({
                           <button
                             type="button"
                             onClick={() => updateTileProps(selectedTileIdx, { fullScreen: !activeTile.fullScreen })}
-                            className={`px-2 py-0.5 rounded-md font-bold cursor-pointer border ${
+                            className={`h-6 px-2 rounded-full text-[10px] font-bold whitespace-nowrap cursor-pointer border transition ${
                               activeTile.fullScreen
                                 ? 'bg-accent text-white border-accent'
-                                : 'bg-white/10 text-white/80 border-white/15 hover:bg-white/20'
+                                : 'bg-white/[0.06] text-white/80 border-white/15 hover:bg-white/15'
                             }`}
                             title="Toggle full-screen for this photo"
                           >
@@ -3844,264 +4047,434 @@ export const CreateStatusModal = ({
                       </div>
                     </div>
 
-                    {storySpriteGrid.layoutMode === 'free' && activeTile && !activeTile.fullScreen && (
-                      <div className="space-y-2 pt-1">
-                        {/* Quick Layout Presets */}
-                        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-                          <span className="text-[9px] font-bold uppercase tracking-wider text-white/55 shrink-0 mr-0.5">Layout:</span>
-                          {[
-                            { id: 'side', label: 'Side' },
-                            { id: 'stack', label: 'Stack' },
-                            { id: 'collage', label: 'Collage' },
-                            { id: 'diagonal', label: 'Cascade' }
-                          ].map((preset) => (
-                            <button
-                              key={preset.id}
-                              type="button"
-                              onClick={() => {
-                                setStorySpriteGrid((prev) => {
-                                  if (!prev?.tiles?.length) return prev;
-                                  const n = prev.tiles.length;
-                                  const nextTiles = prev.tiles.map((t, i) => {
-                                    if (preset.id === 'side') {
-                                      const cols = Math.min(n, 3);
-                                      const col = i % cols;
-                                      const row = Math.floor(i / cols);
-                                      const rows = Math.ceil(n / cols);
-                                      return {
-                                        ...t,
-                                        fullScreen: false,
-                                        widthPct: cols === 2 ? 46 : 31,
-                                        pos: {
-                                          x: Math.round((col - (cols - 1) / 2) * (cols === 2 ? 155 : 108)),
-                                          y: Math.round((row - (rows - 1) / 2) * 145)
-                                        },
-                                        zOffset: i
-                                      };
-                                    }
-                                    if (preset.id === 'stack') {
-                                      return {
-                                        ...t,
-                                        fullScreen: false,
-                                        widthPct: 72,
-                                        aspectRatio: '16:9',
-                                        pos: { x: 0, y: Math.round((i - (n - 1) / 2) * 135) },
-                                        zOffset: i
-                                      };
-                                    }
-                                    if (preset.id === 'collage') {
-                                      return {
-                                        ...t,
-                                        fullScreen: i === 0,
-                                        widthPct: i === 0 ? 100 : 44,
-                                        aspectRatio: i === 0 ? 'original' : '1:1',
-                                        pos: i === 0 ? { x: 0, y: 0 } : { x: (i % 2 === 1 ? -75 : 75), y: 95 - Math.floor((i - 1) / 2) * 95 },
-                                        zOffset: i
-                                      };
-                                    }
-                                    // diagonal cascade
-                                    return {
-                                      ...t,
-                                      fullScreen: false,
-                                      widthPct: 50,
-                                      aspectRatio: '4:5',
-                                      pos: {
-                                        x: Math.round((i - (n - 1) / 2) * 44),
-                                        y: Math.round((i - (n - 1) / 2) * 52)
-                                      },
-                                      zOffset: i
-                                    };
-                                  });
-                                  return { ...prev, layoutMode: 'free', tiles: nextTiles };
-                                });
-                              }}
-                              className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/85 border border-white/10 text-[10px] font-semibold shrink-0 cursor-pointer"
-                            >
-                              {preset.label}
-                            </button>
-                          ))}
-                        </div>
-
-                        {/* Individual Photo Ratio Selector */}
-                        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-                          <span className="text-[9px] font-bold uppercase tracking-wider text-white/55 shrink-0 mr-0.5">Ratio:</span>
-                          {[
-                            { id: 'original', label: 'Orig' },
-                            { id: '1:1', label: '1:1' },
-                            { id: '4:5', label: '4:5' },
-                            { id: '9:16', label: '9:16' },
-                            { id: '4:3', label: '4:3' },
-                            { id: '16:9', label: '16:9' }
-                          ].map((r) => {
-                            const curRatio = activeTile.aspectRatio || 'original';
-                            return (
-                              <button
-                                key={r.id}
-                                type="button"
-                                onClick={() => updateTileProps(selectedTileIdx, { aspectRatio: r.id })}
-                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 cursor-pointer border ${
-                                  curRatio === r.id
-                                    ? 'bg-accent text-white border-accent'
-                                    : 'bg-white/10 text-white/75 border-white/10 hover:bg-white/20'
-                                }`}
-                              >
-                                {r.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {/* Box Width & Corner Radius + Layer Order */}
-                        <div className="grid grid-cols-2 gap-2">
-                          <label className="block space-y-0.5">
-                            <span className="flex justify-between text-white/80">
-                              <span>Box Width</span>
-                              <span>{Math.round(Number(activeTile.widthPct) || 46)}%</span>
-                            </span>
-                            <input
-                              type="range"
-                              min="20"
-                              max="100"
-                              step="1"
-                              value={Math.round(Number(activeTile.widthPct) || 46)}
-                              onChange={(e) => updateTileProps(selectedTileIdx, { widthPct: Number(e.target.value) })}
-                              className="w-full cursor-pointer"
-                              style={{ accentColor: 'var(--primary)' }}
-                            />
-                          </label>
-                          <label className="block space-y-0.5">
-                            <span className="flex justify-between text-white/80">
-                              <span>Radius</span>
-                              <span>{Number.isFinite(Number(activeTile.borderRadius)) ? Number(activeTile.borderRadius) : 16}px</span>
-                            </span>
-                            <input
-                              type="range"
-                              min="0"
-                              max="36"
-                              step="2"
-                              value={Number.isFinite(Number(activeTile.borderRadius)) ? Number(activeTile.borderRadius) : 16}
-                              onChange={(e) => updateTileProps(selectedTileIdx, { borderRadius: Number(e.target.value) })}
-                              className="w-full cursor-pointer"
-                              style={{ accentColor: 'var(--primary)' }}
-                            />
-                          </label>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="text-[10px] text-white/65">Photo {selectedTileIdx + 1} Layer Order</span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => updateTileProps(selectedTileIdx, { zOffset: Math.max(-5, (Number(activeTile.zOffset) || 0) - 1) })}
-                              className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer"
-                              title="Send backward"
-                            >
-                              <ArrowDown className="w-3 h-3" /><span>Back</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => updateTileProps(selectedTileIdx, { zOffset: Math.min(20, (Number(activeTile.zOffset) || 0) + 1) })}
-                              className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer"
-                              title="Bring forward"
-                            >
-                              <ArrowUp className="w-3 h-3" /><span>Front</span>
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                    {/* Compact tab switcher */}
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full bg-white/[0.06] border border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => setMediaAdjustTab('layout')}
+                        className={`py-1 rounded-full text-[10px] font-bold cursor-pointer transition ${
+                          mediaAdjustTab === 'layout' ? 'bg-white text-slate-950 shadow-sm' : 'text-white/70 hover:text-white'
+                        }`}
+                      >
+                        Layout &amp; Ratio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMediaAdjustTab('transform')}
+                        className={`py-1 rounded-full text-[10px] font-bold cursor-pointer transition ${
+                          mediaAdjustTab === 'transform' ? 'bg-white text-slate-950 shadow-sm' : 'text-white/70 hover:text-white'
+                        }`}
+                      >
+                        Zoom &amp; Rotate
+                      </button>
+                    </div>
                   </div>
                 )}
 
-                <div className="grid grid-cols-3 gap-2" onPointerDown={(e) => e.stopPropagation()}>
-                  <label className="space-y-0.5">
-                    <span className="flex justify-between text-white/80">
-                      <span>Size</span><span>{Math.round(activeAdj.scale * 100)}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min="0.3"
-                      max="3.5"
-                      step="0.05"
-                      value={activeAdj.scale}
-                      onChange={(e) => setAdj({ scale: Number(e.target.value) })}
-                      className="w-full cursor-pointer"
-                      style={{ accentColor: 'var(--primary)' }}
-                    />
-                  </label>
-                  <label className="space-y-0.5">
-                    <span className="flex justify-between text-white/80">
-                      <span>X</span><span>{activeAdj.x}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min="-100"
-                      max="100"
-                      step="1"
-                      value={activeAdj.x}
-                      onChange={(e) => setAdj({ x: Number(e.target.value) })}
-                      className="w-full cursor-pointer"
-                      style={{ accentColor: 'var(--primary)' }}
-                    />
-                  </label>
-                  <label className="space-y-0.5">
-                    <span className="flex justify-between text-white/80">
-                      <span>Y</span><span>{activeAdj.y}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min="-100"
-                      max="100"
-                      step="1"
-                      value={activeAdj.y}
-                      onChange={(e) => setAdj({ y: Number(e.target.value) })}
-                      className="w-full cursor-pointer"
-                      style={{ accentColor: 'var(--primary)' }}
-                    />
-                  </label>
-                </div>
+                {/* TAB 1: Layout, Ratio, Width, Radius, Layer Order */}
+                {isGrid && storySpriteGrid.layoutMode === 'free' && activeTile && mediaAdjustTab === 'layout' && (
+                  <div className="space-y-2.5" onPointerDown={(e) => e.stopPropagation()}>
+                    {/* Layout + Ratio cleanly grouped */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-white/45 w-11 shrink-0">Layout</span>
+                        {[
+                          { id: 'grid', label: 'Grid' },
+                          { id: 'side', label: 'Side' },
+                          { id: 'stack', label: 'Stack' },
+                          { id: 'hero', label: 'Hero' },
+                          { id: 'split', label: 'Split' },
+                          { id: 'pip', label: 'PiP' },
+                          { id: 'collage', label: 'Collage' },
+                          { id: 'polaroid', label: 'Polaroid' },
+                          { id: 'diagonal', label: 'Cascade' }
+                        ].map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              setStorySpriteGrid((prev) => {
+                                if (!prev?.tiles?.length) return prev;
+                                const n = prev.tiles.length;
+                                if (preset.id === 'grid') {
+                                  const cols = n >= 5 ? 3 : 2;
+                                  const rows = Math.ceil(n / cols);
+                                  const nextTiles = prev.tiles.map((t, i) => {
+                                    const col = i % cols;
+                                    const row = Math.floor(i / cols);
+                                    return {
+                                      ...t,
+                                      fullScreen: false,
+                                      widthPct: cols === 3 ? 30 : 45,
+                                      aspectRatio: '1:1',
+                                      borderRadius: 14,
+                                      pos: {
+                                        x: Math.round((col - (cols - 1) / 2) * (cols === 3 ? 112 : 162)),
+                                        y: Math.round((row - (rows - 1) / 2) * (cols === 3 ? 118 : 166))
+                                      },
+                                      zOffset: i,
+                                      adjust: { ...(t.adjust || DEFAULT_ADJUST), rotate: 0 }
+                                    };
+                                  });
+                                  return { ...prev, layoutMode: 'free', tiles: nextTiles };
+                                }
+                                const nextTiles = prev.tiles.map((t, i) => {
+                                  const baseAdj = { ...(t.adjust || DEFAULT_ADJUST), rotate: 0 };
+                                  if (preset.id === 'side') {
+                                    const cols = Math.min(n, 3);
+                                    const col = i % cols;
+                                    const row = Math.floor(i / cols);
+                                    const rows = Math.ceil(n / cols);
+                                    return {
+                                      ...t,
+                                      fullScreen: false,
+                                      widthPct: cols === 2 ? 46 : 31,
+                                      aspectRatio: cols === 2 ? '4:5' : '9:16',
+                                      borderRadius: 16,
+                                      pos: {
+                                        x: Math.round((col - (cols - 1) / 2) * (cols === 2 ? 155 : 108)),
+                                        y: Math.round((row - (rows - 1) / 2) * 145)
+                                      },
+                                      zOffset: i,
+                                      adjust: baseAdj
+                                    };
+                                  }
+                                  if (preset.id === 'stack') {
+                                    return {
+                                      ...t,
+                                      fullScreen: false,
+                                      widthPct: 76,
+                                      aspectRatio: '16:9',
+                                      borderRadius: 14,
+                                      pos: { x: 0, y: Math.round((i - (n - 1) / 2) * Math.max(96, 300 / Math.max(2, n))) },
+                                      zOffset: i,
+                                      adjust: baseAdj
+                                    };
+                                  }
+                                  if (preset.id === 'hero') {
+                                    if (i === 0) {
+                                      return {
+                                        ...t,
+                                        fullScreen: false,
+                                        widthPct: 88,
+                                        aspectRatio: '4:3',
+                                        borderRadius: 18,
+                                        pos: { x: 0, y: -76 },
+                                        zOffset: 2,
+                                        adjust: baseAdj
+                                      };
+                                    }
+                                    const restCount = Math.max(1, n - 1);
+                                    const rIdx = i - 1;
+                                    return {
+                                      ...t,
+                                      fullScreen: false,
+                                      widthPct: Math.max(20, Math.min(42, Math.round(86 / restCount) - 2)),
+                                      aspectRatio: '1:1',
+                                      borderRadius: 12,
+                                      pos: {
+                                        x: Math.round((rIdx - (restCount - 1) / 2) * Math.min(126, 260 / Math.max(1, restCount - 0.5))),
+                                        y: 124
+                                      },
+                                      zOffset: i + 2,
+                                      adjust: baseAdj
+                                    };
+                                  }
+                                  if (preset.id === 'split') {
+                                    if (i === 0) {
+                                      return {
+                                        ...t,
+                                        fullScreen: false,
+                                        widthPct: 50,
+                                        aspectRatio: '9:16',
+                                        borderRadius: 18,
+                                        pos: { x: -78, y: 0 },
+                                        zOffset: 2,
+                                        adjust: baseAdj
+                                      };
+                                    }
+                                    const restCount = Math.max(1, n - 1);
+                                    const rIdx = i - 1;
+                                    return {
+                                      ...t,
+                                      fullScreen: false,
+                                      widthPct: 38,
+                                      aspectRatio: '1:1',
+                                      borderRadius: 14,
+                                      pos: {
+                                        x: 84,
+                                        y: Math.round((rIdx - (restCount - 1) / 2) * Math.min(128, 300 / Math.max(1, restCount)))
+                                      },
+                                      zOffset: i + 2,
+                                      adjust: baseAdj
+                                    };
+                                  }
+                                  if (preset.id === 'pip') {
+                                    if (i === 0) {
+                                      return {
+                                        ...t,
+                                        fullScreen: false,
+                                        widthPct: 90,
+                                        aspectRatio: '9:16',
+                                        borderRadius: 20,
+                                        pos: { x: 0, y: 0 },
+                                        zOffset: 0,
+                                        adjust: baseAdj
+                                      };
+                                    }
+                                    const rIdx = i - 1;
+                                    return {
+                                      ...t,
+                                      fullScreen: false,
+                                      widthPct: 32,
+                                      aspectRatio: '4:5',
+                                      borderRadius: 20,
+                                      pos: {
+                                        x: rIdx % 2 === 0 ? -102 : 102,
+                                        y: -145 + Math.floor(rIdx / 2) * 140
+                                      },
+                                      zOffset: i + 4,
+                                      adjust: baseAdj
+                                    };
+                                  }
+                                  if (preset.id === 'collage') {
+                                    return {
+                                      ...t,
+                                      fullScreen: false,
+                                      widthPct: i === 0 ? 88 : 44,
+                                      aspectRatio: i === 0 ? '4:5' : '1:1',
+                                      borderRadius: 18,
+                                      pos: i === 0 ? { x: 0, y: -12 } : { x: (i % 2 === 1 ? -75 : 75), y: 95 - Math.floor((i - 1) / 2) * 95 },
+                                      zOffset: i,
+                                      adjust: baseAdj
+                                    };
+                                  }
+                                  if (preset.id === 'polaroid') {
+                                    const tilts = [-8, 7, -5, 9, -6, 5];
+                                    return {
+                                      ...t,
+                                      fullScreen: false,
+                                      widthPct: 52,
+                                      aspectRatio: '4:5',
+                                      borderRadius: 22,
+                                      pos: {
+                                        x: Math.round(((i % 2 === 0 ? -1 : 1) * 42) + (i - (n - 1) / 2) * 8),
+                                        y: Math.round((i - (n - 1) / 2) * 58)
+                                      },
+                                      zOffset: i,
+                                      adjust: { ...baseAdj, rotate: tilts[i % tilts.length] }
+                                    };
+                                  }
+                                  return {
+                                    ...t,
+                                    fullScreen: false,
+                                    widthPct: 50,
+                                    aspectRatio: '4:5',
+                                    borderRadius: 16,
+                                    pos: {
+                                      x: Math.round((i - (n - 1) / 2) * 44),
+                                      y: Math.round((i - (n - 1) / 2) * 52)
+                                    },
+                                    zOffset: i,
+                                    adjust: baseAdj
+                                  };
+                                });
+                                return { ...prev, layoutMode: 'free', tiles: nextTiles };
+                              });
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-white/[0.07] hover:bg-white/20 text-white/85 border border-white/10 text-[10px] font-semibold shrink-0 whitespace-nowrap cursor-pointer transition"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
 
-                <div className="flex items-center justify-between pt-0.5 flex-wrap gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    onClick={() => setAdj({ rotate: (activeAdj.rotate + 90) % 360 })}
-                    className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 font-semibold cursor-pointer"
-                  >
-                    Rotate 90° ({activeAdj.rotate}°)
-                  </button>
-                  {isGrid && (
-                    <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-white/45 w-11 shrink-0">Ratio</span>
+                        {[
+                          { id: 'original', label: 'Orig' },
+                          { id: '1:1', label: '1:1' },
+                          { id: '4:5', label: '4:5' },
+                          { id: '9:16', label: '9:16' },
+                          { id: '4:3', label: '4:3' },
+                          { id: '16:9', label: '16:9' }
+                        ].map((r) => {
+                          const curRatio = activeTile.aspectRatio || 'original';
+                          return (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() => applyTileProps({ aspectRatio: r.id, heightPct: null })}
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 whitespace-nowrap cursor-pointer border transition ${
+                                curRatio === r.id
+                                  ? 'bg-accent text-white border-accent shadow-sm'
+                                  : 'bg-white/[0.07] text-white/75 border-white/10 hover:bg-white/20'
+                              }`}
+                            >
+                              {r.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Sliders */}
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block space-y-1">
+                        <span className="flex justify-between text-white/75">
+                          <span>Width</span>
+                          <span className="font-mono text-white">{Math.round(Number(activeTile.widthPct) || 46)}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min="20"
+                          max="100"
+                          step="1"
+                          value={Math.round(Number(activeTile.widthPct) || 46)}
+                          onChange={(e) => applyTileProps({ widthPct: Number(e.target.value) })}
+                          className="w-full h-1 cursor-pointer accent-indigo-500"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="flex justify-between text-white/75">
+                          <span>Radius</span>
+                          <span className="font-mono text-white">{Number.isFinite(Number(activeTile.borderRadius)) ? Number(activeTile.borderRadius) : 16}px</span>
+                        </span>
+                        <input
+                          type="range"
+                          min="0"
+                          max="36"
+                          step="2"
+                          value={Number.isFinite(Number(activeTile.borderRadius)) ? Number(activeTile.borderRadius) : 16}
+                          onChange={(e) => applyTileProps({ borderRadius: Number(e.target.value) })}
+                          className="w-full h-1 cursor-pointer accent-indigo-500"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Layer Order + Quick Order */}
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => applyTileProps({ zOffset: Math.max(-5, (Number(activeTile.zOffset) || 0) - 1) })}
+                          className="h-6 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/20 border border-white/10 text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3 h-3" /><span>Back</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyTileProps({ zOffset: Math.min(20, (Number(activeTile.zOffset) || 0) + 1) })}
+                          className="h-6 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/20 border border-white/10 text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3 h-3" /><span>Front</span>
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        disabled={selectedTileIdx <= 0}
-                        onClick={() => moveGridTile(selectedTileIdx, -1)}
-                        className="p-1 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
-                        title="Move photo left"
+                        onClick={() => {
+                          setAdj({ ...DEFAULT_ADJUST });
+                          setAdjustPanelPos({ x: 0, y: 0 });
+                        }}
+                        className="h-6 px-2.5 rounded-full bg-white/[0.06] hover:bg-white/15 text-white/75 hover:text-white text-[10px] font-semibold cursor-pointer"
                       >
-                        <ChevronLeft className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={selectedTileIdx >= storySpriteGrid.tiles.length - 1}
-                        onClick={() => moveGridTile(selectedTileIdx, 1)}
-                        className="p-1 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-30 cursor-pointer"
-                        title="Move photo right"
-                      >
-                        <ChevronRight className="w-3 h-3" />
+                        Reset
                       </button>
                     </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdj({ ...DEFAULT_ADJUST });
-                      setAdjustPanelPos({ x: 0, y: 0 });
-                    }}
-                    className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white/85 font-semibold cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                </div>
+                  </div>
+                )}
+
+                {/* TAB 2 (or Single Media): Zoom, X, Y, Rotate, Reorder, Reset */}
+                {(!isGrid || storySpriteGrid.layoutMode !== 'free' || activeTile?.fullScreen || mediaAdjustTab === 'transform') && (
+                  <div className="space-y-2.5" onPointerDown={(e) => e.stopPropagation()}>
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <label className="space-y-1">
+                        <span className="flex justify-between text-white/75">
+                          <span>Zoom</span><span className="font-mono text-white">{Math.round(activeAdj.scale * 100)}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min="0.3"
+                          max="3.5"
+                          step="0.05"
+                          value={activeAdj.scale}
+                          onChange={(e) => setAdj({ scale: Number(e.target.value) })}
+                          className="w-full h-1 cursor-pointer accent-indigo-500"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="flex justify-between text-white/75">
+                          <span>X</span><span className="font-mono text-white">{activeAdj.x}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min="-100"
+                          max="100"
+                          step="1"
+                          value={activeAdj.x}
+                          onChange={(e) => setAdj({ x: Number(e.target.value) })}
+                          className="w-full h-1 cursor-pointer accent-indigo-500"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="flex justify-between text-white/75">
+                          <span>Y</span><span className="font-mono text-white">{activeAdj.y}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min="-100"
+                          max="100"
+                          step="1"
+                          value={activeAdj.y}
+                          onChange={(e) => setAdj({ y: Number(e.target.value) })}
+                          className="w-full h-1 cursor-pointer accent-indigo-500"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1.5 border-t border-white/10 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setAdj({ rotate: (activeAdj.rotate + 90) % 360 })}
+                        className="h-6 px-2.5 rounded-full bg-white/[0.08] hover:bg-white/20 border border-white/10 font-semibold cursor-pointer"
+                      >
+                        Rotate 90° ({activeAdj.rotate}°)
+                      </button>
+                      {isGrid && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={selectedTileIdx <= 0}
+                            onClick={() => moveGridTile(selectedTileIdx, -1)}
+                            className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/20 border border-white/10 disabled:opacity-30 inline-flex items-center justify-center cursor-pointer"
+                            title="Move photo left"
+                          >
+                            <ChevronLeft className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={selectedTileIdx >= storySpriteGrid.tiles.length - 1}
+                            onClick={() => moveGridTile(selectedTileIdx, 1)}
+                            className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/20 border border-white/10 disabled:opacity-30 inline-flex items-center justify-center cursor-pointer"
+                            title="Move photo right"
+                          >
+                            <ChevronRight className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdj({ ...DEFAULT_ADJUST });
+                          setAdjustPanelPos({ x: 0, y: 0 });
+                        }}
+                        className="h-6 px-2.5 rounded-full bg-white/[0.06] hover:bg-white/15 text-white/75 hover:text-white font-semibold cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()}

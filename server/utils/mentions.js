@@ -1,4 +1,5 @@
 const Conversation = require('../models/Conversation');
+const Message = require('../models/Message');
 const User = require('../models/User');
 const Mention = require('../models/Mention');
 const { sendGenericPushNotification } = require('./webPush');
@@ -12,14 +13,33 @@ const stripHtml = (input = '') =>
 const extractMentionUsernames = (text = '') => {
   const plain = stripHtml(text);
   if (!plain || !plain.includes('@')) return [];
-  const matches = plain.match(/(?:^|\s)@([a-zA-Z0-9_]{2,32})\b/g) || [];
+  const matches = plain.match(/(?:^|[\s(>.,!?;:])@([a-zA-Z0-9_]{2,32})\b/g) || [];
   const set = new Set();
   for (const m of matches) {
-    const clean = m.trim().slice(1).toLowerCase();
+    const idx = m.lastIndexOf('@');
+    const clean = idx >= 0 ? m.slice(idx + 1).toLowerCase() : '';
     if (clean) set.add(clean);
     if (set.size >= 50) break;
   }
   return Array.from(set);
+};
+
+/**
+ * Collects ALL text fields from a story so @mentions in main text,
+ * extra text layers, or poll questions are all detected reliably.
+ */
+const collectStoryMentionText = (story) => {
+  if (!story || typeof story !== 'object') return '';
+  const parts = [];
+  if (story.text) parts.push(story.text);
+  if (story.richText) parts.push(story.richText);
+  if (Array.isArray(story.storyLayout?.textLayers)) {
+    for (const layer of story.storyLayout.textLayers) {
+      if (layer?.text) parts.push(layer.text);
+    }
+  }
+  if (story.poll?.question) parts.push(story.poll.question);
+  return parts.join(' ');
 };
 
 const getUserContactIds = async (userId) => {
@@ -46,6 +66,7 @@ const notifyMentionedUsers = async ({
   allowAll = false,
   conversationId = null,
   storyId = null,
+  storyObj = null,
   url = '/chat'
 }) => {
   try {
@@ -132,11 +153,70 @@ const notifyMentionedUsers = async ({
 
     for (const r of recipients) {
       const rid = String(r._id);
+
+      // For story tags: deliver a clickable direct chat message card (like Instagram)
+      let deliveredConvId = conversationId ? String(conversationId) : null;
+      if ((contextType === 'story' || contextType === 'official_story') && storyId && senderId && senderId !== rid) {
+        try {
+          let dm = await Conversation.findOne({
+            type: 'private',
+            participants: { $all: [senderId, rid], $size: 2 }
+          });
+          if (!dm) {
+            dm = await Conversation.create({
+              type: 'private',
+              participants: [senderId, rid]
+            });
+          }
+          const isAdminStory = contextType === 'official_story' || Boolean(storyObj?.isAdminStory);
+          const cleanPreview = stripHtml(storyObj?.text || body).slice(0, 140);
+          const mentionMsg = await Message.create({
+            conversationId: dm._id,
+            sender: senderId,
+            content: `Mentioned you in ${isAdminStory ? 'an official' : 'their'} story`,
+            messageType: 'text',
+            storyReply: {
+              statusId: storyId,
+              storyText: cleanPreview,
+              storyMediaUrl: storyObj?.mediaUrl || storyObj?.backgroundImageUrl || '',
+              storyType: storyObj?.mediaType || storyObj?.type || 'text',
+              authorName: senderLabel,
+              isAdminStory
+            }
+          });
+          const populatedMsg = await Message.findById(mentionMsg._id)
+            .populate('sender', 'username nickname avatar isOfficial')
+            .lean();
+
+          dm.lastMessage = mentionMsg._id;
+          const prevUnread = dm.unreadCounts?.get ? (dm.unreadCounts.get(rid) || 0) : 0;
+          if (dm.unreadCounts?.set) {
+            dm.unreadCounts.set(rid, prevUnread + 1);
+          }
+          await dm.save();
+          deliveredConvId = String(dm._id);
+
+          if (io) {
+            io.to(`user:${rid}`).emit('message:received', populatedMsg);
+            io.to(`user:${rid}`).emit('message:new', populatedMsg);
+            io.to(`user:${rid}`).emit('conversation:updated', {
+              conversationId: deliveredConvId,
+              lastMessage: populatedMsg,
+              unreadCounts: dm.unreadCounts ? Object.fromEntries(dm.unreadCounts) : {}
+            });
+            io.to(`user:${senderId}`).emit('message:new', populatedMsg);
+          }
+        } catch (dmErr) {
+          console.warn('[Story Mention DM]', dmErr.message);
+        }
+      }
+
       if (io) {
         io.to(`user:${rid}`).emit('mention:notification', {
           type: contextType,
           fromUser: senderLabel,
-          conversationId: conversationId ? String(conversationId) : null,
+          fromUserId: senderId || null,
+          conversationId: deliveredConvId,
           storyId: storyId ? String(storyId) : null,
           preview: body,
           createdAt: new Date().toISOString()
@@ -147,7 +227,7 @@ const notifyMentionedUsers = async ({
         title,
         body,
         url,
-        tag: `mention-${contextType}-${conversationId || storyId || rid}`
+        tag: `mention-${contextType}-${deliveredConvId || storyId || rid}`
       }).catch(() => {});
     }
 
@@ -160,6 +240,7 @@ const notifyMentionedUsers = async ({
 
 module.exports = {
   extractMentionUsernames,
+  collectStoryMentionText,
   getUserContactIds,
   notifyMentionedUsers
 };

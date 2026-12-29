@@ -3061,15 +3061,17 @@ const createAdminStory = async (req, res) => {
       details: `Published official story as "${cleanAuthorName}" (${lifeMode === 'forever' ? 'stays until deleted' : lifeMode === 'custom' ? `expires at ${expiresAt?.toISOString()}` : `expires in ${Math.round((expiresAt - Date.now()) / 3600000)}h`})`
     }).catch(() => { });
 
-    if (cleanText) {
-      const { notifyMentionedUsers } = require('../utils/mentions');
+    const { collectStoryMentionText, notifyMentionedUsers } = require('../utils/mentions');
+    const officialMentionText = collectStoryMentionText(populated);
+    if (officialMentionText && officialMentionText.includes('@')) {
       notifyMentionedUsers({
         io,
         sender: { _id: req.user._id, nickname: cleanAuthorName, username: 'pulse' },
-        text: cleanText,
+        text: officialMentionText,
         contextType: 'official_story',
         allowAll: true,
         storyId: story._id,
+        storyObj: populated,
         url: '/chat'
       }).catch(() => {});
     }

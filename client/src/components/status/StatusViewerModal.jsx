@@ -1381,9 +1381,14 @@ export const StatusViewerModal = ({
                   '16:9': '16 / 9',
                   '4:3': '4 / 3'
                 };
-                const tAspect = tFull
+                const tAspect = tFull || tile.heightPct
                   ? undefined
                   : RATIO_MAP[tile.aspectRatio] || `${tile.sw} / ${tile.sh}`;
+                const tHeight = tFull
+                  ? '100%'
+                  : tile.heightPct
+                    ? `${Math.max(12, Math.min(95, Number(tile.heightPct)))}%`
+                    : undefined;
                 return (
                   <div
                     key={tile.index ?? idx}
@@ -1394,6 +1399,7 @@ export const StatusViewerModal = ({
                     }
                     style={{
                       width: tFull ? '100%' : `${tWidth}%`,
+                      height: tHeight,
                       aspectRatio: tAspect,
                       borderRadius: tFull ? 0 : `${tRadius}px`,
                       zIndex: tFull ? Math.max(1, getViewerZ('media') - 1) : getViewerZ('media') + tZ,

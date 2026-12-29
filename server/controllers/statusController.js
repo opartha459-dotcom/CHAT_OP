@@ -442,18 +442,20 @@ const createStatus = async (req, res) => {
       userId: getId(currentUserId)
     });
 
-    // Notify ONLY contacts mentioned in the user's story (never strangers)
-    if (populated?.text) {
-      const { getUserContactIds, notifyMentionedUsers } = require('../utils/mentions');
+    // Notify ONLY contacts (plus @pulse/admin) mentioned anywhere in the story (main text, extra text layers, poll)
+    const { collectStoryMentionText, getUserContactIds, notifyMentionedUsers } = require('../utils/mentions');
+    const storyMentionText = collectStoryMentionText(populated);
+    if (storyMentionText && storyMentionText.includes('@')) {
       getUserContactIds(currentUserId)
         .then((contactIds) =>
           notifyMentionedUsers({
             io: req.app.get('io'),
             sender: req.user,
-            text: populated.text,
+            text: storyMentionText,
             contextType: 'story',
             allowedUserIds: contactIds,
             storyId: status._id,
+            storyObj: populated,
             url: '/chat'
           })
         )
