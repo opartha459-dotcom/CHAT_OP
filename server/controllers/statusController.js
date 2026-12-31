@@ -503,6 +503,7 @@ const getStatusFeed = async (req, res) => {
     );
 
     const activeStatuses = await Status.find({
+      isDeleted: { $ne: true },
       $and: [
         {
           $or: [
@@ -692,6 +693,7 @@ const getMyStatuses = async (req, res) => {
 
     const statuses = await Status.find({
       user: currentUserId,
+      isDeleted: { $ne: true },
       $or: [
         { expiresAt: { $gt: new Date() } },
         { expiresAt: null }
@@ -1441,22 +1443,29 @@ const deleteStatus = async (req, res) => {
       });
     }
 
-    await Status.findByIdAndDelete(id);
+    // Soft-delete: hide from live feed/UI immediately, keep in database & Story History until Admin permanently deletes it
+    status.isDeleted = true;
+    status.deletedAt = new Date();
+    status.deletedBy = currentUserId;
+    await status.save();
 
     emitStatusEvent(req, 'status:deleted', {
       statusId: id.toString(),
-      userId: authorId
+      userId: authorId,
+      softDeleted: true
     });
 
     emitStatusEvent(req, 'status:updated', {
       statusId: id.toString(),
       authorId,
-      deleted: true
+      deleted: true,
+      isDeleted: true
     });
 
     return res.json({
       success: true,
-      message: 'Status deleted successfully.'
+      softDeleted: true,
+      message: 'Story removed from active feed and kept in Story History.'
     });
   } catch (error) {
     console.error('[Delete Status Error]', error);

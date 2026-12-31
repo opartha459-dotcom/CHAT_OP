@@ -49,10 +49,18 @@ export const StoryHistorySection = ({
     if (!socket) return;
     const onDeleted = (payload) => {
       const delId = String(payload?.statusId || payload?.storyId || '');
-      if (delId) {
-        setStories((prev) => prev.filter((s) => String(s._id) !== delId));
-      } else {
+      if (!delId) {
         loadHistory();
+        return;
+      }
+      if (payload?.softDeleted) {
+        // User/business soft-delete: keep visible in Story History labeled Deleted
+        setStories((prev) =>
+          prev.map((s) => (String(s._id) === delId ? { ...s, isDeleted: true } : s))
+        );
+      } else {
+        // Admin permanent purge: remove from Story History immediately
+        setStories((prev) => prev.filter((s) => String(s._id) !== delId));
       }
     };
     const onCreated = () => loadHistory();
@@ -71,7 +79,7 @@ export const StoryHistorySection = ({
   }, [socket, mode, loadHistory]);
 
   const handleDelete = async (storyId) => {
-    if (!window.confirm('Delete this story from history?')) return;
+    if (!window.confirm('Remove this story from the active feed? It will remain in your Story History until Admin permanently deletes it.')) return;
     const endpoint =
       mode === 'official'
         ? `/api/admin/stories/${storyId}`
@@ -86,7 +94,13 @@ export const StoryHistorySection = ({
       });
       const data = await res.json();
       if (data.success) {
-        setStories((prev) => prev.filter((s) => String(s._id) !== String(storyId)));
+        if (data.softDeleted) {
+          setStories((prev) =>
+            prev.map((s) => (String(s._id) === String(storyId) ? { ...s, isDeleted: true } : s))
+          );
+        } else {
+          setStories((prev) => prev.filter((s) => String(s._id) !== String(storyId)));
+        }
       }
     } catch {}
   };
@@ -144,10 +158,14 @@ export const StoryHistorySection = ({
 
                   <span
                     className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
-                      isActive ? 'bg-emerald-500/85 text-white' : 'bg-black/65 text-slate-300'
+                      st.isDeleted
+                        ? 'bg-rose-500/85 text-white'
+                        : isActive
+                          ? 'bg-emerald-500/85 text-white'
+                          : 'bg-black/65 text-slate-300'
                     }`}
                   >
-                    {isActive ? 'Active' : 'Expired'}
+                    {st.isDeleted ? 'Deleted' : isActive ? 'Active' : 'Expired'}
                   </span>
 
                   {st.mediaUrl && (
@@ -179,14 +197,16 @@ export const StoryHistorySection = ({
                         <span>Reuse</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(st._id)}
-                      className="p-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 cursor-pointer"
-                      title="Delete story"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
+                    {!st.isDeleted && (
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(st._id)}
+                        className="p-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 cursor-pointer"
+                        title="Remove from live feed (kept in history)"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

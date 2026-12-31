@@ -708,6 +708,7 @@ const getStories = async (req, res) => {
   try {
     const stories = await BusinessStory.find({
       business: req.business._id,
+      isDeleted: { $ne: true },
       expiresAt: { $gt: new Date() }
     })
       .sort({ createdAt: -1 })
@@ -810,15 +811,20 @@ const getStoryHistory = async (req, res) => {
 const deleteStory = async (req, res) => {
   try {
     const storyId = req.params.storyId;
-    await BusinessStory.deleteOne({ _id: storyId, business: req.business._id });
+    // Soft-delete: remove from live feed, keep in DB & Business Story History until Admin permanently deletes it
+    await BusinessStory.updateOne(
+      { _id: storyId, business: req.business._id },
+      { $set: { isDeleted: true, deletedAt: new Date(), deletedBy: req.user._id } }
+    );
     const io = req.app.get('io');
     if (io) {
       io.emit('business:story_deleted', {
         storyId: String(storyId),
-        businessId: String(req.business._id)
+        businessId: String(req.business._id),
+        softDeleted: true
       });
     }
-    return res.json({ success: true });
+    return res.json({ success: true, softDeleted: true });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to delete story.' });
   }
@@ -1018,6 +1024,7 @@ const getMyBusinessStoriesFeed = async (req, res) => {
         .lean(),
       BusinessStory.find({
         business: { $in: bizIds },
+        isDeleted: { $ne: true },
         expiresAt: { $gt: new Date() }
       })
         .sort({ createdAt: 1 })

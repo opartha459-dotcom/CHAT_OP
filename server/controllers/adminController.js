@@ -3166,7 +3166,9 @@ const getAllStoriesAdmin = async (req, res) => {
           ? (s.officialAuthorAvatar || '/icons/icon-192.png')
           : (s.user?.avatar || ''),
       ownerSub: scope === 'official' ? 'Official Broadcast' : `@${s.user?.username || 'user'}`,
-      isActive: !s.expiresAt || new Date(s.expiresAt) > now,
+      isDeleted: Boolean(s.isDeleted),
+      deletedAt: s.deletedAt || null,
+      isActive: !s.isDeleted && (!s.expiresAt || new Date(s.expiresAt) > now),
       expiresAt: s.expiresAt || null,
       createdAt: s.createdAt
     });
@@ -3187,7 +3189,9 @@ const getAllStoriesAdmin = async (req, res) => {
       ownerName: s.business?.name || 'Business',
       ownerAvatar: s.business?.logo || '',
       ownerSub: s.createdBy?.nickname || s.createdBy?.username || 'Business Story',
-      isActive: !s.expiresAt || new Date(s.expiresAt) > now,
+      isDeleted: Boolean(s.isDeleted),
+      deletedAt: s.deletedAt || null,
+      isActive: !s.isDeleted && (!s.expiresAt || new Date(s.expiresAt) > now),
       expiresAt: s.expiresAt || null,
       createdAt: s.createdAt
     });
@@ -3195,23 +3199,25 @@ const getAllStoriesAdmin = async (req, res) => {
     const userItems = userStoriesRaw.map((s) => mapStatus(s, 'user'));
     const officialItems = officialStoriesRaw.map((s) => mapStatus(s, 'official'));
     const businessItems = businessStoriesRaw.map(mapBiz);
+    const allCombined = [...userItems, ...officialItems, ...businessItems].sort(
+      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+    );
+    const deletedItems = allCombined.filter((s) => s.isDeleted);
 
     const counts = {
-      all: userItems.length + officialItems.length + businessItems.length,
+      all: allCombined.length,
       user: userItems.length,
       business: businessItems.length,
-      official: officialItems.length
+      official: officialItems.length,
+      deleted: deletedItems.length
     };
 
     let stories;
     if (filterType === 'user') stories = userItems;
     else if (filterType === 'business') stories = businessItems;
     else if (filterType === 'official') stories = officialItems;
-    else {
-      stories = [...userItems, ...officialItems, ...businessItems].sort(
-        (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-      );
-    }
+    else if (filterType === 'deleted') stories = deletedItems;
+    else stories = allCombined;
 
     return res.json({ success: true, counts, stories });
   } catch (error) {
@@ -3276,6 +3282,40 @@ const deleteAdminMention = async (req, res) => {
     return res.json({ success: true });
   } catch {
     return res.status(500).json({ success: false, message: 'Failed to delete mention.' });
+  }
+};
+
+// @desc Restore a soft-deleted story (Admin only) with live broadcast
+// @route POST /api/admin/all-stories/:scope/:id/restore
+const restoreStoryAdmin = async (req, res) => {
+  try {
+    const scope = String(req.params.scope || '').toLowerCase();
+    const { id } = req.params;
+    const io = req.app.get('io');
+
+    if (scope === 'business') {
+      const BusinessStory = require('../models/BusinessStory');
+      const story = await BusinessStory.findByIdAndUpdate(
+        id,
+        { $set: { isDeleted: false, deletedAt: null, deletedBy: null } },
+        { new: true }
+      ).lean();
+      if (!story) return res.status(404).json({ success: false, message: 'Business story not found.' });
+      if (io) io.emit('business:story_created', { storyId: String(id), businessId: String(story.business || '') });
+      return res.json({ success: true, message: 'Business story restored live.' });
+    }
+
+    const story = await Status.findByIdAndUpdate(
+      id,
+      { $set: { isDeleted: false, deletedAt: null, deletedBy: null } },
+      { new: true }
+    ).lean();
+    if (!story) return res.status(404).json({ success: false, message: 'Story not found.' });
+    if (io) io.emit('status:new', { statusId: String(id), userId: String(story.user || '') });
+    return res.json({ success: true, message: 'Story restored live.' });
+  } catch (error) {
+    console.error('[Restore Story Admin Error]', error);
+    return res.status(500).json({ success: false, message: 'Failed to restore story.' });
   }
 };
 
@@ -4562,6 +4602,7 @@ module.exports = {
   deleteAdminStory,
   getAllStoriesAdmin,
   deleteAnyStoryAdmin,
+  restoreStoryAdmin,
   bulkDeleteStoriesAdmin,
   getAdminMentions,
   markAdminMentionRead,

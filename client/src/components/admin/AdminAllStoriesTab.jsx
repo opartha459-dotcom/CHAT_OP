@@ -12,7 +12,8 @@ import {
   Square,
   Loader2,
   Film,
-  Image as ImageIcon
+  Image as ImageIcon,
+  RotateCcw
 } from 'lucide-react';
 import { useSocket } from '../../context/SocketContext';
 import { getPlainTextFromHtml } from '../../utils/storyRichText';
@@ -21,14 +22,15 @@ const FOLDERS = [
   { id: 'all', label: 'All Stories', icon: Layers },
   { id: 'user', label: 'User Stories', icon: Users },
   { id: 'business', label: 'Business Stories', icon: Building2 },
-  { id: 'official', label: 'Official Stories', icon: ShieldCheck }
+  { id: 'official', label: 'Official Stories', icon: ShieldCheck },
+  { id: 'deleted', label: 'Deleted / Trash', icon: Trash2 }
 ];
 
 export const AdminAllStoriesTab = ({ authHeaders, showMsg }) => {
   const { socket } = useSocket();
   const [folder, setFolder] = useState('all');
   const [stories, setStories] = useState([]);
-  const [counts, setCounts] = useState({ all: 0, user: 0, business: 0, official: 0 });
+  const [counts, setCounts] = useState({ all: 0, user: 0, business: 0, official: 0, deleted: 0 });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(new Set()); // `${scope}:${id}`
@@ -124,8 +126,26 @@ export const AdminAllStoriesTab = ({ authHeaders, showMsg }) => {
     }
   };
 
+  const handleRestoreOne = async (s) => {
+    try {
+      const res = await fetch(`/api/admin/all-stories/${s.scope}/${s._id}/restore`, {
+        method: 'POST',
+        headers: authHeaders()
+      });
+      const data = await res.json();
+      if (data.success) {
+        showMsg?.('Story restored live.');
+        loadAll(folder);
+      } else {
+        showMsg?.(data.message || 'Restore failed.');
+      }
+    } catch {
+      showMsg?.('Network error restoring story.');
+    }
+  };
+
   const handleDeleteOne = async (s) => {
-    if (!window.confirm(`Delete this ${s.scope} story from "${s.ownerName}"? It will be removed live for all users.`)) return;
+    if (!window.confirm(`PERMANENTLY delete this ${s.scope} story from "${s.ownerName}" from the database? This cannot be undone.`)) return;
     try {
       const res = await fetch(`/api/admin/all-stories/${s.scope}/${s._id}`, {
         method: 'DELETE',
@@ -330,10 +350,14 @@ export const AdminAllStoriesTab = ({ authHeaders, showMsg }) => {
                     </div>
                     <span
                       className={`shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
-                        s.isActive ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700/60 text-slate-300'
+                        s.isDeleted
+                          ? 'bg-rose-500/25 text-rose-300'
+                          : s.isActive
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-slate-700/60 text-slate-300'
                       }`}
                     >
-                      {s.isActive ? 'Active' : 'Expired'}
+                      {s.isDeleted ? 'Deleted' : s.isActive ? 'Active' : 'Expired'}
                     </span>
                   </div>
 
@@ -342,14 +366,27 @@ export const AdminAllStoriesTab = ({ authHeaders, showMsg }) => {
                     <span className="flex items-center gap-1"><Eye className="w-3 h-3" />{s.viewsCount}</span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteOne(s)}
-                    className="w-full py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete Live</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {s.isDeleted && (
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreOne(s)}
+                        className="flex-1 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-600 text-emerald-300 hover:text-white font-bold text-[11px] flex items-center justify-center gap-1 transition cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Restore</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteOne(s)}
+                      className="flex-1 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      title="Permanently delete from database"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{s.isDeleted ? 'Purge DB' : 'Delete DB'}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );

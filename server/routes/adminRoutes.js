@@ -67,6 +67,7 @@ const {
   deleteAdminStory,
   getAllStoriesAdmin,
   deleteAnyStoryAdmin,
+  restoreStoryAdmin,
   bulkDeleteStoriesAdmin,
   getAdminMentions,
   markAdminMentionRead,
@@ -246,6 +247,7 @@ router.put('/stories/:id', requirePermission('statuses.edit'), updateAdminStory)
 router.delete('/stories/:id', requirePermission('statuses.delete'), deleteAdminStory);
 router.get('/all-stories', requirePermission('statuses.view'), getAllStoriesAdmin);
 router.delete('/all-stories/:scope/:id', requirePermission('statuses.delete'), deleteAnyStoryAdmin);
+router.post('/all-stories/:scope/:id/restore', requirePermission('statuses.edit'), restoreStoryAdmin);
 router.post('/all-stories/bulk-delete', requirePermission('statuses.delete'), bulkDeleteStoriesAdmin);
 router.get('/mentions', requirePermission('statuses.view'), getAdminMentions);
 router.post('/mentions/:id/read', requirePermission('statuses.view'), markAdminMentionRead);
