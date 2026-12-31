@@ -1,4 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useGSAP } from '@gsap/react';
+import { animateNewMessage } from '../../utils/gsapAnimations';
+import { useAuth } from '../../context/AuthContext';
 import {
   MessageSquare,
   Lock,
@@ -23,8 +26,11 @@ import { UserInfoDrawer } from '../modals/UserInfoDrawer';
 import { ForwardModal } from '../modals/ForwardModal';
 
 export const ChatArea = ({ onBackToSidebar }) => {
+  const { user } = useAuth();
   const { activeConversation, messages, loadingMessages } = useChat();
   const { isConnected } = useSocket();
+  const lastSeenMsgIdRef = useRef(null);
+  const lastConvIdRef = useRef(null);
 
   const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
   const [inChatSearchQuery, setInChatSearchQuery] = useState('');
@@ -41,6 +47,32 @@ export const ChatArea = ({ onBackToSidebar }) => {
     setSelectedMessageIds([]);
     setForwardModalMessages([]);
   }, [activeConversation?._id]);
+
+  // GSAP: Animate ONLY the single newest arriving message (never the full history or initial chat load)
+  useGSAP(
+    () => {
+      const convId = activeConversation?._id;
+      if (!convId || !Array.isArray(messages) || messages.length === 0) return;
+      const latest = messages[messages.length - 1];
+      if (!latest?._id) return;
+
+      if (lastConvIdRef.current !== convId) {
+        lastConvIdRef.current = convId;
+        lastSeenMsgIdRef.current = latest._id;
+        return;
+      }
+
+      if (lastSeenMsgIdRef.current === latest._id) return;
+      lastSeenMsgIdRef.current = latest._id;
+
+      const el = messageRefs.current[latest._id];
+      if (!el) return;
+      const senderId = (latest.sender?._id || latest.sender || '').toString();
+      const isMe = Boolean(user?._id && senderId === user._id.toString());
+      animateNewMessage(el, isMe);
+    },
+    { dependencies: [activeConversation?._id, messages?.length] }
+  );
 
   const toggleSelectMessage = (msgId) => {
     setSelectedMessageIds((prev) =>

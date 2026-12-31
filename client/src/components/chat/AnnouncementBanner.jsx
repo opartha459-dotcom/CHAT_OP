@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useGSAP } from '@gsap/react';
+import { animateFloatingCardIn } from '../../utils/gsapAnimations';
 import {
   Info,
   Sparkles,
@@ -31,6 +33,16 @@ export const AnnouncementBanner = () => {
   // Poll race-condition guard: generation counter per announcementId.
   const voteGenerationsRef = useRef({}); // announcementId → current generation
   const pendingAnnVoteIds = useRef(new Set()); // announcementIds with an in-flight vote
+  const cardRef = useRef(null);
+
+  const visibleId = announcements[Math.min(activeIndex, Math.max(0, announcements.length - 1))]?._id;
+  useGSAP(
+    () => {
+      if (!visibleId || !cardRef.current) return;
+      animateFloatingCardIn(cardRef.current);
+    },
+    { dependencies: [visibleId] }
+  );
 
   // Fetch active announcements
   const fetchAnnouncements = async () => {
@@ -424,6 +436,7 @@ export const AnnouncementBanner = () => {
 
         return (
           <div
+            ref={cardRef}
             key={announcement._id}
             className={`pointer-events-auto w-full rounded-2xl border backdrop-blur-2xl shadow-[0_20px_50px_-12px_rgba(0,0,0,0.65)] transition-all duration-300 px-3.5 py-2.5 sm:px-4 sm:py-3 max-h-[75dvh] overflow-y-auto ${theme.bg} ${theme.text} ${fontClass} ${animClass}`}
           >

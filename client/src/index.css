@@ -524,6 +524,32 @@ canvas {
   user-drag: none;
 }
 
+@keyframes pulsechat-border-beam {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes pulsechat-shimmer-slide {
+  0% {
+    transform: translateX(-120%);
+  }
+  65%, 100% {
+    transform: translateX(120%);
+  }
+}
+
+.animate-border-beam {
+  animation: pulsechat-border-beam 8s linear infinite;
+}
+
+.animate-shimmer-slide {
+  animation: pulsechat-shimmer-slide 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fadeIn,
   .animate-in,
@@ -532,6 +558,8 @@ canvas {
   .animate-toast-pop,
   .animate-float-fade,
   .animate-status-float,
+  .animate-border-beam,
+  .animate-shimmer-slide,
   .quantix-animated-grid,
   .quantix-animated-dots,
   .quantix-laser-scanline,

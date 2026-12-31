@@ -1701,9 +1701,17 @@ const updateLandingConfig = async (req, res) => {
       config = new SystemConfig({ key: 'system_settings' });
     }
 
+    const existingLanding = config.landingPageConfig
+      ? (config.landingPageConfig.toObject ? config.landingPageConfig.toObject() : config.landingPageConfig)
+      : {};
+
     config.landingPageConfig = {
-      ...(config.landingPageConfig ? (config.landingPageConfig.toObject ? config.landingPageConfig.toObject() : config.landingPageConfig) : {}),
-      ...landingPageConfig
+      ...existingLanding,
+      ...landingPageConfig,
+      animations: {
+        ...(existingLanding.animations || {}),
+        ...(landingPageConfig.animations || {})
+      }
     };
     config.markModified('landingPageConfig');
     config.lastUpdatedBy = req.user._id;

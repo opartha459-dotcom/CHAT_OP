@@ -354,6 +354,18 @@ const systemConfigSchema = new mongoose.Schema(
       gridStyle: { type: String, default: 'grid-dots' },
       gridScanline: { type: Boolean, default: true },
       gridSpotlight: { type: Boolean, default: true },
+      // Admin-Controlled GSAP Homepage Animations
+      animations: {
+        enabled: { type: Boolean, default: true },
+        heroEffect: { type: String, default: 'scale-up' }, // 'scale-up' | 'fade-lift' | 'zoom-out' | 'none'
+        scrollScaleEnabled: { type: Boolean, default: true },
+        scrollScaleFrom: { type: Number, default: 0.94 }, // 0.85 - 1.0
+        parallaxEnabled: { type: Boolean, default: true },
+        floatingGlowEnabled: { type: Boolean, default: true },
+        hoverScaleEnabled: { type: Boolean, default: true },
+        speedMultiplier: { type: Number, default: 1 }, // 0.5 - 2.0
+        staggerDelay: { type: Number, default: 0.06 } // 0.02 - 0.2
+      },
       previewSection: {
         enabled: { type: Boolean, default: true },
         title: { type: String, default: 'Engineered for speed, privacy, and modern teams.' },

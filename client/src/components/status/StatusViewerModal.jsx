@@ -30,6 +30,8 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { useFeatureFlags, getMentionCapsuleClasses } from '../../context/FeatureFlagsContext';
+import { useGSAP } from '@gsap/react';
+import { animateStorySlideIn } from '../../utils/gsapAnimations';
 import { Avatar } from '../common/Avatar';
 import { StoryRing } from '../common/StoryRing';
 import { getStoryTextStyle } from '../../utils/storyStyles';
@@ -58,8 +60,17 @@ export const StatusViewerModal = ({
   const { user: currentUser, token } = useAuth();
   const { socket } = useSocket();
   const { mentionCapsuleConfig } = useFeatureFlags();
+  const storySlideRef = useRef(null);
 
   const [currentIndex, setCurrentIndex] = useState(0);
+
+  useGSAP(
+    () => {
+      if (!isOpen || !storySlideRef.current) return;
+      animateStorySlideIn(storySlideRef.current);
+    },
+    { dependencies: [isOpen, currentIndex, statusGroup?.user?._id] }
+  );
   const [activeStatus, setActiveStatus] = useState(null);
   const [isPaused, setIsPaused] = useState(false);
   const [isReplying, setIsReplying] = useState(false);
@@ -1359,6 +1370,7 @@ export const StatusViewerModal = ({
 
           return (
         <div
+          ref={storySlideRef}
           className={`flex-1 flex flex-col items-center p-3 text-center text-white relative z-10 isolate overflow-y-auto no-scrollbar max-h-[75dvh] ${
             activeStatus.hasPoll && poll ? 'justify-between gap-2' : 'justify-center space-y-3'
           }`}

@@ -1,9 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
+import { useGSAP } from '@gsap/react';
+import { animateModalIn } from '../../utils/gsapAnimations';
 
 /**
  * Reusable modal shell with consistent backdrop, Escape-to-close,
- * icon header, and responsive sizing across PulseChat.
+ * GSAP entrance timeline, icon header, and responsive sizing across PulseChat.
  */
 export const ModalShell = ({
   isOpen,
@@ -17,6 +19,17 @@ export const ModalShell = ({
   bodyPadding = 'p-6',
   children
 }) => {
+  const backdropRef = useRef(null);
+  const panelRef = useRef(null);
+
+  useGSAP(
+    () => {
+      if (!isOpen) return;
+      animateModalIn(backdropRef.current, panelRef.current);
+    },
+    { dependencies: [isOpen] }
+  );
+
   useEffect(() => {
     if (!isOpen) return undefined;
     const onKeyDown = (e) => {
@@ -37,15 +50,17 @@ export const ModalShell = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 select-none"
+      ref={backdropRef}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-md select-none"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
-        className={`pulse-adaptive-surface animate-in fade-in zoom-in-95 w-full ${maxWidth} max-h-[92dvh] bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800/90 rounded-[28px] shadow-2xl shadow-slate-900/15 dark:shadow-purple-950/30 overflow-hidden flex flex-col`}
+        className={`pulse-adaptive-surface w-full ${maxWidth} max-h-[92dvh] bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800/90 rounded-[28px] shadow-2xl shadow-slate-900/15 dark:shadow-purple-950/30 overflow-hidden flex flex-col`}
       >
         <div
           className={`flex items-center justify-between px-6 py-4 border-b border-slate-200/80 dark:border-slate-800/80 shrink-0 ${

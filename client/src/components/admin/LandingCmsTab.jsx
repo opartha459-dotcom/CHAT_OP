@@ -747,6 +747,18 @@ export const DEFAULT_LANDING_CONFIG = {
   gridStyle: 'grid-dots',
   gridScanline: true,
   gridSpotlight: true,
+  // Admin-Controlled GSAP Homepage Animations
+  animations: {
+    enabled: true,
+    heroEffect: 'scale-up',
+    scrollScaleEnabled: true,
+    scrollScaleFrom: 0.94,
+    parallaxEnabled: true,
+    floatingGlowEnabled: true,
+    hoverScaleEnabled: true,
+    speedMultiplier: 1,
+    staggerDelay: 0.06
+  },
   previewSection: {
     enabled: true,
     title: 'Engineered for speed, privacy, and modern teams.',
@@ -1275,6 +1287,10 @@ export const LandingCmsTab = ({ authHeaders, showFeedback, token }) => {
               ...DEFAULT_LANDING_CONFIG.previewSection,
               ...(data.landingPageConfig.previewSection || {})
             },
+            animations: {
+              ...DEFAULT_LANDING_CONFIG.animations,
+              ...(data.landingPageConfig.animations || {})
+            },
             footer: {
               ...DEFAULT_LANDING_CONFIG.footer,
               ...(data.landingPageConfig.footer || {})
@@ -1632,6 +1648,7 @@ export const LandingCmsTab = ({ authHeaders, showFeedback, token }) => {
 
   const SECTIONS = [
     { id: 'visuals', label: 'Glow & Cyber Grid', icon: Palette },
+    { id: 'animations', label: 'Animations & FX', icon: Wand2 },
     { id: 'hero', label: 'Hero Section', icon: Sparkles },
     { id: 'brand', label: 'Branding & Badge', icon: Globe },
     { id: 'features', label: 'Features Bento Grid', icon: Layers },
@@ -2220,6 +2237,182 @@ export const LandingCmsTab = ({ authHeaders, showFeedback, token }) => {
           </div>
         </div>
       )}
+
+      {/* ================= SECTION 0.5: GSAP HOMEPAGE ANIMATIONS & FX ================= */}
+      {activeSection === 'animations' && (() => {
+        const anim = {
+          ...DEFAULT_LANDING_CONFIG.animations,
+          ...(config.animations || {})
+        };
+        const updateAnim = (patch) => {
+          setConfig((prev) => ({
+            ...prev,
+            animations: {
+              ...DEFAULT_LANDING_CONFIG.animations,
+              ...(prev.animations || {}),
+              ...patch
+            }
+          }));
+        };
+        return (
+          <div className="p-6 bg-[#130E26] border border-violet-800/50 rounded-2xl shadow-xl space-y-6 animate-fadeIn">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-violet-900/40 gap-3">
+              <div className="flex items-center space-x-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-violet-600 to-fuchsia-600 flex items-center justify-center shadow-lg shadow-violet-900/50">
+                  <Wand2 className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">Homepage Animations & Scaling FX</h3>
+                  <p className="text-xs text-violet-300/70 mt-0.5">
+                    Control GSAP entrance scaling, scroll-triggered reveals, parallax depth, and hover motion live.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => updateAnim({ enabled: !anim.enabled })}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer shrink-0 ${
+                  anim.enabled
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30'
+                    : 'bg-slate-800/80 text-slate-400 border-slate-700 hover:text-white'
+                }`}
+              >
+                {anim.enabled ? 'Animations ON' : 'Animations OFF'}
+              </button>
+            </div>
+
+            <div className={`space-y-6 transition-opacity ${anim.enabled ? 'opacity-100' : 'opacity-50 pointer-events-none'}`}>
+              {/* Hero Entrance Effect */}
+              <div className="space-y-2.5">
+                <label className="text-xs font-bold text-violet-200 uppercase tracking-wider font-mono">
+                  Hero Entrance Effect
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {[
+                    { id: 'scale-up', label: 'Scale Up', desc: 'Smooth zoom-in' },
+                    { id: 'fade-lift', label: 'Fade & Lift', desc: 'Upward glide' },
+                    { id: 'zoom-out', label: 'Zoom Out', desc: 'Cinematic settle' },
+                    { id: 'none', label: 'None', desc: 'Instant static' }
+                  ].map((opt) => {
+                    const active = anim.heroEffect === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateAnim({ heroEffect: opt.id })}
+                        className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                          active
+                            ? 'bg-violet-600/25 border-violet-400/70 text-white shadow-md shadow-violet-900/40'
+                            : 'bg-[#1A1230] border-violet-900/40 text-violet-300 hover:border-violet-600/60 hover:text-white'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{opt.label}</div>
+                        <div className="text-[10px] text-violet-300/70 mt-0.5">{opt.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Effect Toggles */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  { key: 'scrollScaleEnabled', label: 'Scroll Scaling', desc: 'Scale sections & cards into view on scroll' },
+                  { key: 'parallaxEnabled', label: 'Hero Parallax Depth', desc: 'Subtle scroll-linked movement on hero showcase' },
+                  { key: 'floatingGlowEnabled', label: 'Ambient Glow Motion', desc: 'Gentle breathing scale on background glows' },
+                  { key: 'hoverScaleEnabled', label: 'Hover Micro-Scale', desc: 'Smooth tactile lift & scale on interactive cards' }
+                ].map((item) => {
+                  const checked = Boolean(anim[item.key]);
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => updateAnim({ [item.key]: !checked })}
+                      className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-left transition cursor-pointer ${
+                        checked
+                          ? 'bg-violet-600/15 border-violet-500/50'
+                          : 'bg-[#18112C] border-violet-900/40 hover:border-violet-700/60'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white">{item.label}</div>
+                        <div className="text-[10px] text-violet-300/70 mt-0.5">{item.desc}</div>
+                      </div>
+                      <span
+                        className={`w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                          checked ? 'bg-violet-500 justify-end' : 'bg-slate-700 justify-start'
+                        }`}
+                      >
+                        <span className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Sliders */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-xl bg-[#18112C] border border-violet-900/40">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-violet-200">Scroll Scale Start</span>
+                    <span className="font-mono text-violet-300">{Math.round((anim.scrollScaleFrom ?? 0.94) * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.85"
+                    max="1"
+                    step="0.01"
+                    value={anim.scrollScaleFrom ?? 0.94}
+                    onChange={(e) => updateAnim({ scrollScaleFrom: parseFloat(e.target.value) })}
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-violet-200">Speed Multiplier</span>
+                    <span className="font-mono text-violet-300">{(anim.speedMultiplier ?? 1).toFixed(2)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="2"
+                    step="0.05"
+                    value={anim.speedMultiplier ?? 1}
+                    onChange={(e) => updateAnim({ speedMultiplier: parseFloat(e.target.value) })}
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-violet-200">Stagger Delay</span>
+                    <span className="font-mono text-violet-300">{Math.round((anim.staggerDelay ?? 0.06) * 1000)}ms</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.02"
+                    max="0.2"
+                    step="0.01"
+                    value={anim.staggerDelay ?? 0.06}
+                    onChange={(e) => updateAnim({ staggerDelay: parseFloat(e.target.value) })}
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-violet-300/75 bg-violet-950/30 border border-violet-800/40 rounded-xl px-4 py-2.5">
+                <span>Changes broadcast live to open homepages immediately when you click <strong className="text-white">Save &amp; Publish</strong>.</span>
+                <button
+                  type="button"
+                  onClick={() => updateAnim(DEFAULT_LANDING_CONFIG.animations)}
+                  className="text-violet-300 hover:text-white underline font-semibold shrink-0 ml-3 cursor-pointer"
+                >
+                  Reset Defaults
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* SECTION 1: HERO SECTION */}
       {activeSection === 'hero' && (

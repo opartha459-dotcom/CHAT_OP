@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
+import { useGSAP } from '@gsap/react';
+import { animateStaggerItems } from '../utils/gsapAnimations';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   User, KeyRound, AlertCircle, ArrowRight, Mail, Send,
@@ -36,6 +38,14 @@ export const LoginPage = () => {
   const { login, resendVerification } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const pageRef = useRef(null);
+
+  useGSAP(
+    () => {
+      animateStaggerItems(pageRef.current, '[data-gsap-item]', { y: 14, stagger: 0.06, duration: 0.36 });
+    },
+    { scope: pageRef }
+  );
 
   const searchParams = new URLSearchParams(location.search);
   const forceDeleted = searchParams.get('deleted') === '1';
@@ -192,7 +202,11 @@ export const LoginPage = () => {
       </Link>
 
       {/* Card */}
-      <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-3xl p-8 shadow-2xl backdrop-blur-xl relative z-10">
+      <div
+        ref={pageRef}
+        data-gsap-item
+        className="w-full max-w-md bg-slate-900/90 border border-white/10 rounded-3xl p-8 shadow-2xl backdrop-blur-xl relative z-10"
+      >
         <div className="text-center mb-6">
           <h2 className="text-xl font-bold text-white tracking-tight">Welcome Back</h2>
           <p className="text-xs text-slate-400 mt-1">Sign in to your encrypted chat workspace</p>

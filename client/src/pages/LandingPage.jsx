@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { useGSAP } from '@gsap/react';
+import { prefersReducedMotion } from '../utils/gsapAnimations';
+
+gsap.registerPlugin(ScrollTrigger, useGSAP);
 import {
   ShieldCheck,
   Zap,
@@ -49,6 +55,10 @@ import {
   getTextGlowStyle
 } from '../components/admin/LandingCmsTab';
 import { SocialBrandIcon } from '../components/common/SocialBrandIcon';
+import { BorderBeam } from '../components/common/BorderBeam';
+import { NumberTicker } from '../components/common/NumberTicker';
+import { AnimatedShinyBadge } from '../components/common/AnimatedShinyBadge';
+import { SpotlightCard } from '../components/common/SpotlightCard';
 
 const ICON_MAP = {
   Lock: Lock,
@@ -104,6 +114,7 @@ export const LandingPage = () => {
   // Modern scroll-driven open & close kinetic animation for bottom signature
   const [footerScrollFactor, setFooterScrollFactor] = useState(0);
   const footerSignatureRef = useRef(null);
+  const pageRef = useRef(null);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -149,6 +160,10 @@ export const LandingPage = () => {
                 ...DEFAULT_LANDING_CONFIG.previewSection,
                 ...(data.landingPageConfig.previewSection || {})
               },
+              animations: {
+                ...DEFAULT_LANDING_CONFIG.animations,
+                ...(data.landingPageConfig.animations || {})
+              },
               footer: {
                 ...DEFAULT_LANDING_CONFIG.footer,
                 ...(data.landingPageConfig.footer || {})
@@ -192,6 +207,11 @@ export const LandingPage = () => {
           hero: { ...prev.hero, ...(updatedConfig.hero || {}) },
           announcementBadge: { ...prev.announcementBadge, ...(updatedConfig.announcementBadge || {}) },
           previewSection: { ...prev.previewSection, ...(updatedConfig.previewSection || {}) },
+          animations: {
+            ...DEFAULT_LANDING_CONFIG.animations,
+            ...(prev.animations || {}),
+            ...(updatedConfig.animations || {})
+          },
           footer: { ...prev.footer, ...(updatedConfig.footer || {}) },
           socialLinks: Array.isArray(updatedConfig.socialLinks)
             ? updatedConfig.socialLinks
@@ -249,8 +269,163 @@ export const LandingPage = () => {
   const textGlowColor = config.textGlowColor || 'auto';
   const textGlowStyle = getTextGlowStyle(isTextGlow, textGlowIntensity, textGlowColor);
 
+  // Admin-controlled GSAP Animation settings
+  const animCfg = {
+    ...DEFAULT_LANDING_CONFIG.animations,
+    ...(config.animations || {})
+  };
+  const animEnabled = animCfg.enabled !== false;
+  const heroEffect = animCfg.heroEffect || 'scale-up';
+  const scrollScaleEnabled = animCfg.scrollScaleEnabled !== false;
+  const scrollScaleFrom = Math.max(0.85, Math.min(1, Number(animCfg.scrollScaleFrom ?? 0.94)));
+  const parallaxEnabled = animCfg.parallaxEnabled !== false;
+  const floatingGlowEnabled = animCfg.floatingGlowEnabled !== false;
+  const hoverScaleEnabled = animCfg.hoverScaleEnabled !== false;
+  const speedMultiplier = Math.max(0.5, Math.min(2, Number(animCfg.speedMultiplier ?? 1)));
+  const staggerDelay = Math.max(0.02, Math.min(0.2, Number(animCfg.staggerDelay ?? 0.06)));
+
+  useGSAP(
+    () => {
+      if (!loaded || !animEnabled) return;
+      const reduced = prefersReducedMotion();
+      if (reduced) return;
+
+      const dur = (base) => base / speedMultiplier;
+
+      // 1. Hero Entrance Animation (runs once when loaded, never collides with parallax)
+      const heroEls = gsap.utils.toArray('[data-gsap-hero]');
+      if (heroEls.length > 0 && heroEffect !== 'none') {
+        const fromVars =
+          heroEffect === 'zoom-out'
+            ? { autoAlpha: 0, scale: 1.09, y: 18 }
+            : heroEffect === 'fade-lift'
+            ? { autoAlpha: 0, y: 42 }
+            : { autoAlpha: 0, scale: 0.9, y: 28 };
+
+        gsap.fromTo(
+          heroEls,
+          fromVars,
+          {
+            autoAlpha: 1,
+            scale: 1,
+            y: 0,
+            duration: dur(0.9),
+            stagger: staggerDelay,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity,visibility'
+          }
+        );
+      }
+
+      // 2. Hero Showcase Scroll Parallax (dedicated wrapper, never cleared by entrance)
+      if (parallaxEnabled) {
+        gsap.utils.toArray('[data-gsap-parallax]').forEach((el) => {
+          gsap.fromTo(
+            el,
+            { y: 24, scale: 0.96 },
+            {
+              y: -32,
+              scale: 1.02,
+              ease: 'none',
+              scrollTrigger: {
+                trigger: el,
+                start: 'top 95%',
+                end: 'bottom top',
+                scrub: 0.7
+              }
+            }
+          );
+        });
+      }
+
+      // 3. Ambient Background Glows Continuous Scale Drift
+      if (floatingGlowEnabled) {
+        gsap.utils.toArray('[data-gsap-glow]').forEach((el, i) => {
+          gsap.to(el, {
+            scale: 1.16 + (i % 2) * 0.06,
+            y: i % 2 === 0 ? 32 : -32,
+            x: i % 2 === 0 ? -18 : 18,
+            duration: dur(4.8 + i * 1.1),
+            repeat: -1,
+            yoyo: true,
+            ease: 'sine.inOut'
+          });
+        });
+      }
+
+      // 4. Scroll-Triggered Scaling Reveals on Sections (bidirectional scrub)
+      if (scrollScaleEnabled) {
+        gsap.utils.toArray('[data-gsap-section]').forEach((sec) => {
+          gsap.fromTo(
+            sec,
+            { opacity: 0.35, scale: scrollScaleFrom, y: 44 },
+            {
+              opacity: 1,
+              scale: 1,
+              y: 0,
+              ease: 'power2.out',
+              scrollTrigger: {
+                trigger: sec,
+                start: 'top 95%',
+                end: 'top 42%',
+                scrub: 0.7
+              }
+            }
+          );
+        });
+
+        // Stagger feature cards inside bento grid
+        const cards = gsap.utils.toArray('[data-gsap-card]');
+        if (cards.length > 0) {
+          gsap.fromTo(
+            cards,
+            { opacity: 0.25, scale: Math.max(0.84, scrollScaleFrom - 0.04), y: 36 },
+            {
+              opacity: 1,
+              scale: 1,
+              y: 0,
+              stagger: staggerDelay,
+              ease: 'power2.out',
+              clearProps: 'transform',
+              scrollTrigger: {
+                trigger: '#capabilities',
+                start: 'top 90%',
+                end: 'top 35%',
+                scrub: 0.55
+              }
+            }
+          );
+        }
+      }
+
+      // Refresh ScrollTrigger after images/layout settle
+      const refreshTimer = window.setTimeout(() => {
+        ScrollTrigger.refresh();
+      }, 250);
+      return () => {
+        window.clearTimeout(refreshTimer);
+      };
+    },
+    {
+      scope: pageRef,
+      dependencies: [
+        loaded,
+        animEnabled,
+        heroEffect,
+        scrollScaleEnabled,
+        scrollScaleFrom,
+        parallaxEnabled,
+        floatingGlowEnabled,
+        speedMultiplier,
+        staggerDelay
+      ],
+      revertOnUpdate: true
+    }
+  );
+
   return (
     <div
+      ref={pageRef}
       style={gridStyles}
       className="min-h-screen bg-[#07050E] text-slate-100 flex flex-col items-center selection:bg-violet-600 selection:text-white relative overflow-x-hidden w-full font-sans antialiased"
     >
@@ -283,8 +458,8 @@ export const LandingPage = () => {
       {/* 5. Secondary Lateral Glow Beams */}
       {isBoxGlow && (
         <>
-          <div className="absolute top-[850px] right-[-100px] w-[550px] h-[550px] bg-fuchsia-600/10 rounded-full blur-[200px] pointer-events-none z-0" />
-          <div className="absolute top-[1700px] left-[-100px] w-[650px] h-[650px] bg-indigo-600/10 rounded-full blur-[220px] pointer-events-none z-0" />
+          <div data-gsap-glow className="absolute top-[850px] right-[-100px] w-[550px] h-[550px] bg-fuchsia-600/10 rounded-full blur-[200px] pointer-events-none z-0" />
+          <div data-gsap-glow className="absolute top-[1700px] left-[-100px] w-[650px] h-[650px] bg-indigo-600/10 rounded-full blur-[220px] pointer-events-none z-0" />
         </>
       )}
 
@@ -384,24 +559,27 @@ export const LandingPage = () => {
         <section className="w-full max-w-6xl mx-auto px-6 pt-16 pb-16 md:pt-24 md:pb-24 flex flex-col items-center text-center">
           {/* Shimmer Announcement Pill */}
           {announcementBadge?.enabled && announcementBadge?.text && (
-            <div className="inline-flex items-center justify-center space-x-2.5 px-4.5 py-1.5 rounded-full bg-[#18112C]/90 border border-violet-700/40 text-xs text-violet-200 font-medium mb-8 shadow-xl backdrop-blur-md mx-auto group hover:border-violet-500/70 transition-all cursor-pointer">
-              <span className="w-2 h-2 rounded-full bg-fuchsia-400 animate-ping shadow-[0_0_8px_#E879F9]" />
-              {announcementBadge.link ? (
-                <a
-                  href={announcementBadge.link}
-                  className="hover:text-white flex items-center space-x-1.5"
-                >
+            <div data-gsap-hero className="mb-8 mx-auto">
+              <AnimatedShinyBadge className="text-xs text-violet-200 font-medium shadow-xl hover:border-violet-400/70 transition-all cursor-pointer group">
+                <span className="w-2 h-2 rounded-full bg-fuchsia-400 animate-ping shadow-[0_0_8px_#E879F9]" />
+                {announcementBadge.link ? (
+                  <a
+                    href={announcementBadge.link}
+                    className="hover:text-white flex items-center space-x-1.5"
+                  >
+                    <span>{announcementBadge.text}</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-violet-400 group-hover:translate-x-1 transition-transform" />
+                  </a>
+                ) : (
                   <span>{announcementBadge.text}</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-violet-400 group-hover:translate-x-1 transition-transform" />
-                </a>
-              ) : (
-                <span>{announcementBadge.text}</span>
-              )}
+                )}
+              </AnimatedShinyBadge>
             </div>
           )}
 
           {/* High-Impact Hero Headline */}
           <h1
+            data-gsap-hero
             style={textGlowStyle}
             className="text-4xl sm:text-6xl lg:text-[76px] font-extrabold tracking-tight text-white max-w-4xl mx-auto leading-[1.06] text-center"
           >
@@ -411,13 +589,13 @@ export const LandingPage = () => {
           </h1>
 
           {/* Subheadline with Quantix typography */}
-          <p className="mt-7 text-base sm:text-lg md:text-xl text-violet-200/70 max-w-2xl mx-auto leading-relaxed font-normal text-center">
+          <p data-gsap-hero className="mt-7 text-base sm:text-lg md:text-xl text-violet-200/70 max-w-2xl mx-auto leading-relaxed font-normal text-center">
             {hero?.subheadline ||
               'Experience frictionless instant private chats, rich group collaboration, media sharing, and verifiable End-to-End Encryption with full data sovereignty.'}
           </p>
 
           {/* Dual Action Cluster */}
-          <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-lg mx-auto">
+          <div data-gsap-hero className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-lg mx-auto">
             {isAuthenticated ? (
               <>
                 <Link
@@ -479,11 +657,12 @@ export const LandingPage = () => {
           )}
 
           {/* ================= QUANTIX INTERACTIVE HERO SHOWCASE STAGE ================= */}
-          <div className="mt-14 w-full max-w-5xl mx-auto relative flex flex-col items-center">
+          <div data-gsap-parallax className="mt-14 w-full max-w-5xl mx-auto relative flex flex-col items-center will-change-transform">
             <div className="absolute -inset-4 bg-gradient-to-r from-violet-600/25 via-fuchsia-600/20 to-indigo-600/25 rounded-3xl blur-3xl pointer-events-none" />
 
             {hasHeroImage ? (
               <div id="community" className="relative w-full rounded-3xl overflow-hidden border border-violet-800/40 shadow-2xl bg-[#140D27] group">
+                {animEnabled && <BorderBeam size={240} duration={9} colorFrom="#a78bfa" colorTo="#38bdf8" />}
                 {/* Traffic Lights & Security Header of the Showcase Frame */}
                 <div className="px-5 py-3 bg-[#130B24] border-b border-violet-900/40 flex items-center justify-between">
                   <div className="flex items-center space-x-2">
@@ -862,7 +1041,7 @@ export const LandingPage = () => {
 
         {/* ================= 2. QUANTIX SIGNATURE BENTO GRID (CORE CAPABILITIES) ================= */}
         {features && features.length > 0 && (
-          <section id="capabilities" className="w-full max-w-6xl mx-auto px-6 py-16 md:py-24 flex flex-col items-center">
+          <section id="capabilities" data-gsap-section className="w-full max-w-6xl mx-auto px-6 py-16 md:py-24 flex flex-col items-center">
             <div className="text-center max-w-2xl mx-auto mb-16 flex flex-col items-center">
               <span className="px-3.5 py-1 rounded-full bg-violet-600/20 border border-violet-500/30 text-[10px] font-mono font-bold uppercase tracking-widest text-violet-300 mx-auto">
                 {featuresBadge}
@@ -1002,9 +1181,11 @@ export const LandingPage = () => {
                 const cardGlow = isBoxGlow ? getBoxGlowClass(isBoxGlow, boxGlowIntensity, th.glow, boxGlowColor) : 'shadow-md';
 
                 return (
-                  <div
+                  <SpotlightCard
                     key={idx}
-                    className={`relative p-7 sm:p-8 rounded-3xl ${th.cardBg} border ${th.border} transition-all duration-300 flex flex-col justify-between group overflow-hidden ${cardGlow} hover:-translate-y-1 backdrop-blur-xl min-w-0 ${spanClass} ${
+                    data-gsap-card
+                    spotlightColor="rgba(167, 139, 250, 0.16)"
+                    className={`relative p-7 sm:p-8 rounded-3xl ${th.cardBg} border ${th.border} transition-all duration-300 flex flex-col justify-between group overflow-hidden ${cardGlow} ${hoverScaleEnabled ? 'hover:-translate-y-1 hover:scale-[1.015]' : ''} backdrop-blur-xl min-w-0 ${spanClass} ${
                       isHighlight ? th.highlightBg : ''
                     }`}
                   >
@@ -1244,7 +1425,7 @@ export const LandingPage = () => {
                         )}
                       </div>
                     )}
-                  </div>
+                  </SpotlightCard>
                 );
               })}
             </div>
@@ -1268,7 +1449,7 @@ export const LandingPage = () => {
             : 'shadow-lg';
 
           return (
-            <section id="metrics" className="w-full max-w-6xl mx-auto px-6 py-14 flex justify-center relative">
+            <section id="metrics" data-gsap-section className="w-full max-w-6xl mx-auto px-6 py-14 flex justify-center relative">
               {/* Ambient Background Aura Glow controlled by Admin */}
               {isGlowEnabled && (
                 <div
@@ -1279,6 +1460,9 @@ export const LandingPage = () => {
               <div
                 className={`w-full rounded-3xl ${wrapTh.containerBg} border ${wrapTh.border} ${wrapperBoxGlow} p-6 sm:p-10 md:p-12 shadow-2xl backdrop-blur-2xl relative overflow-hidden transition-all duration-500`}
               >
+                {animEnabled && isGlowEnabled && (
+                  <BorderBeam size={260} duration={11} colorFrom="#818cf8" colorTo="#22d3ee" />
+                )}
                 {/* Top Glowing Laser Edge controlled by Admin */}
                 {isGlowEnabled && (
                   <div className={`absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r ${wrapTh.topLaser}`} />
@@ -1319,7 +1503,7 @@ export const LandingPage = () => {
                           style={textGlowStyle}
                           className={`text-4xl md:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r ${th.gradientText} tracking-tight font-mono ${isCentered ? 'text-center' : ''}`}
                         >
-                          {st.value}
+                          <NumberTicker value={st.value} />
                         </span>
                         <span className={`text-xs font-bold text-white mt-3 uppercase tracking-wider font-mono ${isCentered ? 'text-center' : ''}`}>
                           {st.label}
@@ -1348,13 +1532,16 @@ export const LandingPage = () => {
             : 'shadow-2xl';
 
           return (
-            <section id="showcase" className="w-full max-w-6xl mx-auto px-6 py-16 md:py-24 flex justify-center relative">
+            <section id="showcase" data-gsap-section className="w-full max-w-6xl mx-auto px-6 py-16 md:py-24 flex justify-center relative">
               {/* Ambient Glow Halo */}
               {isBoxGlow && (
                 <div className="absolute inset-0 max-w-5xl mx-auto bg-gradient-to-r from-violet-600/25 via-fuchsia-600/15 to-cyan-600/25 rounded-[3rem] blur-3xl pointer-events-none -z-10" />
               )}
 
               <div className={`w-full rounded-[2.5rem] bg-gradient-to-b from-[#1C1236] to-[#120B24] border border-violet-800/40 p-8 sm:p-14 lg:p-16 relative overflow-hidden ${showcaseGlow} text-center mx-auto transition-all duration-500`}>
+                {animEnabled && isBoxGlow && (
+                  <BorderBeam size={280} duration={12} colorFrom="#c084fc" colorTo="#22d3ee" />
+                )}
                 {isBoxGlow && (
                   <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-violet-500 via-fuchsia-400 to-cyan-400" />
                 )}
@@ -1415,7 +1602,7 @@ export const LandingPage = () => {
             : 'shadow-2xl';
 
           return (
-            <section id="faq" className="w-full max-w-6xl mx-auto px-6 py-16 md:py-24 flex justify-center relative">
+            <section id="faq" data-gsap-section className="w-full max-w-6xl mx-auto px-6 py-16 md:py-24 flex justify-center relative">
               {/* Ambient Glow Halo */}
               {isBoxGlow && (
                 <div className="absolute inset-0 max-w-5xl mx-auto bg-gradient-to-r from-violet-600/25 via-fuchsia-600/15 to-cyan-600/25 rounded-[3rem] blur-3xl pointer-events-none -z-10" />
@@ -1503,7 +1690,7 @@ export const LandingPage = () => {
 
         {/* ================= 7. QUANTIX FINAL CONVERSION IMAGE BANNER ================= */}
         {ctaBanner?.enabled !== false && (
-          <section className="w-full max-w-6xl mx-auto px-6 py-14 md:py-20 flex justify-center">
+          <section data-gsap-section className="w-full max-w-6xl mx-auto px-6 py-14 md:py-20 flex justify-center">
             <div className={`w-full rounded-[2.5rem] overflow-hidden border border-violet-800/40 relative ${
               isBoxGlow ? getBoxGlowClass(isBoxGlow, boxGlowIntensity, 'shadow-[0_0_50px_rgba(168,85,247,0.35)]', boxGlowColor) : 'shadow-xl'
             } bg-[#120B24] group min-h-[360px] sm:min-h-[420px] flex items-center justify-center`}>

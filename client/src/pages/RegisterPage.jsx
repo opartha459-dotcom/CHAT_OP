@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useGSAP } from '@gsap/react';
+import { animateStaggerItems } from '../utils/gsapAnimations';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Lock, User, Mail, KeyRound, AlertCircle, ArrowRight, Sparkles, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -21,6 +23,14 @@ export const RegisterPage = () => {
   const { isFeatureInMaintenance } = useMaintenance();
   const navigate = useNavigate();
   const location = useLocation();
+  const pageRef = useRef(null);
+
+  useGSAP(
+    () => {
+      animateStaggerItems(pageRef.current, '[data-gsap-item]', { y: 14, stagger: 0.05, duration: 0.34 });
+    },
+    { scope: pageRef }
+  );
 
   const isRegistrationInMaintenance = isFeatureInMaintenance('registration');
   const isRegistrationDisabled = featureFlags.userRegistrationEnabled === false || isRegistrationInMaintenance;
@@ -123,7 +133,11 @@ export const RegisterPage = () => {
       </Link>
 
       {/* Card */}
-      <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-3xl p-8 shadow-2xl backdrop-blur-xl relative z-10">
+      <div
+        ref={pageRef}
+        data-gsap-item
+        className="w-full max-w-md bg-slate-900/90 border border-white/10 rounded-3xl p-8 shadow-2xl backdrop-blur-xl relative z-10"
+      >
 
         <div className="text-center mb-6">
           <h2 className="text-xl font-bold text-white tracking-tight">Create Your Account</h2>
