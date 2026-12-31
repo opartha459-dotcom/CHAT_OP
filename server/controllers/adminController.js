@@ -3845,7 +3845,7 @@ const getStorageConfig = async (req, res) => {
         cloudinaryCloudName: sc.cloudinaryCloudName || process.env.CLOUDINARY_CLOUD_NAME || '',
         cloudinaryApiKeyConfigured: Boolean(sc.cloudinaryApiKey || process.env.CLOUDINARY_API_KEY),
         cloudinarySecretConfigured: Boolean(sc.cloudinaryApiSecret || process.env.CLOUDINARY_API_SECRET),
-        pinataGatewayUrl: sc.pinataGatewayUrl || process.env.PINATA_GATEWAY || 'https://gateway.pinata.cloud',
+        pinataGatewayUrl: sc.pinataGatewayUrl || process.env.PINATA_GATEWAY_URL || process.env.PINATA_GATEWAY || 'https://gateway.pinata.cloud',
         pinataConfigured: Boolean(storageService.pinataAdapter?.isConfigured),
         effectiveUploadsEnabled: runtime.uploadsEnabled !== false
       }

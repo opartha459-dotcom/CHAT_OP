@@ -27,14 +27,28 @@ const getVapidPublicKey = () => {
 /**
  * Send an incoming call push notification to a user's devices (wakes up phone when app is closed)
  */
-const sendCallPushNotification = async (targetUserId, callData) => {
+const sendCallPushNotification = async (targetUserId, callData = {}) => {
   if (!targetUserId) return;
+  if (callData.callerId && String(targetUserId) === String(callData.callerId)) return;
 
   try {
-    const user = await User.findById(targetUserId).select('pushSubscriptions username nickname');
+    const [user, caller] = await Promise.all([
+      User.findById(targetUserId).select('pushSubscriptions username nickname'),
+      callData.callerId
+        ? User.findById(callData.callerId).select('pushSubscriptions.endpoint').lean()
+        : Promise.resolve(null)
+    ]);
     if (!user || !user.pushSubscriptions || user.pushSubscriptions.length === 0) {
       return;
     }
+
+    const callerEndpoints = new Set(
+      (caller?.pushSubscriptions || []).map((s) => s.endpoint).filter(Boolean)
+    );
+    const targetSubs = user.pushSubscriptions.filter(
+      (sub) => sub?.endpoint && !callerEndpoints.has(sub.endpoint)
+    );
+    if (targetSubs.length === 0) return;
 
     const payload = JSON.stringify({
       type: 'incoming_call',
@@ -56,7 +70,7 @@ const sendCallPushNotification = async (targetUserId, callData) => {
     const expiredEndpoints = [];
 
     await Promise.allSettled(
-      user.pushSubscriptions.map(async (sub) => {
+      targetSubs.map(async (sub) => {
         try {
           await webpush.sendNotification(
             {
@@ -105,15 +119,30 @@ const stripHtmlForNotification = (raw = '') =>
  */
 const sendGenericPushNotification = async (targetUserId, data = {}) => {
   if (!targetUserId) return;
+  if (data.senderId && String(targetUserId) === String(data.senderId)) return;
 
   try {
-    const user = await User.findById(targetUserId).select('pushSubscriptions');
+    const [user, sender] = await Promise.all([
+      User.findById(targetUserId).select('pushSubscriptions'),
+      data.senderId
+        ? User.findById(data.senderId).select('pushSubscriptions.endpoint').lean()
+        : Promise.resolve(null)
+    ]);
     if (!user || !user.pushSubscriptions || user.pushSubscriptions.length === 0) {
       return;
     }
 
+    const senderEndpoints = new Set(
+      (sender?.pushSubscriptions || []).map((s) => s.endpoint).filter(Boolean)
+    );
+    const targetSubs = user.pushSubscriptions.filter(
+      (sub) => sub?.endpoint && !senderEndpoints.has(sub.endpoint)
+    );
+    if (targetSubs.length === 0) return;
+
     const payload = JSON.stringify({
       type: data.type || 'message',
+      senderId: data.senderId || '',
       title: stripHtmlForNotification(data.title || 'PulseChat'),
       body: stripHtmlForNotification(data.body || 'You have a new notification').slice(0, 180),
       url: data.url || '/chat',
@@ -130,7 +159,7 @@ const sendGenericPushNotification = async (targetUserId, data = {}) => {
     const expiredEndpoints = [];
 
     await Promise.allSettled(
-      user.pushSubscriptions.map(async (sub) => {
+      targetSubs.map(async (sub) => {
         try {
           await webpush.sendNotification(
             {

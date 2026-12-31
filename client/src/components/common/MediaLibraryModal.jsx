@@ -91,6 +91,43 @@ export const MediaLibraryModal = ({
   const [selectedIds, setSelectedIds] = useState([]); // ordered array of IDs
   const longPressRef = useRef(null);
   const longPressFiredRef = useRef(false);
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const [sheetDragging, setSheetDragging] = useState(false);
+  const [tabShiftX, setTabShiftX] = useState(0);
+  const sheetDragRef = useRef(null);
+  const swipeTabRef = useRef(null);
+
+  const stepCategory = useCallback((delta) => {
+    setCategory((prev) => {
+      const idx = CATEGORIES.findIndex((c) => c.id === prev);
+      if (idx === -1) return prev;
+      const nextIdx = Math.max(0, Math.min(CATEGORIES.length - 1, idx + delta));
+      if (nextIdx === idx) return prev;
+      setTabShiftX(delta > 0 ? 22 : -22);
+      requestAnimationFrame(() => setTabShiftX(0));
+      return CATEGORIES[nextIdx].id;
+    });
+  }, []);
+
+  // PC keyboard shortcuts: Escape closes, Left/Right switches category tabs
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+      else if (e.key === 'ArrowRight') stepCategory(1);
+      else if (e.key === 'ArrowLeft') stepCategory(-1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose, stepCategory]);
+
+  // Reset drag state whenever modal opens/closes
+  useEffect(() => {
+    if (!isOpen) {
+      setSheetDragY(0);
+      setSheetDragging(false);
+    }
+  }, [isOpen]);
 
   const clearLongPress = () => {
     if (longPressRef.current) {
@@ -186,9 +223,16 @@ export const MediaLibraryModal = ({
   }, [rawData]);
 
   const filtered = useMemo(() => {
+    const seenInView = new Set();
     return items.filter((it) => {
       if (kindFilter !== 'all' && it.kind !== kindFilter) return false;
       if (category !== 'all' && it.category !== category) return false;
+      // Deduplicate identical URLs / tiles inside the active view so reusing an image never creates duplicates
+      const dedupeKey = it.tile
+        ? `${it.url}#tile-${it.tile.x ?? 0}_${it.tile.y ?? 0}_${it.tile.w ?? 0}_${it.tile.h ?? 0}`
+        : it.url;
+      if (seenInView.has(dedupeKey)) return false;
+      seenInView.add(dedupeKey);
       return true;
     });
   }, [items, kindFilter, category]);
@@ -206,7 +250,7 @@ export const MediaLibraryModal = ({
       .map((id) => items.find((it) => it.id === id))
       .filter(Boolean);
     if (chosen.length === 0) return;
-    if (chosen.length === 1 && (!chosen[0].spriteGrid || !onSelectMultiple)) {
+    if (chosen.length === 1) {
       onSelectMedia?.(chosen[0]);
     } else if (onSelectMultiple) {
       onSelectMultiple(chosen);
@@ -230,12 +274,8 @@ export const MediaLibraryModal = ({
       toggleSelectItem(item);
       return;
     }
-    if (item.spriteGrid && item.tile && onSelectMultiple) {
-      // Pass unpacked single tile through onSelectMultiple so it's extracted cleanly without neighbor bleed
-      onSelectMultiple([item]);
-    } else {
-      onSelectMedia?.(item);
-    }
+    // Always reuse existing library item directly without re-uploading!
+    onSelectMedia?.(item);
     onClose();
   };
 
@@ -245,15 +285,91 @@ export const MediaLibraryModal = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9998] bg-slate-950/85 backdrop-blur-xl flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150"
+      style={{
+        backgroundColor: `rgba(2, 6, 23, ${Math.max(0.25, 0.85 - Math.max(0, sheetDragY) / 360)})`
+      }}
+      className="fixed inset-0 z-[200] backdrop-blur-xl flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150 overscroll-none"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-xl max-h-[88dvh] sm:rounded-3xl rounded-t-3xl bg-slate-950/95 border border-white/15 shadow-2xl flex flex-col overflow-hidden text-white"
+        style={{
+          transform: sheetDragY > 0 ? `translate3d(0, ${sheetDragY}px, 0)` : undefined,
+          transition: sheetDragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+        }}
+        className="w-full sm:max-w-xl max-h-[88dvh] sm:rounded-3xl rounded-t-3xl bg-slate-950/95 border border-white/15 shadow-2xl flex flex-col overflow-hidden text-white will-change-transform"
       >
+        {/* Drag Handle (Swipe down on phone or drag down on PC to close) */}
+        <div
+          onPointerDown={(e) => {
+            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            sheetDragRef.current = { startY: e.clientY, dy: 0 };
+            setSheetDragging(true);
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+          }}
+          onPointerMove={(e) => {
+            if (!sheetDragRef.current) return;
+            const dy = e.clientY - sheetDragRef.current.startY;
+            sheetDragRef.current.dy = dy;
+            setSheetDragY(dy > 0 ? dy : 0);
+          }}
+          onPointerUp={() => {
+            if (!sheetDragRef.current) return;
+            const { dy } = sheetDragRef.current;
+            sheetDragRef.current = null;
+            setSheetDragging(false);
+            if (dy >= 95) {
+              setSheetDragY(0);
+              onClose?.();
+            } else {
+              setSheetDragY(0);
+            }
+          }}
+          onPointerCancel={() => {
+            sheetDragRef.current = null;
+            setSheetDragging(false);
+            setSheetDragY(0);
+          }}
+          className="pt-2.5 pb-1 flex flex-col items-center justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none select-none"
+          aria-label="Drag down to close"
+        >
+          <span className="w-10 h-1 rounded-full bg-white/25" />
+        </div>
+
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-white/10 shrink-0">
+        <div
+          onPointerDown={(e) => {
+            if (e.target.closest('button')) return;
+            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            sheetDragRef.current = { startY: e.clientY, dy: 0 };
+            setSheetDragging(true);
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+          }}
+          onPointerMove={(e) => {
+            if (!sheetDragRef.current) return;
+            const dy = e.clientY - sheetDragRef.current.startY;
+            sheetDragRef.current.dy = dy;
+            setSheetDragY(dy > 0 ? dy : 0);
+          }}
+          onPointerUp={() => {
+            if (!sheetDragRef.current) return;
+            const { dy } = sheetDragRef.current;
+            sheetDragRef.current = null;
+            setSheetDragging(false);
+            if (dy >= 95) {
+              setSheetDragY(0);
+              onClose?.();
+            } else {
+              setSheetDragY(0);
+            }
+          }}
+          onPointerCancel={() => {
+            sheetDragRef.current = null;
+            setSheetDragging(false);
+            setSheetDragY(0);
+          }}
+          className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-white/10 shrink-0 cursor-grab active:cursor-grabbing select-none"
+        >
           <div className="min-w-0">
             <h3 className="text-sm font-bold text-white truncate">{title}</h3>
             <p className="text-[11px] text-white/55 truncate">
@@ -338,8 +454,58 @@ export const MediaLibraryModal = ({
           })}
         </div>
 
-        {/* Media Grid */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 min-h-[240px]">
+        {/* Media Grid (Swipe left/right to switch tabs on phone & PC; swipe down at top to close) */}
+        <div
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            const t = e.touches[0];
+            swipeTabRef.current = {
+              startX: t.clientX,
+              startY: t.clientY,
+              scrollTop: e.currentTarget.scrollTop
+            };
+          }}
+          onTouchMove={(e) => {
+            const s = swipeTabRef.current;
+            if (!s || e.touches.length !== 1) return;
+            const t = e.touches[0];
+            const dx = t.clientX - s.startX;
+            const dy = t.clientY - s.startY;
+            if (s.scrollTop <= 2 && dy > 16 && dy > Math.abs(dx) * 1.4) {
+              setSheetDragging(true);
+              setSheetDragY(dy - 12);
+            }
+          }}
+          onTouchEnd={(e) => {
+            const s = swipeTabRef.current;
+            swipeTabRef.current = null;
+            if (!s) return;
+            const t = e.changedTouches?.[0];
+            if (!t) {
+              setSheetDragging(false);
+              setSheetDragY(0);
+              return;
+            }
+            const dx = t.clientX - s.startX;
+            const dy = t.clientY - s.startY;
+            if (sheetDragging && dy >= 95 && dy > Math.abs(dx) * 1.2) {
+              setSheetDragging(false);
+              setSheetDragY(0);
+              onClose?.();
+              return;
+            }
+            setSheetDragging(false);
+            setSheetDragY(0);
+            if (Math.abs(dx) >= 56 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+              stepCategory(dx < 0 ? 1 : -1);
+            }
+          }}
+          style={{
+            transform: tabShiftX ? `translate3d(${tabShiftX}px, 0, 0)` : undefined,
+            transition: tabShiftX ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+          }}
+          className="flex-1 overflow-y-auto p-3 sm:p-4 min-h-[240px] overscroll-contain touch-pan-y"
+        >
           {loading ? (
             <div className="py-16 flex flex-col items-center justify-center text-white/60 text-xs gap-2">
               <Loader2 className="w-5 h-5 animate-spin text-accent" />

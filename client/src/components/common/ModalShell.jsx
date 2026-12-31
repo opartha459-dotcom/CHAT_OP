@@ -51,7 +51,7 @@ export const ModalShell = ({
   return (
     <div
       ref={backdropRef}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-md select-none"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-md select-none"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}

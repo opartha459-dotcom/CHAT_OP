@@ -49,8 +49,8 @@ const env = {
   PINATA: {
     jwt: process.env.PINATA_JWT || '',
     apiKey: process.env.PINATA_API_KEY || '',
-    secretKey: process.env.PINATA_SECRET_KEY || '',
-    gatewayUrl: process.env.PINATA_GATEWAY_URL || 'https://gateway.pinata.cloud'
+    secretKey: process.env.PINATA_SECRET_KEY || process.env.PINATA_SECRET_API_KEY || '',
+    gatewayUrl: process.env.PINATA_GATEWAY_URL || process.env.PINATA_GATEWAY || 'https://gateway.pinata.cloud'
   }
 };
 

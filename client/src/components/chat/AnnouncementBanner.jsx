@@ -405,7 +405,7 @@ export const AnnouncementBanner = () => {
   const visibleAnnouncement = validAnnouncements[safeIndex];
 
   return (
-    <div className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-full sm:max-w-lg z-[70] pointer-events-none select-none">
+    <div className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-full sm:max-w-lg z-[45] pointer-events-none select-none">
       {[visibleAnnouncement].map((announcement) => {
         const design = announcement.design || {};
         const theme = themeStyles[design.theme] || themeStyles.default;

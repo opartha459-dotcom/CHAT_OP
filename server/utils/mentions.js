@@ -224,6 +224,7 @@ const notifyMentionedUsers = async ({
       }
       sendGenericPushNotification(rid, {
         type: 'mention',
+        senderId: senderId || '',
         title,
         body,
         url,

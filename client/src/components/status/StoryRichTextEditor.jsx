@@ -503,7 +503,7 @@ export const StoryRichTextEditor = ({
       {/* ─── Floating Formatting & Alignment Toolbar (portaled to body, always stays inside viewport) ─── */}
       {showToolbar && floatingToolbar.show && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed z-[10050] flex items-center justify-center flex-wrap gap-0.5 w-max max-w-[calc(100vw-1.5rem)] bg-slate-950/95 backdrop-blur-2xl border border-white/20 rounded-2xl px-2 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.7)] select-none text-white text-xs cursor-grab active:cursor-grabbing touch-none"
+          className="fixed z-[400] flex items-center justify-center flex-wrap gap-0.5 w-max max-w-[calc(100vw-1.5rem)] bg-slate-950/95 backdrop-blur-2xl border border-white/20 rounded-2xl px-2 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.7)] select-none text-white text-xs cursor-grab active:cursor-grabbing touch-none"
           style={{
             top: `${floatingToolbar.top}px`,
             left: `${floatingToolbar.left}px`,
@@ -661,7 +661,7 @@ export const StoryRichTextEditor = ({
             {/* Font Size Dropdown */}
             {activeMenu === 'fontSize' && (
               <div
-                className="absolute left-0 top-full mt-2 bg-slate-950/95 backdrop-blur-2xl border border-white/15 rounded-xl p-1.5 shadow-2xl flex flex-col space-y-1 min-w-[95px] z-[10055]"
+                className="absolute left-0 top-full mt-2 bg-slate-950/95 backdrop-blur-2xl border border-white/15 rounded-xl p-1.5 shadow-2xl flex flex-col space-y-1 min-w-[95px] z-[405]"
                 onMouseDown={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -700,7 +700,7 @@ export const StoryRichTextEditor = ({
             {/* Color Palette Popover */}
             {activeMenu === 'color' && (
               <div
-                className="absolute -left-12 top-full mt-2 bg-slate-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl p-2.5 shadow-2xl z-[10055] w-48 space-y-2"
+                className="absolute -left-12 top-full mt-2 bg-slate-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl p-2.5 shadow-2xl z-[405] w-48 space-y-2"
                 onMouseDown={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -755,7 +755,7 @@ export const StoryRichTextEditor = ({
             {/* Highlight Palette Popover */}
             {activeMenu === 'highlight' && (
               <div
-                className="absolute -left-16 top-full mt-2 bg-slate-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl p-2.5 shadow-2xl z-[10055] w-48 space-y-2"
+                className="absolute -left-16 top-full mt-2 bg-slate-950/95 backdrop-blur-2xl border border-white/15 rounded-2xl p-2.5 shadow-2xl z-[405] w-48 space-y-2"
                 onMouseDown={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -839,7 +839,7 @@ export const StoryRichTextEditor = ({
       {/* ─── Inline Hyperlink Modal / Popover ─── */}
       {activeMenu === 'link' && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed z-[10060] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(320px,calc(100vw-2rem))] bg-slate-950/98 backdrop-blur-2xl border border-white/20 rounded-2xl p-3.5 shadow-2xl space-y-2.5 text-white"
+          className="fixed z-[410] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(320px,calc(100vw-2rem))] bg-slate-950/98 backdrop-blur-2xl border border-white/20 rounded-2xl p-3.5 shadow-2xl space-y-2.5 text-white"
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
         >

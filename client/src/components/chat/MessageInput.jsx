@@ -10,7 +10,18 @@ import {
   Mic,
   Loader2,
   ImageIcon,
-  Pen
+  Pen,
+  Bold,
+  Italic,
+  Underline,
+  Strikethrough,
+  Palette,
+  Highlighter,
+  Type,
+  Sparkles,
+  Code,
+  Link2,
+  RemoveFormatting
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
@@ -240,7 +251,7 @@ export const MessageInput = () => {
     const plain = (el.innerText || el.textContent || '').replace(/\u00a0/g, ' ').trim();
     if (!plain) return { plain: '', payload: '' };
     const rawHtml = el.innerHTML || '';
-    const hasFormatTags = /<(?:b|strong|i|em|u|s|strike|font|span)(?:\s|>)/i.test(rawHtml);
+    const hasFormatTags = /<(?:b|strong|i|em|u|s|strike|font|span|a|code)(?:\s|>)/i.test(rawHtml);
     if (!hasFormatTags) {
       return { plain, payload: plain };
     }
@@ -432,20 +443,149 @@ export const MessageInput = () => {
     setFormatBar((prev) => ({ ...prev, menu: 'none' }));
   };
 
-  const applyChatHighlight = (bgHex) => {
+  // Wrap ONLY the exact selected text inside a clean inline tag/style (never touches unselected text)
+  const wrapSelectionWithStyle = (styleMap = {}, tagName = 'span', attrs = {}) => {
     if (!restoreSavedSelection()) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    const range = sel.getRangeAt(0);
+    const el = textareaRef.current;
+    if (!el || !el.contains(range.commonAncestorContainer)) return;
+
+    const wrapper = document.createElement(tagName);
+    Object.entries(styleMap).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') {
+        wrapper.style[k] = v;
+      }
+    });
+    Object.entries(attrs).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') {
+        wrapper.setAttribute(k, v);
+      }
+    });
+
     try {
-      document.execCommand('styleWithCSS', false, true);
-    } catch {}
-    document.execCommand('hiliteColor', false, bgHex);
-    document.execCommand('foreColor', false, '#0f172a');
+      const frag = range.extractContents();
+      wrapper.appendChild(frag);
+      range.insertNode(wrapper);
+      const nextRange = document.createRange();
+      nextRange.selectNodeContents(wrapper);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+      savedRangeRef.current = nextRange.cloneRange();
+    } catch {
+      return;
+    }
     handleInputChange();
+  };
+
+  const applyChatColor = (hex) => {
+    wrapSelectionWithStyle({ color: hex });
+    setFormatBar((prev) => ({ ...prev, menu: 'none' }));
+  };
+
+  const applyChatHighlight = (bgHex) => {
+    wrapSelectionWithStyle({
+      backgroundColor: bgHex,
+      color: '#0f172a',
+      padding: '1px 5px',
+      borderRadius: '6px'
+    });
+    setFormatBar((prev) => ({ ...prev, menu: 'none' }));
+  };
+
+  const applyChatFontSize = (px) => {
+    wrapSelectionWithStyle({ fontSize: px, lineHeight: '1.35' });
+    setFormatBar((prev) => ({ ...prev, menu: 'none' }));
+  };
+
+  const applyChatStylePreset = (preset) => {
+    if (preset === 'glow') {
+      wrapSelectionWithStyle({
+        textShadow: '0 0 8px rgba(168,85,247,0.9), 0 0 18px rgba(99,102,241,0.7)',
+        fontWeight: '700'
+      });
+    } else if (preset === 'gradient') {
+      wrapSelectionWithStyle({
+        backgroundImage: 'linear-gradient(90deg, #a78bfa, #f472b6, #38bdf8)',
+        WebkitBackgroundClip: 'text',
+        backgroundClip: 'text',
+        color: 'transparent',
+        fontWeight: '800'
+      });
+    } else if (preset === 'pill') {
+      wrapSelectionWithStyle({
+        backgroundColor: 'rgba(139,92,246,0.28)',
+        border: '1px solid rgba(167,139,250,0.6)',
+        color: '#f5f3ff',
+        padding: '1px 7px',
+        borderRadius: '9999px',
+        fontWeight: '600'
+      });
+    } else if (preset === 'shadow') {
+      wrapSelectionWithStyle({
+        textShadow: '2px 2px 0 rgba(0,0,0,0.65)',
+        fontWeight: '700'
+      });
+    } else if (preset === 'outline') {
+      wrapSelectionWithStyle({
+        WebkitTextStroke: '0.6px #e2e8f0',
+        color: 'transparent',
+        fontWeight: '800'
+      });
+    } else if (preset === 'neon') {
+      wrapSelectionWithStyle({
+        color: '#22d3ee',
+        textShadow: '0 0 6px rgba(34,211,238,0.95), 0 0 14px rgba(34,211,238,0.75)',
+        fontWeight: '700'
+      });
+    }
+    setFormatBar((prev) => ({ ...prev, menu: 'none' }));
+  };
+
+  const applyChatCode = () => {
+    wrapSelectionWithStyle(
+      {
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+        backgroundColor: 'rgba(15,23,42,0.55)',
+        color: '#67e8f9',
+        padding: '1px 5px',
+        borderRadius: '5px',
+        fontSize: '0.9em'
+      },
+      'code'
+    );
+    setFormatBar((prev) => ({ ...prev, menu: 'none' }));
+  };
+
+  const applyChatLink = () => {
+    if (!restoreSavedSelection()) return;
+    const raw = window.prompt('Enter URL (https://...)');
+    if (!raw || !raw.trim()) return;
+    const href = /^https?:\/\/|^mailto:|^tel:/i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`;
+    wrapSelectionWithStyle(
+      {
+        textDecoration: 'underline',
+        color: '#38bdf8',
+        fontWeight: '600'
+      },
+      'a',
+      { href, target: '_blank', rel: 'noopener noreferrer' }
+    );
     setFormatBar((prev) => ({ ...prev, menu: 'none' }));
   };
 
   const clearChatFormat = () => {
     if (!restoreSavedSelection()) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const plain = sel.toString();
     document.execCommand('removeFormat', false, null);
+    document.execCommand('unlink', false, null);
+    // Also strip any wrapper spans around the exact selection
+    if (plain) {
+      document.execCommand('insertText', false, plain);
+    }
     handleInputChange();
     setFormatBar({ show: false, menu: 'none' });
   };
@@ -756,7 +896,7 @@ export const MessageInput = () => {
             </button>
 
             {showEmojis && (
-              <div className="fixed left-3 right-3 bottom-[4.75rem] sm:absolute sm:bottom-full sm:left-0 sm:right-auto sm:mb-2 sm:w-64 p-2.5 sm:p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl z-[60] grid grid-cols-6 gap-1 sm:gap-2 animate-card-in">
+              <div className="fixed left-3 right-3 bottom-[4.75rem] sm:absolute sm:bottom-full sm:left-0 sm:right-auto sm:mb-2 sm:w-64 p-2.5 sm:p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl z-30 grid grid-cols-6 gap-1 sm:gap-2 animate-card-in">
                 {EMOJI_LIST.map((emoji) => (
                   <button
                     key={emoji}
@@ -770,102 +910,149 @@ export const MessageInput = () => {
               </div>
             )}
 
-            {/* Selection-only floating text design popup (live WYSIWYG) */}
+            {/* Selection-only floating text design popup (live WYSIWYG with Story-style icons & effects) */}
             {formatBar.show && (
               <div
                 onMouseDown={(e) => e.preventDefault()}
-                className="fixed left-3 right-3 bottom-[4.75rem] sm:absolute sm:bottom-full sm:left-0 sm:right-auto sm:mb-2 z-[9999] bg-slate-950/95 backdrop-blur-2xl border border-accent-subtle rounded-2xl p-1.5 shadow-2xl text-white text-xs space-y-1.5 animate-in fade-in zoom-in-95"
+                className="fixed left-3 right-3 bottom-[4.75rem] sm:absolute sm:bottom-full sm:left-0 sm:right-auto sm:mb-2 z-40 bg-slate-950/95 backdrop-blur-2xl border border-accent-subtle rounded-2xl p-1.5 shadow-2xl text-white text-xs space-y-1.5 animate-in fade-in zoom-in-95 max-w-[calc(100vw-1.5rem)] sm:max-w-md"
               >
-                <div className="flex items-center gap-0.5 flex-wrap">
+                <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
                   <button
                     type="button"
                     onClick={() => applyChatCommand('bold')}
-                    className="px-2 py-1 rounded-lg hover:bg-white/20 font-black cursor-pointer"
+                    className="p-1.5 rounded-lg hover:bg-white/20 cursor-pointer shrink-0"
                     title="Bold"
                   >
-                    B
+                    <Bold className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => applyChatCommand('italic')}
-                    className="px-2 py-1 rounded-lg hover:bg-white/20 italic font-serif cursor-pointer"
+                    className="p-1.5 rounded-lg hover:bg-white/20 cursor-pointer shrink-0"
                     title="Italic"
                   >
-                    I
+                    <Italic className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => applyChatCommand('underline')}
-                    className="px-2 py-1 rounded-lg hover:bg-white/20 underline cursor-pointer"
+                    className="p-1.5 rounded-lg hover:bg-white/20 cursor-pointer shrink-0"
                     title="Underline"
                   >
-                    U
+                    <Underline className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => applyChatCommand('strikeThrough')}
-                    className="px-2 py-1 rounded-lg hover:bg-white/20 line-through cursor-pointer"
+                    className="p-1.5 rounded-lg hover:bg-white/20 cursor-pointer shrink-0"
                     title="Strikethrough"
                   >
-                    S
+                    <Strikethrough className="w-3.5 h-3.5" />
                   </button>
-                  <span className="w-px h-4 bg-white/20 mx-0.5" />
+                  <span className="w-px h-4 bg-white/20 mx-0.5 shrink-0" />
                   <button
                     type="button"
                     onClick={() => setFormatBar((p) => ({ ...p, menu: p.menu === 'color' ? 'none' : 'color' }))}
-                    className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
+                    className={`p-1.5 rounded-lg cursor-pointer shrink-0 ${
                       formatBar.menu === 'color' ? 'bg-accent text-white' : 'hover:bg-white/20'
                     }`}
                     title="Text Color"
                   >
-                    A
+                    <Palette className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setFormatBar((p) => ({ ...p, menu: p.menu === 'bg' ? 'none' : 'bg' }))}
-                    className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${
+                    className={`p-1.5 rounded-lg cursor-pointer shrink-0 ${
                       formatBar.menu === 'bg' ? 'bg-accent text-white' : 'hover:bg-white/20'
                     }`}
                     title="Highlight"
                   >
-                    HL
+                    <Highlighter className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
+                    onClick={() => setFormatBar((p) => ({ ...p, menu: p.menu === 'size' ? 'none' : 'size' }))}
+                    className={`p-1.5 rounded-lg cursor-pointer shrink-0 ${
+                      formatBar.menu === 'size' ? 'bg-accent text-white' : 'hover:bg-white/20'
+                    }`}
+                    title="Font Size"
+                  >
+                    <Type className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormatBar((p) => ({ ...p, menu: p.menu === 'style' ? 'none' : 'style' }))}
+                    className={`p-1.5 rounded-lg cursor-pointer shrink-0 ${
+                      formatBar.menu === 'style' ? 'bg-accent text-white' : 'hover:bg-white/20'
+                    }`}
+                    title="Text Effects (Glow, Gradient, Neon, Pill)"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applyChatCode}
+                    className="p-1.5 rounded-lg hover:bg-white/20 cursor-pointer shrink-0"
+                    title="Inline Code"
+                  >
+                    <Code className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applyChatLink}
+                    className="p-1.5 rounded-lg hover:bg-white/20 cursor-pointer shrink-0"
+                    title="Add Link"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="w-px h-4 bg-white/20 mx-0.5 shrink-0" />
+                  <button
+                    type="button"
                     onClick={clearChatFormat}
-                    className="px-1.5 py-1 rounded-lg hover:bg-rose-500/30 text-rose-300 text-[10px] font-bold cursor-pointer"
+                    className="p-1.5 rounded-lg hover:bg-rose-500/30 text-rose-300 cursor-pointer shrink-0"
                     title="Clear formatting"
                   >
-                    Tx
+                    <RemoveFormatting className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setFormatBar({ show: false, menu: 'none' })}
-                    className="p-1 rounded-lg hover:bg-white/20 text-white/70 cursor-pointer"
+                    className="p-1.5 rounded-lg hover:bg-white/20 text-white/70 cursor-pointer shrink-0"
                     title="Close"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 {formatBar.menu === 'color' && (
-                  <div className="flex items-center gap-1.5 px-1 pt-1 border-t border-white/10">
-                    {['#ef4444', '#f59e0b', '#22c55e', '#38bdf8', '#a855f7', '#f472b6', '#ffffff'].map((hex) => (
+                  <div className="flex items-center gap-1.5 px-1 pt-1.5 border-t border-white/10 flex-wrap">
+                    {['#ef4444', '#f97316', '#f59e0b', '#22c55e', '#14b8a6', '#38bdf8', '#6366f1', '#a855f7', '#f472b6', '#ffffff'].map((hex) => (
                       <button
                         key={hex}
                         type="button"
-                        onClick={() => applyChatCommand('foreColor', hex)}
+                        onClick={() => applyChatColor(hex)}
                         className="w-5 h-5 rounded-full border border-white/30 hover:scale-110 transition cursor-pointer"
                         style={{ backgroundColor: hex }}
                         title={`Text color ${hex}`}
                       />
                     ))}
+                    <label
+                      className="w-5 h-5 rounded-full border border-white/40 cursor-pointer overflow-hidden flex items-center justify-center bg-gradient-to-tr from-rose-500 via-amber-400 to-sky-400"
+                      title="Custom color"
+                    >
+                      <input
+                        type="color"
+                        onChange={(e) => applyChatColor(e.target.value)}
+                        className="opacity-0 w-full h-full cursor-pointer"
+                      />
+                    </label>
                   </div>
                 )}
 
                 {formatBar.menu === 'bg' && (
-                  <div className="flex items-center gap-1.5 px-1 pt-1 border-t border-white/10">
-                    {['#fde047', '#86efac', '#7dd3fc', '#f9a8d4', '#d8b4fe'].map((hex) => (
+                  <div className="flex items-center gap-1.5 px-1 pt-1.5 border-t border-white/10 flex-wrap">
+                    {['#fde047', '#86efac', '#7dd3fc', '#f9a8d4', '#d8b4fe', '#fdba74'].map((hex) => (
                       <button
                         key={hex}
                         type="button"
@@ -874,6 +1061,59 @@ export const MessageInput = () => {
                         style={{ backgroundColor: hex }}
                         title={`Highlight ${hex}`}
                       />
+                    ))}
+                    <label
+                      className="w-5 h-5 rounded-md border border-white/40 cursor-pointer overflow-hidden flex items-center justify-center bg-gradient-to-tr from-lime-300 via-yellow-200 to-pink-300"
+                      title="Custom highlight color"
+                    >
+                      <input
+                        type="color"
+                        onChange={(e) => applyChatHighlight(e.target.value)}
+                        className="opacity-0 w-full h-full cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {formatBar.menu === 'size' && (
+                  <div className="flex items-center gap-1 px-1 pt-1.5 border-t border-white/10">
+                    {[
+                      { label: 'S', value: '0.82em' },
+                      { label: 'M', value: '1em' },
+                      { label: 'L', value: '1.22em' },
+                      { label: 'XL', value: '1.45em' }
+                    ].map((s) => (
+                      <button
+                        key={s.label}
+                        type="button"
+                        onClick={() => applyChatFontSize(s.value)}
+                        className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-accent text-[11px] font-bold cursor-pointer transition"
+                        title={`Size ${s.label}`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {formatBar.menu === 'style' && (
+                  <div className="flex items-center gap-1.5 px-1 pt-1.5 border-t border-white/10 flex-wrap">
+                    {[
+                      { id: 'glow', label: 'Glow' },
+                      { id: 'gradient', label: 'Gradient' },
+                      { id: 'neon', label: 'Neon' },
+                      { id: 'pill', label: 'Pill' },
+                      { id: 'shadow', label: 'Shadow' },
+                      { id: 'outline', label: 'Outline' }
+                    ].map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => applyChatStylePreset(st.id)}
+                        className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-accent text-[11px] font-semibold cursor-pointer transition"
+                      >
+                        {st.label}
+                      </button>
                     ))}
                   </div>
                 )}
@@ -911,7 +1151,7 @@ export const MessageInput = () => {
               }).slice(0, 6);
               if (candidates.length === 0) return null;
               return (
-                <div className="fixed left-3 right-3 bottom-[4.75rem] sm:absolute sm:bottom-full sm:left-0 sm:right-auto sm:mb-2 sm:w-64 bg-slate-950/95 backdrop-blur-2xl border border-slate-700/80 rounded-2xl shadow-2xl z-[65] p-1.5 space-y-0.5">
+                <div className="fixed left-3 right-3 bottom-[4.75rem] sm:absolute sm:bottom-full sm:left-0 sm:right-auto sm:mb-2 sm:w-64 bg-slate-950/95 backdrop-blur-2xl border border-slate-700/80 rounded-2xl shadow-2xl z-40 p-1.5 space-y-0.5">
                   {candidates.map((cand) => (
                     <button
                       key={cand.id}
@@ -1027,21 +1267,70 @@ export const MessageInput = () => {
           setSending(true);
           setSendError('');
           try {
+            // Zero-upload reuse: if all selected items come from the same collage URL, reuse it directly!
+            const firstUrl = selectedItems[0]?.url;
+            const allFromSameAtlas =
+              firstUrl &&
+              selectedItems.every((it) => it.url === firstUrl && it.spriteGrid && it.tile);
+            if (allFromSameAtlas) {
+              const baseGrid = selectedItems[0].spriteGrid;
+              await sendMessage({
+                content: text.trim(),
+                fileUrl: firstUrl,
+                fileName: selectedItems.length === 1 ? (selectedItems[0].label || 'image.jpg') : 'collage.jpg',
+                fileMimeType: 'image/jpeg',
+                spriteGrid: {
+                  ...baseGrid,
+                  count: selectedItems.length,
+                  tiles: selectedItems.map((it, idx) => ({ ...it.tile, index: idx }))
+                },
+                messageType: 'image'
+              });
+              clearComposer();
+              return;
+            }
+
+            // Zero-upload reuse: single non-sprite item
+            if (selectedItems.length === 1 && !selectedItems[0].spriteGrid) {
+              const item = selectedItems[0];
+              const isVid = item.kind === 'video';
+              await sendMessage({
+                content: text.trim(),
+                fileUrl: item.url,
+                fileName: item.label || (isVid ? 'video.mp4' : 'image.jpg'),
+                fileMimeType: isVid ? 'video/mp4' : 'image/jpeg',
+                messageType: isVid ? 'video' : 'image'
+              });
+              clearComposer();
+              return;
+            }
+
             const files = (await Promise.all(selectedItems.map((it, i) => mediaLibraryItemToFile(it, i)))).filter(Boolean);
             if (files.length === 0) {
               setSendError('Could not load selected photo(s).');
               return;
             }
             if (files.length === 1) {
-              const up = await uploadFile(files[0], token);
-              await sendMessage({
-                content: text.trim(),
-                fileUrl: up.fileUrl,
-                fileName: up.fileName,
-                fileSize: up.fileSize,
-                fileMimeType: up.fileMimeType,
-                messageType: 'image'
-              });
+              const singleItem = selectedItems[0];
+              if (singleItem?.url && !singleItem?.spriteGrid) {
+                await sendMessage({
+                  content: text.trim(),
+                  fileUrl: singleItem.url,
+                  fileName: singleItem.label || 'image.jpg',
+                  fileMimeType: 'image/jpeg',
+                  messageType: 'image'
+                });
+              } else {
+                const up = await uploadFile(files[0], token);
+                await sendMessage({
+                  content: text.trim(),
+                  fileUrl: up.fileUrl,
+                  fileName: up.fileName,
+                  fileSize: up.fileSize,
+                  fileMimeType: up.fileMimeType,
+                  messageType: 'image'
+                });
+              }
             } else {
               const packed = await packImagesIntoSprite(files);
               const up = await uploadFile(packed.file, token);
@@ -1068,13 +1357,22 @@ export const MessageInput = () => {
           setSendError('');
           try {
             const isVid = item.kind === 'video';
-            await sendMessage({
+            const payload = {
               content: text.trim(),
               fileUrl: item.url,
               fileName: item.label || (isVid ? 'video.mp4' : 'image.jpg'),
               fileMimeType: isVid ? 'video/mp4' : 'image/jpeg',
               messageType: isVid ? 'video' : 'image'
-            });
+            };
+            // Reuse exact collage URL with a 1-tile crop — zero re-upload & zero duplicate!
+            if (!isVid && item.spriteGrid && item.tile) {
+              payload.spriteGrid = {
+                ...item.spriteGrid,
+                count: 1,
+                tiles: [{ ...item.tile, index: 0 }]
+              };
+            }
+            await sendMessage(payload);
             clearComposer();
           } catch (err) {
             setSendError(err.message || 'Failed to send media.');

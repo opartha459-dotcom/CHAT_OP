@@ -16,11 +16,32 @@ class PinataStorageAdapter {
     return s;
   }
 
+  _cleanGateway(raw = '') {
+    const fallback = 'https://gateway.pinata.cloud';
+    const candidate = String(raw || '').trim().replace(/\/+$/, '');
+    if (!candidate) return fallback;
+    try {
+      const parsed = new URL(candidate.startsWith('http') ? candidate : `https://${candidate}`);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return fallback;
+      return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+    } catch {
+      return fallback;
+    }
+  }
+
   getCredentials() {
     const jwt = this._cleanVal(this.runtimeConfig?.pinataJwt || process.env.PINATA_JWT);
     const apiKey = this._cleanVal(this.runtimeConfig?.pinataApiKey || process.env.PINATA_API_KEY);
-    const secretKey = this._cleanVal(this.runtimeConfig?.pinataSecretKey || process.env.PINATA_SECRET_API_KEY);
-    const gateway = (this.runtimeConfig?.pinataGatewayUrl || process.env.PINATA_GATEWAY || 'https://gateway.pinata.cloud').replace(/\/+$/, '');
+    const secretKey = this._cleanVal(
+      this.runtimeConfig?.pinataSecretKey ||
+        process.env.PINATA_SECRET_KEY ||
+        process.env.PINATA_SECRET_API_KEY
+    );
+    const gateway = this._cleanGateway(
+      this.runtimeConfig?.pinataGatewayUrl ||
+        process.env.PINATA_GATEWAY_URL ||
+        process.env.PINATA_GATEWAY
+    );
     return { jwt, apiKey, secretKey, gateway };
   }
 

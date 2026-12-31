@@ -232,6 +232,7 @@ const sendMessage = async (req, res) => {
           if (pId.toString() !== currentUserId.toString()) {
             sendGenericPushNotification(pId, {
               type: 'message',
+              senderId: currentUserId.toString(),
               title: senderLabel,
               body: previewBody,
               url: '/chat',

@@ -979,11 +979,53 @@ const uploadFile = async (req, res) => {
     const rawDuration = Number(req.query?.durationSeconds ?? req.body?.durationSeconds ?? 0);
     const durationSeconds = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
 
+    // Helper to remove temporary multer file on early rejection/errors
+    const cleanupTempFile = () => {
+      try {
+        if (req.file?.path && require('fs').existsSync(req.file.path)) {
+          require('fs').unlink(req.file.path, () => {});
+        }
+      } catch {}
+    };
+
+    // Verify actual magic bytes for uploaded images to block spoofed extensions/MIME types
+    if (isImage && req.file?.path) {
+      const fs = require('fs');
+      const fd = fs.openSync(req.file.path, 'r');
+      const header = Buffer.alloc(16);
+      try {
+        fs.readSync(fd, header, 0, 16, 0);
+      } finally {
+        fs.closeSync(fd);
+      }
+      const isJpeg = header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff;
+      const isPng =
+        header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47;
+      const isGif = header.toString('ascii', 0, 4) === 'GIF8';
+      const isWebp =
+        header.toString('ascii', 0, 4) === 'RIFF' && header.toString('ascii', 8, 12) === 'WEBP';
+      const isBmp = header[0] === 0x42 && header[1] === 0x4d;
+      const isAvif =
+        header.toString('ascii', 4, 8) === 'ftyp' &&
+        (header.toString('ascii', 8, 12) === 'avif' ||
+          header.toString('ascii', 8, 12) === 'avis' ||
+          header.toString('ascii', 8, 12) === 'mif1');
+
+      if (!(isJpeg || isPng || isGif || isWebp || isBmp || isAvif)) {
+        cleanupTempFile();
+        return res.status(400).json({
+          success: false,
+          message: 'Security block: file content does not match a valid image format.'
+        });
+      }
+    }
+
     // Enforce admin-configured photo/video limits & video duration (Official excluded)
     if (!isOfficialUpload && (isImage || isVideo)) {
       if (isVideo) {
         const maxDur = Number(flags.maxVideoDurationSeconds ?? 60);
         if (maxDur > 0 && durationSeconds > maxDur + 0.75) {
+          cleanupTempFile();
           return res.status(400).json({
             success: false,
             limitExceeded: true,
@@ -1027,6 +1069,7 @@ const uploadFile = async (req, res) => {
         });
 
         if (usedCount >= limit) {
+          cleanupTempFile();
           return res.status(429).json({
             success: false,
             limitExceeded: true,
@@ -1069,6 +1112,11 @@ const uploadFile = async (req, res) => {
     });
 
   } catch (error) {
+    try {
+      if (req.file?.path && require('fs').existsSync(req.file.path)) {
+        require('fs').unlink(req.file.path, () => {});
+      }
+    } catch {}
     console.error('[Upload Error]', error);
     const isDisabled = String(error.message || '').toLowerCase().includes('disabled by the administrator');
     return res.status(isDisabled ? 403 : 500).json({
@@ -1133,6 +1181,13 @@ const subscribePush = async (req, res) => {
         message: 'User not found.'
       });
     }
+
+    // Ensure this browser/device endpoint belongs ONLY to the currently logged-in user
+    // (prevents sender/caller from receiving notifications meant for a previous account on this device)
+    await User.updateMany(
+      { _id: { $ne: req.user._id }, 'pushSubscriptions.endpoint': subscription.endpoint },
+      { $pull: { pushSubscriptions: { endpoint: subscription.endpoint } } }
+    );
 
     if (!user.pushSubscriptions) {
       user.pushSubscriptions = [];

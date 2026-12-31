@@ -35,19 +35,30 @@ class StorageService {
         pinataJwt: sc.pinataJwt || '',
         pinataApiKey: sc.pinataApiKey || '',
         pinataSecretKey: sc.pinataSecretKey || '',
-        pinataGatewayUrl: sc.pinataGatewayUrl || 'https://gateway.pinata.cloud'
+        pinataGatewayUrl:
+          sc.pinataGatewayUrl ||
+          process.env.PINATA_GATEWAY_URL ||
+          process.env.PINATA_GATEWAY ||
+          'https://gateway.pinata.cloud'
       };
       this._cacheAt = now;
 
       this.pinataAdapter.configureRuntime(this._cachedConfig);
-      if (this._cachedConfig.cloudinaryCloudName && this._cachedConfig.cloudinaryApiKey && this._cachedConfig.cloudinaryApiSecret) {
+      const effectiveCloudName = this._cachedConfig.cloudinaryCloudName || process.env.CLOUDINARY_CLOUD_NAME || '';
+      const effectiveApiKey = this._cachedConfig.cloudinaryApiKey || process.env.CLOUDINARY_API_KEY || '';
+      const effectiveApiSecret = this._cachedConfig.cloudinaryApiSecret || process.env.CLOUDINARY_API_SECRET || '';
+      if (effectiveCloudName && effectiveApiKey && effectiveApiSecret) {
         const cloudinary = require('cloudinary').v2;
         cloudinary.config({
-          cloud_name: this._cachedConfig.cloudinaryCloudName,
-          api_key: this._cachedConfig.cloudinaryApiKey,
-          api_secret: this._cachedConfig.cloudinaryApiSecret
+          cloud_name: effectiveCloudName,
+          api_key: effectiveApiKey,
+          api_secret: effectiveApiSecret
         });
         this.cloudinaryAdapter.isConfigured = true;
+      } else if (process.env.CLOUDINARY_URL) {
+        this.cloudinaryAdapter.isConfigured = true;
+      } else {
+        this.cloudinaryAdapter.isConfigured = false;
       }
       return this._cachedConfig;
     } catch {

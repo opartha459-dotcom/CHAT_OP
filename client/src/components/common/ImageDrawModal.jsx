@@ -237,7 +237,7 @@ export const ImageDrawModal = ({
   if (!isOpen) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[10000] bg-black/95 backdrop-blur-xl flex flex-col p-3 sm:p-5 text-white select-none animate-fadeIn">
+    <div className="fixed inset-0 z-[350] bg-black/95 backdrop-blur-xl flex flex-col p-3 sm:p-5 text-white select-none animate-fadeIn">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10 shrink-0">
         <div className="flex items-center gap-2 min-w-0">

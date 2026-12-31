@@ -885,7 +885,7 @@ export const Sidebar = () => {
         {/* ============================================================ */}
         {/* 1. TOP HEADER - WHATSAPP STYLE                                */}
         {/* ============================================================ */}
-        <div className="pt-3 px-4 pb-2 flex items-center justify-between border-b border-slate-100 dark:border-slate-900 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md z-20 flex-shrink-0">
+        <div className="pt-3 px-4 pb-2 flex items-center justify-between border-b border-slate-100 dark:border-slate-900 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md relative z-40 flex-shrink-0">
           {/* Main Title based on active tab */}
           <div className="flex items-center space-x-2 min-w-0">
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white capitalize truncate">

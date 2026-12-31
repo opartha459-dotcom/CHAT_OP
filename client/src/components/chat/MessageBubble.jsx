@@ -562,10 +562,24 @@ export const MessageBubble = ({
       }
     };
 
-    if (el) el.addEventListener('wheel', onWheel, { passive: false });
+    const onTouchMoveLock = (e) => {
+      // Strictly prevent two-finger pinch from zooming the chat/page behind the lightbox
+      if (e.touches && e.touches.length >= 2) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    if (el) {
+      el.addEventListener('wheel', onWheel, { passive: false });
+      el.addEventListener('touchmove', onTouchMoveLock, { passive: false });
+    }
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      if (el) el.removeEventListener('wheel', onWheel);
+      if (el) {
+        el.removeEventListener('wheel', onWheel);
+        el.removeEventListener('touchmove', onTouchMoveLock);
+      }
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [lightboxOpen, hasSpriteGrid, activeTileIndex]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -592,7 +606,7 @@ export const MessageBubble = ({
   };
 
   const handleBubblePointerDown = (e) => {
-    if (isDeleted) return;
+    if (isDeleted || lightboxOpen) return;
     const clientX = e.touches ? e.touches[0].clientX : e.clientX;
     const clientY = e.touches ? e.touches[0].clientY : e.clientY;
     swipeStartRef.current = { x: clientX, y: clientY };
@@ -607,7 +621,7 @@ export const MessageBubble = ({
   };
 
   const handleBubblePointerMove = (e) => {
-    if (!swipeStartRef.current || selectionMode || isDeleted) return;
+    if (!swipeStartRef.current || selectionMode || isDeleted || lightboxOpen) return;
     const clientX = e.touches ? e.touches[0].clientX : e.clientX;
     const clientY = e.touches ? e.touches[0].clientY : e.clientY;
     const dx = clientX - swipeStartRef.current.x;
@@ -622,6 +636,11 @@ export const MessageBubble = ({
 
   const handleBubblePointerEnd = () => {
     clearHoldTimer();
+    if (lightboxOpen) {
+      swipeStartRef.current = null;
+      setSwipeX(0);
+      return;
+    }
     if (swipeX >= 48 && !selectionMode && !isDeleted) {
       triggerHaptic('light');
       setReplyMessage(message);
@@ -1215,7 +1234,24 @@ export const MessageBubble = ({
                                   setActiveTileUrl(null);
                                   setLightboxOpen(true);
                                 }}
-                                className="max-h-64 min-h-[80px] min-w-[120px] max-w-full w-auto rounded-xl object-cover cursor-pointer hover:opacity-95 transition bg-slate-900/40"
+                                onTouchStart={(e) => {
+                                  // 2-finger pinch on the small chat image seamlessly opens the full-screen lightbox
+                                  if (e.touches.length === 2) {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    resetImgTransform();
+                                    setActiveTileIndex(null);
+                                    setActiveTileUrl(null);
+                                    setLightboxOpen(true);
+                                  }
+                                }}
+                                onTouchMove={(e) => {
+                                  if (e.touches.length === 2) {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                  }
+                                }}
+                                className="max-h-64 min-h-[80px] min-w-[120px] max-w-full w-auto rounded-xl object-cover cursor-pointer hover:opacity-95 transition bg-slate-900/40 touch-pan-y select-none"
                                 onError={(e) => {
                                   const fb = getImageFallbackUrl(e.currentTarget.src);
                                   if (fb && !e.currentTarget.dataset.retried) {
@@ -1248,14 +1284,22 @@ export const MessageBubble = ({
                           )}
                           {lightboxOpen && !imgBroken && (
                             <div
-                              onClick={() => {
+                              onTouchStart={(e) => e.stopPropagation()}
+                              onTouchMove={(e) => e.stopPropagation()}
+                              onTouchEnd={(e) => e.stopPropagation()}
+                              onTouchCancel={(e) => e.stopPropagation()}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onMouseMove={(e) => e.stopPropagation()}
+                              onMouseUp={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 setLightboxDismissY(0);
                                 setLightboxOpen(false);
                               }}
                               style={{
                                 backgroundColor: `rgba(0, 0, 0, ${Math.max(0.25, 0.92 - Math.abs(lightboxDismissY) / 380)})`
                               }}
-                              className="fixed inset-0 z-50 flex flex-col items-center justify-center p-3 sm:p-6 backdrop-blur-md animate-fadeIn transition-colors"
+                              className="fixed inset-0 z-[150] flex flex-col items-center justify-center p-3 sm:p-6 backdrop-blur-md animate-fadeIn transition-colors touch-none overscroll-none"
                             >
                               <div
                                 onClick={(e) => e.stopPropagation()}
@@ -1452,8 +1496,8 @@ export const MessageBubble = ({
                                     const dy = t.clientY - lbSwipeRef.current.startY;
                                     lbSwipeRef.current.dx = dx;
                                     lbSwipeRef.current.dy = dy;
-                                    // Visual feedback when dragging down to dismiss
-                                    if (dy > 12 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+                                    // Visual feedback when dragging up or down to dismiss (WhatsApp-style)
+                                    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.15) {
                                       setLightboxDismissY(dy);
                                     }
                                   }
@@ -1466,7 +1510,7 @@ export const MessageBubble = ({
                                     if (lbSwipeRef.current && imgZoomRef.current <= 1.05) {
                                       const { dx, dy } = lbSwipeRef.current;
                                       const dir = detectSwipeDirection(dx, dy, GESTURE_THRESHOLDS.SWIPE_MIN_DISTANCE);
-                                      if (dir === 'down' && dy >= GESTURE_THRESHOLDS.SWIPE_DISMISS_DISTANCE) {
+                                      if ((dir === 'down' || dir === 'up') && Math.abs(dy) >= GESTURE_THRESHOLDS.SWIPE_DISMISS_DISTANCE) {
                                         triggerHaptic('light');
                                         setLightboxDismissY(0);
                                         setLightboxOpen(false);

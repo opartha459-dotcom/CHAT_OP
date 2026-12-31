@@ -758,6 +758,12 @@ export const StatusViewerModal = ({
     const dy = e.clientY - g.startY;
     const dt = Date.now() - g.startTime;
 
+    // Vertical swipe down -> dismiss story viewer smoothly
+    if (dy >= 75 && dy > Math.abs(dx) * 1.25) {
+      if (onClose) onClose();
+      return;
+    }
+
     // Horizontal swipe threshold: >= 48px and predominantly horizontal
     if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
       if (dx < 0) {
@@ -1144,7 +1150,7 @@ export const StatusViewerModal = ({
     : { backgroundColor: '#09090b' };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/95 backdrop-blur-xl animate-in fade-in duration-200 select-none overscroll-none">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4 bg-black/95 backdrop-blur-xl animate-in fade-in duration-200 select-none overscroll-none">
       <div
         ref={viewerRef}
         className="relative w-full sm:max-w-md h-[100dvh] sm:h-[690px] sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col justify-between pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] px-4 sm:p-5 no-scrollbar touch-pan-y select-none overscroll-none"

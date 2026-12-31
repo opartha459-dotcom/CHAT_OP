@@ -298,22 +298,35 @@ export const CreateStatusModal = ({
     setDragToolbarState({
       startX: e.clientX,
       startY: e.clientY,
+      startTime: Date.now(),
       origX: toolbarPanelPos.x || 0,
-      origY: toolbarPanelPos.y || 0
+      origY: toolbarPanelPos.y || 0,
+      lastDy: 0
     });
   };
 
   useEffect(() => {
     if (!dragToolbarState) return;
+    let latestDy = 0;
     const onMove = (e) => {
       const dx = Math.round(e.clientX - dragToolbarState.startX);
       const dy = Math.round(e.clientY - dragToolbarState.startY);
+      latestDy = dy;
       setToolbarPanelPos({
         x: Math.max(-180, Math.min(180, dragToolbarState.origX + dx)),
-        y: Math.max(-440, Math.min(120, dragToolbarState.origY + dy))
+        y: Math.max(-440, Math.min(180, dragToolbarState.origY + dy))
       });
     };
-    const onUp = () => setDragToolbarState(null);
+    const onUp = () => {
+      const elapsed = Date.now() - (dragToolbarState.startTime || 0);
+      const nextY = dragToolbarState.origY + latestDy;
+      setDragToolbarState(null);
+      // Modern swipe-down-to-close for all story panels (BG/Gradient, Text/Color, Media, Audio, Layers)
+      if (nextY >= 92 || (latestDy >= 68 && elapsed < 420)) {
+        setActiveToolbar('none');
+        setToolbarPanelPos({ x: 0, y: 0 });
+      }
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
@@ -647,6 +660,7 @@ export const CreateStatusModal = ({
     setDragPanelState({
       startX: e.clientX,
       startY: e.clientY,
+      startTime: Date.now(),
       origX: adjustPanelPos.x || 0,
       origY: adjustPanelPos.y || 0
     });
@@ -778,7 +792,7 @@ export const CreateStatusModal = ({
       const dy = Math.round(e.clientY - dragPanelState.startY);
       setAdjustPanelPos({
         x: Math.max(-maxX, Math.min(maxX, dragPanelState.origX + dx)),
-        y: Math.max(-maxYUp, Math.min(8, dragPanelState.origY + dy))
+        y: Math.max(-maxYUp, Math.min(160, dragPanelState.origY + dy))
       });
       return;
     }
@@ -812,7 +826,16 @@ export const CreateStatusModal = ({
     if (dragTileState) setDragTileState(null);
     if (dragTextLayerState) setDragTextLayerState(null);
     if (dragLayerState) setDragLayerState(null);
-    if (dragPanelState) setDragPanelState(null);
+    if (dragPanelState) {
+      const dy = e?.clientY ? Math.round(e.clientY - dragPanelState.startY) : 0;
+      const elapsed = Date.now() - (dragPanelState.startTime || 0);
+      const nextY = dragPanelState.origY + dy;
+      setDragPanelState(null);
+      if (nextY >= 88 || (dy >= 68 && elapsed < 420)) {
+        setShowMediaAdjust(false);
+        setAdjustPanelPos({ x: 0, y: 0 });
+      }
+    }
     if (dragFullImgState) setDragFullImgState(null);
     if (snapGuides.x !== null || snapGuides.y !== null) {
       setSnapGuides({ x: null, y: null });
@@ -940,7 +963,7 @@ export const CreateStatusModal = ({
       setStorySpriteGrid({ ...spriteGrid, layoutMode: 'free', tiles: freeTiles });
       setSelectedTileIdx(0);
       setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
-      setShowMediaAdjust(true);
+      setShowMediaAdjust(false);
       setStoryLayout((prev) => ({
         ...prev,
         itemLayerMap: { ...(prev.itemLayerMap || {}), media: getActiveLayerId() }
@@ -1649,7 +1672,7 @@ export const CreateStatusModal = ({
   const parsedBgImg = parseCssImageUrl(bgImageUrl);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-slate-950/90 backdrop-blur-xl animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4 bg-slate-950/90 backdrop-blur-xl animate-in fade-in duration-200">
       <div
         className="w-full sm:max-w-[430px] h-[100dvh] sm:h-[710px] sm:rounded-[32px] overflow-hidden shadow-[0_28px_80px_-16px_rgba(0,0,0,0.9)] ring-1 ring-white/15 relative flex flex-col justify-between transition-all duration-300"
         style={!bgImageUrl ? { background: bgStyle } : { backgroundColor: '#09090b' }}
@@ -5039,6 +5062,63 @@ export const CreateStatusModal = ({
         allowMultiple={mediaLibraryState.target === 'media'}
         onSelectMultiple={async (selectedItems) => {
           if (!Array.isArray(selectedItems) || selectedItems.length === 0) return;
+
+          // Zero-upload reuse: if all selected items share the exact same existing collage URL, reuse it directly!
+          const firstUrl = selectedItems[0]?.url;
+          const allFromSameAtlas =
+            firstUrl &&
+            selectedItems.every((it) => it.url === firstUrl && it.spriteGrid && it.tile);
+          if (allFromSameAtlas) {
+            const baseGrid = selectedItems[0].spriteGrid;
+            const total = selectedItems.length;
+            const reusedTiles = selectedItems.map((it, idx) => {
+              const col = idx % 2;
+              const row = Math.floor(idx / 2);
+              const offsetX = total === 1 ? 0 : total === 2 ? (col === 0 ? -78 : 78) : (col === 0 ? -82 : 82);
+              const offsetY = total === 1 ? 0 : (row - Math.floor((Math.ceil(total / 2) - 1) / 2)) * 125;
+              return {
+                ...it.tile,
+                index: idx,
+                pos: { x: offsetX, y: offsetY },
+                widthPct: total === 1 ? 82 : total === 2 ? 48 : total <= 4 ? 44 : 38,
+                zOffset: idx,
+                fullScreen: false,
+                adjust: { scale: 1, x: 0, y: 0, rotate: 0 }
+              };
+            });
+            setStoryMediaUrl(firstUrl);
+            setStoryMediaType('image-grid');
+            setStorySpriteGrid({
+              ...baseGrid,
+              count: reusedTiles.length,
+              layoutMode: 'free',
+              tiles: reusedTiles
+            });
+            setSelectedTileIdx(0);
+            setStoryLayout((prev) => ({
+              ...prev,
+              itemLayerMap: { ...(prev.itemLayerMap || {}), media: getActiveLayerId() }
+            }));
+            setActiveToolbar('none');
+            return;
+          }
+
+          // Zero-upload reuse: single non-sprite image
+          if (selectedItems.length === 1 && !selectedItems[0].spriteGrid) {
+            const item = selectedItems[0];
+            setStoryMediaUrl(item.url);
+            setStoryMediaType(item.kind === 'video' ? 'video' : 'image');
+            setStorySpriteGrid(null);
+            setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
+            setShowMediaAdjust(false);
+            setStoryLayout((prev) => ({
+              ...prev,
+              itemLayerMap: { ...(prev.itemLayerMap || {}), media: getActiveLayerId() }
+            }));
+            setActiveToolbar('none');
+            return;
+          }
+
           setUploadingMedia(true);
           setError('');
           try {
@@ -5048,7 +5128,11 @@ export const CreateStatusModal = ({
               return;
             }
             if (files.length === 1) {
-              const url = await uploadSingleStoryAsset(files[0]);
+              // Avoid re-uploading a plain URL if already remote
+              const singleItem = selectedItems[0];
+              const url = singleItem?.url && !singleItem?.spriteGrid
+                ? singleItem.url
+                : await uploadSingleStoryAsset(files[0]);
               setStoryMediaUrl(url);
               setStoryMediaType('image');
               setStorySpriteGrid(null);
@@ -5098,6 +5182,33 @@ export const CreateStatusModal = ({
           if (mediaLibraryState.target === 'bg') {
             setBgImageUrl(item.url);
             setBgImageUrlInput(item.url);
+            setActiveToolbar('none');
+          } else if (item.spriteGrid && item.tile) {
+            // Reuse exact existing collage URL with a 1-tile crop — zero re-upload & zero duplicate!
+            setStoryMediaUrl(item.url);
+            setStoryMediaType('image-grid');
+            setStorySpriteGrid({
+              ...item.spriteGrid,
+              count: 1,
+              layoutMode: 'free',
+              tiles: [
+                {
+                  ...item.tile,
+                  index: 0,
+                  pos: { x: 0, y: 0 },
+                  widthPct: 82,
+                  zOffset: 0,
+                  fullScreen: false,
+                  adjust: { scale: 1, x: 0, y: 0, rotate: 0 }
+                }
+              ]
+            });
+            setSelectedTileIdx(0);
+            setShowMediaAdjust(false);
+            setStoryLayout((prev) => ({
+              ...prev,
+              itemLayerMap: { ...(prev.itemLayerMap || {}), media: getActiveLayerId() }
+            }));
             setActiveToolbar('none');
           } else {
             setStoryMediaUrl(item.url);

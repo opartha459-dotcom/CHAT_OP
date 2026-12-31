@@ -382,7 +382,7 @@ export const VideoTrimCropModal = ({
   if (!isOpen || !file) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] bg-slate-950/92 backdrop-blur-xl flex items-center justify-center p-2 sm:p-4">
+    <div className="fixed inset-0 z-[300] bg-slate-950/92 backdrop-blur-xl flex items-center justify-center p-2 sm:p-4">
       <div className="w-full max-w-lg max-h-[96dvh] bg-slate-950/95 border border-white/15 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0">

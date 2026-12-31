@@ -207,6 +207,24 @@ export const AuthProvider = ({ children }) => {
   const logout = async () => {
     try {
       const storedToken = localStorage.getItem('pulsechat_token');
+      // Unsubscribe this browser's push endpoint so the next user on this device never gets this account's notifications
+      try {
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          const sub = reg ? await reg.pushManager?.getSubscription() : null;
+          if (sub?.endpoint) {
+            await fetch('/api/users/push-unsubscribe', {
+              method: 'POST',
+              credentials: 'include',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(storedToken ? { Authorization: `Bearer ${storedToken}` } : {})
+              },
+              body: JSON.stringify({ endpoint: sub.endpoint })
+            }).catch(() => {});
+          }
+        }
+      } catch {}
       await fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'include',
