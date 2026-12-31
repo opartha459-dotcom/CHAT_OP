@@ -687,8 +687,8 @@ export const CreateStatusModal = ({
 
   const applyBoundsAndSnap = (rawX, rawY, excludeId = '') => {
     const rect = storyCanvasRef.current?.getBoundingClientRect();
-    const halfW = Math.max(80, Math.round((rect?.width || 340) / 2) - 44);
-    const halfH = Math.max(120, Math.round((rect?.height || 480) / 2) - 36);
+    const halfW = Math.max(100, Math.round((rect?.width || 380) / 2) - 8);
+    const halfH = Math.max(140, Math.round((rect?.height || 640) / 2) - 16);
 
     const SNAP_PX = 8;
     const xTargets = [0];
@@ -1649,7 +1649,7 @@ export const CreateStatusModal = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-slate-950/90 backdrop-blur-xl animate-in fade-in duration-200">
       <div
-        className="w-full sm:max-w-[430px] h-[100dvh] sm:h-[710px] sm:rounded-[32px] overflow-hidden shadow-[0_28px_80px_-16px_rgba(0,0,0,0.9)] ring-1 ring-white/15 relative flex flex-col justify-between p-4 sm:p-5 transition-all duration-300"
+        className="w-full sm:max-w-[430px] h-[100dvh] sm:h-[710px] sm:rounded-[32px] overflow-hidden shadow-[0_28px_80px_-16px_rgba(0,0,0,0.9)] ring-1 ring-white/15 relative flex flex-col justify-between transition-all duration-300"
         style={!bgImageUrl ? { background: bgStyle } : { backgroundColor: '#09090b' }}
       >
         {/* Background Image Layer with non-destructive CSS adjust support */}
@@ -1670,7 +1670,7 @@ export const CreateStatusModal = ({
           </div>
         )}
         {/* Top Studio Bar — cohesive frosted glass hierarchy */}
-        <div className="space-y-2 text-white relative z-[70] min-w-0 pt-[env(safe-area-inset-top)]">
+        <div className="space-y-2 text-white relative z-[70] min-w-0 px-3 pt-3 sm:px-4 sm:pt-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
           {/* Header row: Close / Discard on left, + Text & Hide/Show on right */}
           <div className="flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-1.5 shrink-0">
@@ -2911,7 +2911,7 @@ export const CreateStatusModal = ({
           onPointerMove={onLayerDragMove}
           onPointerUp={endLayerDrag}
           onPointerCancel={endLayerDrag}
-          className="flex-1 flex flex-col justify-between my-2 relative z-10 isolate w-full min-h-0 overflow-hidden"
+          className="absolute inset-0 flex flex-col justify-between z-10 isolate w-full h-full overflow-hidden"
         >
           {/* Smart Alignment Guide Lines (visible only while dragging) */}
           {snapGuides.x !== null && (
@@ -3439,7 +3439,13 @@ export const CreateStatusModal = ({
                   <div
                     onPointerDown={(e) => e.stopPropagation()}
                     onMouseDown={(e) => e.preventDefault()}
-                    className={`absolute left-1/2 -translate-x-1/2 ${
+                    className={`absolute ${
+                      (layer.x || 0) > 55
+                        ? 'right-0'
+                        : (layer.x || 0) < -55
+                          ? 'left-0'
+                          : 'left-1/2 -translate-x-1/2'
+                    } ${
                       flipBarBelow ? 'top-full mt-2' : 'bottom-full mb-2'
                     } w-max max-w-[calc(100vw-2rem)] p-1 rounded-2xl bg-slate-950/90 backdrop-blur-2xl border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.55)] z-[20] space-y-1`}
                   >
@@ -4481,7 +4487,7 @@ export const CreateStatusModal = ({
         </div>
 
         {/* Bottom Studio Dock — cohesive frosted glass pills matching top bar */}
-        <div className="flex items-center justify-between gap-2 pt-2.5 pb-[env(safe-area-inset-bottom)] relative z-[70] select-none min-w-0">
+        <div className="flex items-center justify-between gap-2 px-3 pb-3 sm:px-4 sm:pb-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative z-[70] select-none min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
             {isOfficial ? (
               <label className="h-9 flex items-center gap-1.5 px-3 bg-slate-950/45 backdrop-blur-xl rounded-full text-white/90 text-xs font-medium border border-white/15 shadow-sm min-w-0" title="Publisher name shown on the official story">
