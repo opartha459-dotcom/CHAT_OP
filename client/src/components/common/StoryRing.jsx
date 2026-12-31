@@ -91,23 +91,20 @@ export const StoryRing = ({
   const customSpeed = Math.max(1, Math.min(20, Number(storyRingConfig?.animationSpeedSeconds) || 6));
   const customDir = storyRingConfig?.animationDirection || 'normal';
   const customEase = storyRingConfig?.animationEasing || 'linear';
-  const ringAnimClass = !ringAnimEnabled
-    ? ''
+  const ringAnimClass = '';
+  const ringAnimInline = !ringAnimEnabled
+    ? { animation: 'none' }
     : ringAnimStyle === 'pulse'
-      ? 'motion-safe:animate-pulse'
+      ? { animation: 'pulse 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite', transformOrigin: 'center center' }
       : ringAnimStyle === 'bounce'
-        ? 'motion-safe:animate-bounce'
+        ? { animation: 'bounce 1.2s infinite', transformOrigin: 'center center' }
         : ringAnimStyle === 'ping'
-          ? 'motion-safe:animate-[ping_2.2s_ease-in-out_infinite]'
+          ? { animation: 'ping 2s cubic-bezier(0, 0, 0.2, 1) infinite', transformOrigin: 'center center' }
           : ringAnimStyle === 'glow'
-            ? 'motion-safe:animate-[pulse_2.8s_ease-in-out_infinite] brightness-110'
+            ? { animation: 'pulse 2.6s ease-in-out infinite', filter: 'brightness(1.2)', transformOrigin: 'center center' }
             : ringAnimStyle === 'custom'
-              ? ''
-              : 'motion-safe:animate-[spin_6s_linear_infinite]';
-  const ringAnimInline =
-    ringAnimEnabled && ringAnimStyle === 'custom'
-      ? { animation: `spin ${customSpeed}s ${customEase} infinite ${customDir}` }
-      : {};
+              ? { animation: `spin ${customSpeed}s ${customEase} infinite ${customDir}`, transformOrigin: 'center center' }
+              : { animation: 'spin 6s linear infinite', transformOrigin: 'center center' };
 
   // Compute ring styling (single circle or dashed own state)
   const getComputedStyle = () => {

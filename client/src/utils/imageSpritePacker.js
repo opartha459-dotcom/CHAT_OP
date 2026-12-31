@@ -168,12 +168,28 @@ export const extractSpriteTileDataUrl = async (spriteUrl, tile) => {
 };
 
 /**
+ * Returns an alternate public IPFS gateway URL when a Pinata/IPFS image fails to load,
+ * or null if no alternate fallback is available.
+ */
+export const getImageFallbackUrl = (url = '') => {
+  if (!url || typeof url !== 'string') return null;
+  const clean = url.split('#')[0];
+  const match = clean.match(/\/ipfs\/([a-zA-Z0-9]+)/);
+  if (!match) return null;
+  const cid = match[1];
+  if (clean.includes('gateway.pinata.cloud')) return `https://ipfs.io/ipfs/${cid}`;
+  if (clean.includes('ipfs.io')) return `https://dweb.link/ipfs/${cid}`;
+  return null;
+};
+
+/**
  * Compute CSS style for rendering a single sprite tile inside an overflow-hidden frame
  * so zero neighboring pixels are ever visible at any screen size or resize.
  */
 export const getSpriteTileFrameStyle = (spriteUrl, spriteGrid, tile) => {
   if (!spriteUrl || !spriteGrid || !tile) return {};
   const { atlasWidth, atlasHeight } = spriteGrid;
+  if (!atlasWidth || !atlasHeight || !tile.sw || !tile.sh) return {};
   // Use percentage-based SVG-free exact scaling inside an aspect-ratio container
   const pctW = (atlasWidth / tile.sw) * 100;
   const pctH = (atlasHeight / tile.sh) * 100;

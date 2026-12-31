@@ -371,10 +371,13 @@ export const AdminAllStoriesTab = ({ authHeaders, showMsg }) => {
                       <button
                         type="button"
                         onClick={() => handleRestoreOne(s)}
-                        className="flex-1 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-600 text-emerald-300 hover:text-white font-bold text-[11px] flex items-center justify-center gap-1 transition cursor-pointer"
+                        className="flex-1 py-1.5 px-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-600 text-emerald-300 hover:text-white font-bold text-[11px] flex items-center justify-center gap-1 transition cursor-pointer truncate"
+                        title={`Reuse story from ${new Date(s.createdAt).toLocaleString()}`}
                       >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>Restore</span>
+                        <RotateCcw className="w-3 h-3 shrink-0" />
+                        <span className="truncate">
+                          Reuse · {new Date(s.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                        </span>
                       </button>
                     )}
                     <button

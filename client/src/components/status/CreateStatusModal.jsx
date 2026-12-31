@@ -51,10 +51,11 @@ import {
 import { ImageDrawModal } from '../common/ImageDrawModal';
 import { ImageCropModal, parseCssImageUrl, buildCssImageUrl } from '../common/ImageCropModal';
 import { VideoTrimCropModal } from '../common/VideoTrimCropModal';
+import { MediaLibraryModal, mediaLibraryItemToFile } from '../common/MediaLibraryModal';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
-import { packImagesIntoSprite, getSpriteTileFrameStyle } from '../../utils/imageSpritePacker';
+import { packImagesIntoSprite, getSpriteTileFrameStyle, getImageFallbackUrl } from '../../utils/imageSpritePacker';
 import {
   parseStoryAudioInput,
   STORY_MUSIC_LIBRARY,
@@ -139,6 +140,7 @@ export const CreateStatusModal = ({
   const [adjustAllTiles, setAdjustAllTiles] = useState(false);
   const [drawModalOpen, setDrawModalOpen] = useState(false);
   const [videoTrimFile, setVideoTrimFile] = useState(null);
+  const [mediaLibraryState, setMediaLibraryState] = useState({ open: false, target: 'media', filter: 'image' });
   const [cropState, setCropState] = useState({
     isOpen: false,
     src: '',
@@ -1703,11 +1705,12 @@ export const CreateStatusModal = ({
                 <button
                   type="button"
                   onClick={handleAddTextLayer}
-                  className="h-9 px-3.5 rounded-full bg-white/95 hover:bg-white text-slate-950 font-semibold text-xs transition active:scale-95 cursor-pointer flex items-center gap-1 shadow-sm"
+                  className="h-9 px-2.5 rounded-full bg-white/95 hover:bg-white text-slate-950 transition active:scale-95 cursor-pointer inline-flex items-center justify-center gap-0.5 shadow-sm shrink-0"
                   title="Add a new movable text box with its own style"
+                  aria-label="Add text box"
                 >
                   <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>Text</span>
+                  <Type className="w-4 h-4 stroke-[2.25]" />
                 </button>
               )}
 
@@ -1785,6 +1788,38 @@ export const CreateStatusModal = ({
                   title={hasPoll ? 'Remove Poll' : 'Add Poll to Active Layer'}
                 >
                   <Vote className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStoryLayout((prev) => {
+                      const currentlyHidden = (prev.hiddenLayers || []).includes('text');
+                      if (currentlyHidden) {
+                        return {
+                          ...prev,
+                          hiddenLayers: (prev.hiddenLayers || []).filter((k) => k !== 'text'),
+                          customLayers: (prev.customLayers || []).map((l) =>
+                            l.id === getItemLayerId('text') ? { ...l, hidden: false } : l
+                          )
+                        };
+                      }
+                      return {
+                        ...prev,
+                        hiddenLayers: [...(prev.hiddenLayers || []), 'text']
+                      };
+                    })
+                  }
+                  className={`w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full transition active:scale-95 cursor-pointer relative ${
+                    !isLayerHidden('text') ? 'bg-accent text-white shadow-sm' : 'text-white/75 hover:text-white hover:bg-white/15'
+                  }`}
+                  title={isLayerHidden('text') ? 'Show Type Area (Caption)' : 'Hide Type Area (Caption)'}
+                  aria-label={isLayerHidden('text') ? 'Show Type Area' : 'Hide Type Area'}
+                >
+                  <AlignCenter className="w-4 h-4" />
+                  {!isLayerHidden('text') && (
+                    <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-white ring-1 ring-slate-950/60" />
+                  )}
                 </button>
 
                 <button
@@ -2068,7 +2103,7 @@ export const CreateStatusModal = ({
                   <button
                     type="button"
                     disabled={uploadingBgImg}
-                    onClick={() => bgImageInputRef.current?.click()}
+                    onClick={() => setMediaLibraryState({ open: true, target: 'bg', filter: 'image' })}
                     className="flex-1 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {uploadingBgImg ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4 text-accent" />}
@@ -2121,7 +2156,7 @@ export const CreateStatusModal = ({
               <button
                 type="button"
                 disabled={uploadingMedia}
-                onClick={() => storyMediaInputRef.current?.click()}
+                onClick={() => setMediaLibraryState({ open: true, target: 'media', filter: 'image' })}
                 className="px-3 py-2 rounded-xl bg-accent bg-accent-hover disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
               >
                 {uploadingMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
@@ -2130,7 +2165,7 @@ export const CreateStatusModal = ({
               <button
                 type="button"
                 disabled={uploadingMedia}
-                onClick={() => storyVideoInputRef.current?.click()}
+                onClick={() => setMediaLibraryState({ open: true, target: 'video', filter: 'video' })}
                 className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
               >
                 {uploadingMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Film className="w-3.5 h-3.5 text-accent" />}
@@ -2911,6 +2946,16 @@ export const CreateStatusModal = ({
           onPointerMove={onLayerDragMove}
           onPointerUp={endLayerDrag}
           onPointerCancel={endLayerDrag}
+          onClick={(e) => {
+            // Clicking empty canvas space deselects all active elements (text boxes, photos, toolbars, link popovers)
+            if (e.target === e.currentTarget) {
+              setSelectedTextId(null);
+              setEditingTextId(null);
+              setSelectedTileIdx(-1);
+              setLinkInputOpenId(null);
+              setActiveToolbar('none');
+            }
+          }}
           className="absolute inset-0 flex flex-col justify-between z-10 isolate w-full h-full overflow-hidden"
         >
           {/* Smart Alignment Guide Lines (visible only while dragging) */}
@@ -2982,8 +3027,8 @@ export const CreateStatusModal = ({
                         className={
                           tFull
                             ? 'absolute inset-0 w-full h-full overflow-hidden bg-black cursor-pointer'
-                            : `absolute left-1/2 top-1/2 overflow-hidden bg-black/40 shadow-2xl cursor-grab active:cursor-grabbing touch-none transition-shadow ${
-                                isSelected ? 'ring-2 ring-accent shadow-accent/40' : 'ring-1 ring-white/25 hover:ring-white/60'
+                            : `absolute left-1/2 top-1/2 overflow-hidden bg-transparent shadow-2xl cursor-grab active:cursor-grabbing touch-none transition-shadow ${
+                                isSelected ? 'ring-2 ring-accent shadow-accent/40' : 'hover:ring-1 hover:ring-white/50'
                               }`
                         }
                         style={{
@@ -3143,7 +3188,7 @@ export const CreateStatusModal = ({
                     className={
                       mFull
                         ? 'relative w-full h-full overflow-hidden bg-black'
-                        : 'relative w-full rounded-2xl overflow-hidden bg-black/35 border border-white/15 shadow-lg'
+                        : 'relative w-full rounded-2xl overflow-hidden bg-transparent shadow-lg'
                     }
                   >
                     {storyMediaType === 'video' ? (
@@ -3201,21 +3246,37 @@ export const CreateStatusModal = ({
                         })}
                       </div>
                     ) : (
-                      <div className={`${mFull ? 'w-full h-full' : 'w-full h-[210px]'} overflow-hidden flex items-center justify-center bg-black/30`}>
+                      <div className={`${mFull ? 'w-full h-full bg-black' : 'w-full max-h-[300px] bg-transparent'} overflow-hidden flex items-center justify-center`}>
                         <img
-                          src={storyMediaUrl}
+                          src={parseCssImageUrl(storyMediaUrl).cleanUrl || storyMediaUrl}
                           alt="Story preview"
                           draggable={false}
-                          className={`${mFull ? (mFit === 'contain' ? 'max-w-full max-h-full object-contain' : 'w-full h-full object-cover') : 'max-w-full max-h-full object-contain'} transition-transform duration-100`}
+                          className={`${
+                            mFull
+                              ? (mFit === 'contain' ? 'max-w-full max-h-full w-auto h-auto object-contain' : 'w-full h-full object-cover')
+                              : (mFit === 'cover' ? 'w-full h-[240px] object-cover' : 'max-w-full max-h-[300px] w-auto h-auto object-contain')
+                          } transition-transform duration-100 select-none`}
                           style={{
-                            transform: `translate(${storyMediaAdjust.x}%, ${storyMediaAdjust.y}%) scale(${storyMediaAdjust.scale}) rotate(${storyMediaAdjust.rotate}deg)`
+                            transform: `translate(${storyMediaAdjust.x || 0}%, ${storyMediaAdjust.y || 0}%) scale(${storyMediaAdjust.scale || 1}) rotate(${storyMediaAdjust.rotate || 0}deg)`,
+                            transformOrigin: 'center center'
+                          }}
+                          onError={(e) => {
+                            const fb = getImageFallbackUrl(e.currentTarget.src);
+                            if (fb && !e.currentTarget.dataset.retried) {
+                              e.currentTarget.dataset.retried = '1';
+                              e.currentTarget.src = fb;
+                            }
                           }}
                         />
                       </div>
                     )}
 
-                    {/* Quick overlay bar: Drag / Full Screen / Draw / Adjust / Remove */}
-                    <div className="absolute top-1.5 right-1.5 flex items-center gap-1 z-20">
+                    {/* Quick overlay bar: drops below Top Studio Bar in full-screen so controls are NEVER hidden */}
+                    <div
+                      className={`absolute flex items-center gap-1 z-30 ${
+                        mFull ? 'top-28 right-3' : 'top-2 right-2'
+                      }`}
+                    >
                       {storyMediaType === 'image' && (
                         <>
                           <button
@@ -3230,15 +3291,15 @@ export const CreateStatusModal = ({
                               target: 'media',
                               title: 'Crop & Adjust Story Image'
                             })}
-                            className="p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-white border border-white/20 cursor-pointer transition"
-                            title="Crop & adjust image (CSS · no re-upload)"
+                            className="p-1.5 rounded-full bg-slate-950/75 hover:bg-slate-900 backdrop-blur-md text-white border border-white/20 cursor-pointer transition"
+                            title="Crop & adjust image"
                           >
                             <Crop className="w-3 h-3" />
                           </button>
                           <button
                             type="button"
                             onClick={() => setDrawModalOpen(true)}
-                            className="p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-white border border-white/20 cursor-pointer transition"
+                            className="p-1.5 rounded-full bg-slate-950/75 hover:bg-slate-900 backdrop-blur-md text-white border border-white/20 cursor-pointer transition"
                             title="Draw, highlight, or hide info on image"
                           >
                             <Pen className="w-3 h-3" />
@@ -3249,21 +3310,37 @@ export const CreateStatusModal = ({
                         <button
                           type="button"
                           onPointerDown={(e) => startLayerDrag('media', e)}
-                          className="p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-white border border-white/20 cursor-grab active:cursor-grabbing touch-none"
+                          className="p-1.5 rounded-full bg-slate-950/75 hover:bg-slate-900 backdrop-blur-md text-white border border-white/20 cursor-grab active:cursor-grabbing touch-none"
                           title="Drag to move media"
                         >
                           <Move className="w-3 h-3" />
                         </button>
                       )}
+                      {storyMediaType === 'image' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStoryLayout((prev) => ({
+                              ...prev,
+                              mediaFit: prev.mediaFit === 'contain' ? 'cover' : 'contain'
+                            }))
+                          }
+                          className="px-2 py-1 rounded-full text-[10px] font-bold bg-slate-950/75 hover:bg-slate-900 backdrop-blur-md text-white border border-white/20 cursor-pointer transition"
+                          title="Switch between Fit (full image, no crop) and Cover (fill frame)"
+                        >
+                          {mFit === 'contain' ? 'Fit' : 'Fill'}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() =>
-                          setStoryLayout((prev) => ({ ...prev, mediaFullScreen: !prev.mediaFullScreen }))
-                        }
-                        className={`p-1.5 rounded-lg backdrop-blur-md border cursor-pointer transition ${
+                        onClick={() => {
+                          setStoryLayout((prev) => ({ ...prev, mediaFullScreen: !prev.mediaFullScreen }));
+                          setStoryMediaAdjust({ ...DEFAULT_ADJUST });
+                        }}
+                        className={`p-1.5 rounded-full backdrop-blur-md border cursor-pointer transition ${
                           storyLayout.mediaFullScreen
                             ? 'bg-accent text-white border-accent'
-                            : 'bg-black/60 text-white border-white/20 hover:bg-black/80'
+                            : 'bg-slate-950/75 text-white border-white/20 hover:bg-slate-900'
                         }`}
                         title={storyLayout.mediaFullScreen ? 'Exit full screen' : 'Full screen image/video'}
                       >
@@ -3271,11 +3348,14 @@ export const CreateStatusModal = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setShowMediaAdjust((p) => !p)}
-                        className={`px-2 py-1 rounded-lg text-[10px] font-bold backdrop-blur-md border cursor-pointer flex items-center gap-1 transition ${
+                        onClick={() => {
+                          setMediaAdjustMinimized(false);
+                          setShowMediaAdjust((p) => !p);
+                        }}
+                        className={`px-2 py-1 rounded-full text-[10px] font-bold backdrop-blur-md border cursor-pointer flex items-center gap-1 transition ${
                           showMediaAdjust
                             ? 'bg-accent text-white border-accent'
-                            : 'bg-black/60 text-white border-white/20 hover:bg-black/80'
+                            : 'bg-slate-950/75 text-white border-white/20 hover:bg-slate-900'
                         }`}
                       >
                         <Sliders className="w-3 h-3" />
@@ -3303,26 +3383,6 @@ export const CreateStatusModal = ({
               </>
             );
           })()}
-
-          {isLayerHidden('text') && (
-            <button
-              type="button"
-              onClick={() =>
-                setStoryLayout((prev) => ({
-                  ...prev,
-                  hiddenLayers: (prev.hiddenLayers || []).filter((k) => k !== 'text'),
-                  customLayers: (prev.customLayers || []).map((l) =>
-                    l.id === getItemLayerId('text') ? { ...l, hidden: false } : l
-                  )
-                }))
-              }
-              className="absolute bottom-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-950/50 hover:bg-slate-950/75 backdrop-blur-xl border border-white/15 text-white/85 hover:text-white text-[11px] font-medium flex items-center gap-1.5 cursor-pointer z-20 transition shadow-sm whitespace-nowrap"
-              title="Restore default typing area"
-            >
-              <Type className="w-3 h-3" />
-              <span>Show Type Area</span>
-            </button>
-          )}
 
           {!isLayerHidden('text') && (
           <div
@@ -4956,6 +5016,100 @@ export const CreateStatusModal = ({
             setError(err.message || 'Failed to upload edited story image.');
           } finally {
             setUploadingMedia(false);
+          }
+        }}
+      />
+
+      <MediaLibraryModal
+        isOpen={mediaLibraryState.open}
+        onClose={() => setMediaLibraryState((prev) => ({ ...prev, open: false }))}
+        mediaFilter={mediaLibraryState.filter}
+        title={
+          mediaLibraryState.target === 'video'
+            ? 'Choose or Upload Video'
+            : mediaLibraryState.target === 'bg'
+              ? 'Choose or Upload Background'
+              : 'Choose or Upload Photo'
+        }
+        onBrowseDevice={() => {
+          if (mediaLibraryState.target === 'video') storyVideoInputRef.current?.click();
+          else if (mediaLibraryState.target === 'bg') bgImageInputRef.current?.click();
+          else storyMediaInputRef.current?.click();
+        }}
+        allowMultiple={mediaLibraryState.target === 'media'}
+        onSelectMultiple={async (selectedItems) => {
+          if (!Array.isArray(selectedItems) || selectedItems.length === 0) return;
+          setUploadingMedia(true);
+          setError('');
+          try {
+            const files = (await Promise.all(selectedItems.map((it, i) => mediaLibraryItemToFile(it, i)))).filter(Boolean);
+            if (files.length === 0) {
+              setError('Could not load selected photo(s). Please try again.');
+              return;
+            }
+            if (files.length === 1) {
+              const url = await uploadSingleStoryAsset(files[0]);
+              setStoryMediaUrl(url);
+              setStoryMediaType('image');
+              setStorySpriteGrid(null);
+              setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
+              setShowMediaAdjust(false);
+              setStoryLayout((prev) => ({
+                ...prev,
+                itemLayerMap: { ...(prev.itemLayerMap || {}), media: getActiveLayerId() }
+              }));
+              setActiveToolbar('none');
+              return;
+            }
+            const { file: packedFile, spriteGrid } = await packImagesIntoSprite(files);
+            const url = await uploadSingleStoryAsset(packedFile);
+            const total = spriteGrid.tiles.length;
+            const freeTiles = spriteGrid.tiles.map((tile, idx) => {
+              const col = idx % 2;
+              const row = Math.floor(idx / 2);
+              const offsetX = total === 2 ? (col === 0 ? -78 : 78) : (col === 0 ? -82 : 82);
+              const offsetY = (row - Math.floor((Math.ceil(total / 2) - 1) / 2)) * 125;
+              return {
+                ...tile,
+                pos: { x: offsetX, y: offsetY },
+                widthPct: total === 2 ? 48 : total <= 4 ? 44 : 38,
+                zOffset: idx,
+                fullScreen: false,
+                adjust: { scale: 1, x: 0, y: 0, rotate: 0 }
+              };
+            });
+            setStoryMediaUrl(url);
+            setStoryMediaType('image-grid');
+            setStorySpriteGrid({ ...spriteGrid, layoutMode: 'free', tiles: freeTiles });
+            setSelectedTileIdx(0);
+            setStoryLayout((prev) => ({
+              ...prev,
+              itemLayerMap: { ...(prev.itemLayerMap || {}), media: getActiveLayerId() }
+            }));
+            setActiveToolbar('none');
+          } catch (err) {
+            setError(err.message || 'Failed to reuse selected photo(s).');
+          } finally {
+            setUploadingMedia(false);
+          }
+        }}
+        onSelectMedia={(item) => {
+          if (!item?.url) return;
+          if (mediaLibraryState.target === 'bg') {
+            setBgImageUrl(item.url);
+            setBgImageUrlInput(item.url);
+            setActiveToolbar('none');
+          } else {
+            setStoryMediaUrl(item.url);
+            setStoryMediaType(item.kind === 'video' ? 'video' : 'image');
+            setStorySpriteGrid(null);
+            setStoryMediaAdjust({ scale: 1, x: 0, y: 0, rotate: 0 });
+            setShowMediaAdjust(false);
+            setStoryLayout((prev) => ({
+              ...prev,
+              itemLayerMap: { ...(prev.itemLayerMap || {}), media: getActiveLayerId() }
+            }));
+            setActiveToolbar('none');
           }
         }}
       />

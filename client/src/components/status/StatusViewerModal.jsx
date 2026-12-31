@@ -34,7 +34,7 @@ import { Avatar } from '../common/Avatar';
 import { StoryRing } from '../common/StoryRing';
 import { getStoryTextStyle } from '../../utils/storyStyles';
 import { autolinkStoryHtml, getPlainTextFromHtml, injectMentionCapsulesHtml } from '../../utils/storyRichText';
-import { getSpriteTileFrameStyle } from '../../utils/imageSpritePacker';
+import { getSpriteTileFrameStyle, getImageFallbackUrl } from '../../utils/imageSpritePacker';
 import { parseCssImageUrl } from '../common/ImageCropModal';
 import {
   getYouTubeEmbedUrl,
@@ -1394,8 +1394,8 @@ export const StatusViewerModal = ({
                     key={tile.index ?? idx}
                     className={
                       tFull
-                        ? 'absolute inset-0 w-full h-full overflow-hidden pointer-events-none'
-                        : 'absolute left-1/2 top-1/2 overflow-hidden shadow-2xl pointer-events-none bg-black/30'
+                        ? 'absolute inset-0 w-full h-full overflow-hidden flex items-center justify-center pointer-events-none'
+                        : 'absolute left-1/2 top-1/2 overflow-hidden shadow-2xl flex items-center justify-center pointer-events-none bg-black/30'
                     }
                     style={{
                       width: tFull ? '100%' : `${tWidth}%`,
@@ -1409,22 +1409,34 @@ export const StatusViewerModal = ({
                     }}
                   >
                     <div
-                      className="w-full h-full relative"
-                      style={
-                        hasAdj
+                      className="relative overflow-hidden shrink-0"
+                      style={{
+                        aspectRatio: `${tile.sw} / ${tile.sh}`,
+                        minWidth: '100%',
+                        minHeight: '100%',
+                        ...(hasAdj
                           ? {
                               transform: `translate(${tAdj.x || 0}%, ${tAdj.y || 0}%) scale(${tAdj.scale || 1}) rotate(${tAdj.rotate || 0}deg)`,
                               transformOrigin: 'center center'
                             }
-                          : undefined
-                      }
+                          : {})
+                      }}
                     >
                       <img
-                        src={activeStatus.mediaUrl}
+                        src={parsedFgMedia.cleanUrl || activeStatus.mediaUrl}
                         alt={tile.name || `Story photo ${idx + 1}`}
+                        loading="eager"
                         draggable={false}
-                        style={getSpriteTileFrameStyle(activeStatus.mediaUrl, activeStatus.spriteGrid, tile)}
-                        onError={() => setMediaError(true)}
+                        style={getSpriteTileFrameStyle(parsedFgMedia.cleanUrl || activeStatus.mediaUrl, activeStatus.spriteGrid, tile)}
+                        onError={(e) => {
+                          const fb = getImageFallbackUrl(e.currentTarget.src);
+                          if (fb && !e.currentTarget.dataset.retried) {
+                            e.currentTarget.dataset.retried = '1';
+                            e.currentTarget.src = fb;
+                            return;
+                          }
+                          setMediaError(true);
+                        }}
                       />
                     </div>
                   </div>
@@ -1505,11 +1517,20 @@ export const StatusViewerModal = ({
                           }
                         >
                           <img
-                            src={activeStatus.mediaUrl}
+                            src={parsedFgMedia.cleanUrl || activeStatus.mediaUrl}
                             alt={tile.name || `Story photo ${idx + 1}`}
+                            loading="eager"
                             draggable={false}
-                            style={getSpriteTileFrameStyle(activeStatus.mediaUrl, activeStatus.spriteGrid, tile)}
-                            onError={() => setMediaError(true)}
+                            style={getSpriteTileFrameStyle(parsedFgMedia.cleanUrl || activeStatus.mediaUrl, activeStatus.spriteGrid, tile)}
+                            onError={(e) => {
+                              const fb = getImageFallbackUrl(e.currentTarget.src);
+                              if (fb && !e.currentTarget.dataset.retried) {
+                                e.currentTarget.dataset.retried = '1';
+                                e.currentTarget.src = fb;
+                                return;
+                              }
+                              setMediaError(true);
+                            }}
                           />
                         </div>
                       </div>
@@ -1521,6 +1542,7 @@ export const StatusViewerModal = ({
                   <img
                     src={parsedFgMedia.cleanUrl || activeStatus.mediaUrl}
                     alt="Status media"
+                    loading="eager"
                     className={
                       mediaFull
                         ? (layout.mediaFit === 'contain'
@@ -1535,7 +1557,15 @@ export const StatusViewerModal = ({
                           }
                         : parsedFgMedia.style
                     }
-                    onError={() => setMediaError(true)}
+                    onError={(e) => {
+                      const fb = getImageFallbackUrl(e.currentTarget.src);
+                      if (fb && !e.currentTarget.dataset.retried) {
+                        e.currentTarget.dataset.retried = '1';
+                        e.currentTarget.src = fb;
+                        return;
+                      }
+                      setMediaError(true);
+                    }}
                   />
                 </div>
               )}

@@ -183,7 +183,9 @@ export const StoryHistorySection = ({
 
                 <div className="p-2 bg-slate-900 space-y-1.5">
                   <div className="flex items-center justify-between text-[9px] text-slate-400">
-                    <span>{new Date(st.createdAt).toLocaleDateString()}</span>
+                    <span>
+                      {new Date(st.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
+                    </span>
                     <span className="flex items-center gap-0.5"><Eye className="w-2.5 h-2.5" />{views}</span>
                   </div>
                   <div className="flex items-center gap-1">
@@ -191,10 +193,13 @@ export const StoryHistorySection = ({
                       <button
                         type="button"
                         onClick={() => onReuse(st)}
-                        className="flex-1 py-1 px-2 rounded-lg bg-accent bg-accent-hover text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        className="flex-1 py-1 px-2 rounded-lg bg-accent bg-accent-hover text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer truncate"
+                        title={`Reuse story from ${new Date(st.createdAt).toLocaleString()}`}
                       >
-                        <RotateCcw className="w-2.5 h-2.5" />
-                        <span>Reuse</span>
+                        <RotateCcw className="w-2.5 h-2.5 shrink-0" />
+                        <span className="truncate">
+                          Reuse · {new Date(st.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                        </span>
                       </button>
                     )}
                     {!st.isDeleted && (

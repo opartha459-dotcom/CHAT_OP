@@ -59,7 +59,7 @@ import { JoinGroupModal } from '../modals/JoinGroupModal';
 import { shareContent } from '../../utils/share';
 import { PollBubble } from './PollBubble';
 import { VoiceMessagePlayer } from './VoiceMessagePlayer';
-import { extractSpriteTileDataUrl, getSpriteTileFrameStyle } from '../../utils/imageSpritePacker';
+import { extractSpriteTileDataUrl, getSpriteTileFrameStyle, getImageFallbackUrl } from '../../utils/imageSpritePacker';
 import {
   triggerHaptic,
   detectSwipeDirection,
@@ -431,6 +431,8 @@ const RenderMessageContent = ({ content, isMe, onOpenJoinModal }) => {
 export const MessageBubble = ({
   message,
   isGroup = false,
+  isFirstInGroup = true,
+  isLastInGroup = true,
   selectionMode = false,
   isSelected = false,
   onToggleSelect,
@@ -884,7 +886,7 @@ export const MessageBubble = ({
       <div
         id={`msg-${message._id}`}
         onClick={selectionMode ? () => setSelectedMessageIds((prev) => prev.has(message._id) ? prev.delete(message._id) : prev.add(message._id)) : undefined}
-        className={`group relative flex items-end space-x-2 my-2 transition-all duration-200 ${selectionMode ? 'cursor-pointer select-none rounded-xl' : 'select-text'
+        className={`group relative flex items-end space-x-2 my-0 transition-all duration-200 ${selectionMode ? 'cursor-pointer select-none rounded-xl' : 'select-text'
           } ${isSelected ? 'bg-indigo-500/10 dark:bg-indigo-500/15' : ''} ${isMe ? 'justify-end' : 'justify-start'
           }`}
       >
@@ -932,14 +934,6 @@ export const MessageBubble = ({
             </div>
           </div>
         )}
-        {/* Other user avatar in groups */}
-        {!isMe && isGroup && (
-          <Avatar
-            src={message.sender?.avatar}
-            name={message.sender?.nickname || message.sender?.username}
-            size="sm"
-          />
-        )}
         {/* Multi-select checkbox */}
         {selectionMode && (
           <div
@@ -951,19 +945,23 @@ export const MessageBubble = ({
             {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
           </div>
         )}
-        {/* Other user avatar in groups */}
+        {/* Other user avatar in groups (only on last message in group; aligned spacer otherwise) */}
         {!isMe && isGroup && (
-          <Avatar
-            src={message.sender?.avatar}
-            name={message.sender?.nickname || message.sender?.username}
-            size="sm"
-          />
+          isLastInGroup ? (
+            <Avatar
+              src={message.sender?.avatar}
+              name={message.sender?.nickname || message.sender?.username}
+              size="sm"
+            />
+          ) : (
+            <div className="w-8 shrink-0" aria-hidden="true" />
+          )
         )}
 
         {/* Message wrapper */}
         <div className={`relative max-w-[85%] sm:max-w-[75%] lg:max-w-[65%] min-w-0 flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-          {/* Sender nickname & role badge in group */}
-          {!isMe && isGroup && (
+          {/* Sender nickname & role badge in group (first message in group only) */}
+          {!isMe && isGroup && isFirstInGroup && (
             <div className="flex items-center space-x-1.5 mb-1 ml-1 select-none">
               <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
                 {message.sender?.nickname || message.sender?.username}
@@ -1094,9 +1092,9 @@ export const MessageBubble = ({
                 transform: swipeX > 0 ? `translateX(${swipeX}px)` : undefined,
                 transition: swipeX === 0 ? 'transform 160ms ease-out' : 'none'
               }}
-              className={`relative max-w-full min-w-0 px-3.5 sm:px-4 py-2.5 rounded-2xl shadow-sm text-sm break-words [overflow-wrap:anywhere] select-none sm:select-text ${isMe
-                  ? 'bg-accent text-white rounded-br-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-100 dark:border-slate-700/60 rounded-bl-xs'
+              className={`relative max-w-full min-w-0 px-3.5 sm:px-4 py-2 shadow-sm text-sm break-words [overflow-wrap:anywhere] select-none sm:select-text ${isMe
+                  ? `bg-accent text-white rounded-2xl ${!isFirstInGroup ? 'rounded-tr-md' : ''} ${isLastInGroup ? 'rounded-br-xs' : 'rounded-br-md'}`
+                  : `bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-100 dark:border-slate-700/60 rounded-2xl ${!isFirstInGroup ? 'rounded-tl-md' : ''} ${isLastInGroup ? 'rounded-bl-xs' : 'rounded-bl-md'}`
                 }`}
             >
               {isDeleted ? (
@@ -1165,23 +1163,34 @@ export const MessageBubble = ({
                                           }`}
                                         title={isLastOverflow ? `View all ${totalCount} photos` : tile.name || `Photo ${idx + 1}`}
                                       >
-                                        {/* Strict clipped sprite frame scaled to cover the WhatsApp-style tile */}
-                                        <div
-                                          className="relative overflow-hidden shrink-0"
-                                          style={{
-                                            aspectRatio: `${tile.sw} / ${tile.sh}`,
-                                            minWidth: '100%',
-                                            minHeight: '100%'
-                                          }}
-                                        >
-                                          <img
-                                            src={message.fileUrl}
-                                            alt={tile.name || `Photo ${idx + 1}`}
-                                            draggable={false}
-                                            className="transition-transform duration-200 group-hover/tile:scale-[1.03]"
-                                            style={getSpriteTileFrameStyle(message.fileUrl, message.spriteGrid, tile)}
-                                            onError={() => setImgBroken(true)}
-                                          />
+                                        {/* Strict clipped sprite frame scaled cleanly without collapsing inside flex */}
+                                        <div className="relative w-full h-full overflow-hidden flex items-center justify-center bg-slate-900/70">
+                                          <div
+                                            className="relative overflow-hidden shrink-0"
+                                            style={{
+                                              width: '100%',
+                                              height: '100%',
+                                              aspectRatio: `${tile.sw} / ${tile.sh}`
+                                            }}
+                                          >
+                                            <img
+                                              src={message.fileUrl}
+                                              alt={tile.name || `Photo ${idx + 1}`}
+                                              loading="eager"
+                                              draggable={false}
+                                              className="transition-transform duration-200 group-hover/tile:scale-[1.03]"
+                                              style={getSpriteTileFrameStyle(message.fileUrl, message.spriteGrid, tile)}
+                                              onError={(e) => {
+                                                const fb = getImageFallbackUrl(e.currentTarget.src);
+                                                if (fb && !e.currentTarget.dataset.retried) {
+                                                  e.currentTarget.dataset.retried = '1';
+                                                  e.currentTarget.src = fb;
+                                                  return;
+                                                }
+                                                setImgBroken(true);
+                                              }}
+                                            />
+                                          </div>
                                         </div>
 
                                         {isLastOverflow && (
@@ -1198,15 +1207,22 @@ export const MessageBubble = ({
                             })() : (
                               <img
                                 src={message.fileUrl}
-                                alt=""
+                                alt={message.fileName || 'Shared image'}
+                                loading="eager"
                                 onClick={() => {
                                   resetImgTransform();
                                   setActiveTileIndex(null);
                                   setActiveTileUrl(null);
                                   setLightboxOpen(true);
                                 }}
-                                className="max-h-60 rounded-xl object-cover cursor-pointer hover:opacity-95 transition"
+                                className="max-h-64 min-h-[80px] min-w-[120px] max-w-full w-auto rounded-xl object-cover cursor-pointer hover:opacity-95 transition bg-slate-900/40"
                                 onError={(e) => {
+                                  const fb = getImageFallbackUrl(e.currentTarget.src);
+                                  if (fb && !e.currentTarget.dataset.retried) {
+                                    e.currentTarget.dataset.retried = '1';
+                                    e.currentTarget.src = fb;
+                                    return;
+                                  }
                                   try {
                                     e.currentTarget.style.display = 'none';
                                   } catch { }

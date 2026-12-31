@@ -22,6 +22,7 @@ import { useMaintenance } from '../../context/MaintenanceContext';
 import { packImagesIntoSprite } from '../../utils/imageSpritePacker';
 import { ImageDrawModal } from '../common/ImageDrawModal';
 import { VideoTrimCropModal } from '../common/VideoTrimCropModal';
+import { MediaLibraryModal, mediaLibraryItemToFile } from '../common/MediaLibraryModal';
 import { sanitizeStoryHtml, getPlainTextFromHtml } from '../../utils/storyRichText';
 
 const EMOJI_LIST = [
@@ -185,6 +186,7 @@ export const MessageInput = () => {
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [drawTarget, setDrawTarget] = useState(null); // { src, name, gridIndex }
   const [videoTrimFile, setVideoTrimFile] = useState(null);
+  const [mediaLibOpen, setMediaLibOpen] = useState(false);
   const [mentionQuery, setMentionQuery] = useState(null); // null = hidden, string = active query after @
 
   const imageInputRef = useRef(null);
@@ -694,7 +696,7 @@ export const MessageInput = () => {
                   />
                   <button
                     type="button"
-                    onClick={() => imageInputRef.current?.click()}
+                    onClick={() => setMediaLibOpen(true)}
                     disabled={sending}
                     className="w-8 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-xl text-sky-600 dark:text-sky-400 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/20 cursor-pointer disabled:opacity-50 shrink-0"
                     title="Upload Image(s) — select multiple for 1 grid upload"
@@ -1011,6 +1013,75 @@ export const MessageInput = () => {
         isOpen={pollModalOpen}
         onClose={() => setPollModalOpen(false)}
         conversationId={activeConversation?._id}
+      />
+
+      <MediaLibraryModal
+        isOpen={mediaLibOpen}
+        onClose={() => setMediaLibOpen(false)}
+        mediaFilter="all"
+        title="Send Photo or Video"
+        onBrowseDevice={() => imageInputRef.current?.click()}
+        allowMultiple={true}
+        onSelectMultiple={async (selectedItems) => {
+          if (!Array.isArray(selectedItems) || selectedItems.length === 0 || !activeConversation) return;
+          setSending(true);
+          setSendError('');
+          try {
+            const files = (await Promise.all(selectedItems.map((it, i) => mediaLibraryItemToFile(it, i)))).filter(Boolean);
+            if (files.length === 0) {
+              setSendError('Could not load selected photo(s).');
+              return;
+            }
+            if (files.length === 1) {
+              const up = await uploadFile(files[0], token);
+              await sendMessage({
+                content: text.trim(),
+                fileUrl: up.fileUrl,
+                fileName: up.fileName,
+                fileSize: up.fileSize,
+                fileMimeType: up.fileMimeType,
+                messageType: 'image'
+              });
+            } else {
+              const packed = await packImagesIntoSprite(files);
+              const up = await uploadFile(packed.file, token);
+              await sendMessage({
+                content: text.trim(),
+                fileUrl: up.fileUrl,
+                fileName: up.fileName,
+                fileSize: up.fileSize,
+                fileMimeType: up.fileMimeType,
+                spriteGrid: packed.spriteGrid,
+                messageType: 'image'
+              });
+            }
+            clearComposer();
+          } catch (err) {
+            setSendError(err.message || 'Failed to send selected photo(s).');
+          } finally {
+            setSending(false);
+          }
+        }}
+        onSelectMedia={async (item) => {
+          if (!item?.url || !activeConversation) return;
+          setSending(true);
+          setSendError('');
+          try {
+            const isVid = item.kind === 'video';
+            await sendMessage({
+              content: text.trim(),
+              fileUrl: item.url,
+              fileName: item.label || (isVid ? 'video.mp4' : 'image.jpg'),
+              fileMimeType: isVid ? 'video/mp4' : 'image/jpeg',
+              messageType: isVid ? 'video' : 'image'
+            });
+            clearComposer();
+          } catch (err) {
+            setSendError(err.message || 'Failed to send media.');
+          } finally {
+            setSending(false);
+          }
+        }}
       />
 
       <VideoTrimCropModal

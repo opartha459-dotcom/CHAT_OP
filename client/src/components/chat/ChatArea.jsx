@@ -243,7 +243,7 @@ export const ChatArea = ({ onBackToSidebar }) => {
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-4 py-3 space-y-1 relative"
+        className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-4 py-3 relative"
       >
         {loadingMessages ? (
           <ChatMessagesSkeleton />
@@ -257,10 +257,35 @@ export const ChatArea = ({ onBackToSidebar }) => {
           </div>
         ) : (
           filteredMessages.map((msg, index) => {
-            const showDateHeader =
-              index === 0 ||
-              new Date(msg.createdAt).toDateString() !==
-                new Date(filteredMessages[index - 1].createdAt).toDateString();
+            const prevMsg = index > 0 ? filteredMessages[index - 1] : null;
+            const nextMsg = index < filteredMessages.length - 1 ? filteredMessages[index + 1] : null;
+            const getSenderId = (m) => (m?.sender?._id || m?.sender || '').toString();
+            const isSystem = (m) => !m || m.messageType === 'system';
+            const sameDay = (a, b) =>
+              a && b && new Date(a.createdAt).toDateString() === new Date(b.createdAt).toDateString();
+            const withinGroupWindow = (a, b) =>
+              a && b && Math.abs(new Date(b.createdAt) - new Date(a.createdAt)) < 5 * 60 * 1000;
+
+            const showDateHeader = !prevMsg || !sameDay(prevMsg, msg);
+            const isFirstInGroup =
+              showDateHeader ||
+              isSystem(msg) ||
+              isSystem(prevMsg) ||
+              getSenderId(prevMsg) !== getSenderId(msg) ||
+              !withinGroupWindow(prevMsg, msg);
+            const isLastInGroup =
+              !nextMsg ||
+              !sameDay(msg, nextMsg) ||
+              isSystem(msg) ||
+              isSystem(nextMsg) ||
+              getSenderId(nextMsg) !== getSenderId(msg) ||
+              !withinGroupWindow(msg, nextMsg);
+
+            const spacingClass = showDateHeader
+              ? 'mt-0'
+              : isFirstInGroup
+                ? 'mt-3.5'
+                : 'mt-[2px]';
 
             return (
               <React.Fragment key={msg._id}>
@@ -276,17 +301,19 @@ export const ChatArea = ({ onBackToSidebar }) => {
                     if (el) messageRefs.current[msg._id] = el;
                     else delete messageRefs.current[msg._id];
                   }}
-                  className={
+                  className={`${spacingClass} ${
                     activeMatchId === msg._id
                       ? 'ring-2 ring-indigo-500/80 bg-indigo-500/10 rounded-xl transition'
                       : searchMatchIdSet.has(msg._id)
                         ? 'bg-indigo-500/5 rounded-xl transition'
                         : ''
-                  }
+                  }`}
                 >
                   <MessageBubble
                     message={msg}
                     isGroup={isGroup}
+                    isFirstInGroup={isFirstInGroup}
+                    isLastInGroup={isLastInGroup}
                     selectionMode={selectionMode}
                     isSelected={selectedMessageIds.includes(msg._id)}
                     onToggleSelect={toggleSelectMessage}

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Palette,
   RotateCcw,
@@ -30,6 +30,15 @@ export const StoryRingsCustomizationTab = ({ authHeaders, showMsg }) => {
     [ringConfigForm, savedRingConfigForm]
   );
 
+  // Sync local form whenever server config loads/updates (unless admin has unsaved edits)
+  useEffect(() => {
+    if (!ringConfigHasChanges && storyRingConfig) {
+      const merged = { ...DEFAULT_STORY_RING_CONFIG, ...storyRingConfig };
+      setRingConfigForm(merged);
+      setSavedRingConfigForm(merged);
+    }
+  }, [storyRingConfig, ringConfigHasChanges]);
+
   const handleSave = async () => {
     setRingConfigSaving(true);
     try {
@@ -41,9 +50,14 @@ export const StoryRingsCustomizationTab = ({ authHeaders, showMsg }) => {
       });
       const d = await res.json();
       if (d.success) {
+        const canonical = {
+          ...DEFAULT_STORY_RING_CONFIG,
+          ...(d.settings?.storyRingConfig || ringConfigForm)
+        };
         showMsg('Story ring customization saved & broadcast in real-time!');
-        updateRingConfigLocally(ringConfigForm);
-        setSavedRingConfigForm(ringConfigForm);
+        updateRingConfigLocally(canonical);
+        setRingConfigForm(canonical);
+        setSavedRingConfigForm(canonical);
       } else {
         showMsg(d.message || 'Failed to save story ring settings', 'error');
       }

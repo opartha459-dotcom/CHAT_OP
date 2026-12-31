@@ -1391,9 +1391,12 @@ const answerCall = async (req, res) => {
 const getMyMedia = async (req, res) => {
   try {
     const Business = require('../models/Business');
+    const BusinessStory = require('../models/BusinessStory');
     const AppListing = require('../models/AppListing');
+    const Status = require('../models/Status');
+    const Message = require('../models/Message');
 
-    const [user, businesses, apps] = await Promise.all([
+    const [user, businesses, apps, myStatuses, myChatMessages] = await Promise.all([
       User.findById(req.user._id)
         .select('avatar uploadedAvatars developerAccessStatus developerModeEnabled')
         .lean(),
@@ -1404,8 +1407,31 @@ const getMyMedia = async (req, res) => {
       AppListing.find({ createdBy: req.user._id })
         .select('name iconUrl bannerUrl videoUrl category approvalStatus isEnabled createdAt')
         .sort({ createdAt: -1 })
+        .lean(),
+      Status.find({ user: req.user._id, isAdminStory: { $ne: true } })
+        .select('type mediaUrl mediaType backgroundImageUrl spriteGrid createdAt')
+        .sort({ createdAt: -1 })
+        .limit(80)
+        .lean(),
+      Message.find({
+        sender: req.user._id,
+        fileUrl: { $exists: true, $ne: '' },
+        messageType: { $in: ['image', 'video'] }
+      })
+        .select('fileUrl fileName fileMimeType messageType spriteGrid createdAt')
+        .sort({ createdAt: -1 })
+        .limit(80)
         .lean()
     ]);
+
+    const bizIds = (businesses || []).map((b) => b._id);
+    const bizStories = bizIds.length > 0
+      ? await BusinessStory.find({ business: { $in: bizIds } })
+          .select('mediaUrl mediaType backgroundImageUrl spriteGrid createdAt business')
+          .sort({ createdAt: -1 })
+          .limit(60)
+          .lean()
+      : [];
 
     const currentAvatar = user?.avatar || '';
     const uploadedAvatars = Array.from(
@@ -1450,12 +1476,82 @@ const getMyMedia = async (req, res) => {
       }
     }
 
+    // Categorized reusable story & chat media (deduplicated by URL)
+    const seenStoryUrls = new Set();
+    const storyMedia = [];
+    for (const s of myStatuses || []) {
+      const candidates = [];
+      if (s.mediaUrl) {
+        const isVid = s.mediaType === 'video' || /\.(mp4|webm|mov)(\?|$)/i.test(s.mediaUrl);
+        candidates.push({
+          url: s.mediaUrl,
+          kind: isVid ? 'video' : 'image',
+          label: s.mediaType === 'image-grid' ? 'Story Collage' : isVid ? 'Story Video' : 'Story Photo',
+          spriteGrid: s.spriteGrid || null,
+          createdAt: s.createdAt
+        });
+      }
+      if (s.backgroundImageUrl) {
+        candidates.push({ url: s.backgroundImageUrl, kind: 'image', label: 'Story BG', createdAt: s.createdAt });
+      }
+      for (const c of candidates) {
+        const clean = String(c.url).split('#')[0];
+        if (!clean || seenStoryUrls.has(clean)) continue;
+        seenStoryUrls.add(clean);
+        storyMedia.push(c);
+      }
+    }
+
+    const seenChatUrls = new Set();
+    const chatMedia = [];
+    for (const m of myChatMessages || []) {
+      const clean = String(m.fileUrl || '').split('#')[0];
+      if (!clean || seenChatUrls.has(clean)) continue;
+      seenChatUrls.add(clean);
+      const isVid = m.messageType === 'video' || String(m.fileMimeType || '').startsWith('video/');
+      chatMedia.push({
+        url: m.fileUrl,
+        kind: isVid ? 'video' : 'image',
+        label: m.fileName || (isVid ? 'Chat Video' : 'Chat Photo'),
+        spriteGrid: m.spriteGrid || null,
+        createdAt: m.createdAt
+      });
+    }
+
+    const seenBizUrls = new Set();
+    const businessStoryMedia = [];
+    for (const bs of bizStories || []) {
+      const items = [];
+      if (bs.mediaUrl) {
+        const isVid = bs.mediaType === 'video' || /\.(mp4|webm|mov)(\?|$)/i.test(bs.mediaUrl);
+        items.push({
+          url: bs.mediaUrl,
+          kind: isVid ? 'video' : 'image',
+          label: isVid ? 'Business Video' : 'Business Photo',
+          spriteGrid: bs.spriteGrid || null,
+          createdAt: bs.createdAt
+        });
+      }
+      if (bs.backgroundImageUrl) {
+        items.push({ url: bs.backgroundImageUrl, kind: 'image', label: 'Business BG', createdAt: bs.createdAt });
+      }
+      for (const it of items) {
+        const clean = String(it.url).split('#')[0];
+        if (!clean || seenBizUrls.has(clean)) continue;
+        seenBizUrls.add(clean);
+        businessStoryMedia.push(it);
+      }
+    }
+
     return res.json({
       success: true,
       profile: {
         currentAvatar,
         uploadedAvatars
       },
+      stories: storyMedia,
+      chatMedia,
+      businessStories: businessStoryMedia,
       businesses: (businesses || []).map((b) => ({
         _id: b._id,
         name: b.name,

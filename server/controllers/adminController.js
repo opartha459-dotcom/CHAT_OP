@@ -1390,7 +1390,10 @@ const updateSystemSettings = async (req, res) => {
         io.emit('system:loader_updated', config.loaderConfig);
       }
       if (req.body.storyRingConfig) {
-        io.emit('system:story_rings_updated', config.storyRingConfig);
+        const plainRing = config.storyRingConfig?.toObject
+          ? config.storyRingConfig.toObject()
+          : config.storyRingConfig;
+        io.emit('system:story_rings_updated', plainRing);
       }
       if (req.body.mentionCapsuleConfig) {
         io.emit('system:mention_style_updated', config.mentionCapsuleConfig);
