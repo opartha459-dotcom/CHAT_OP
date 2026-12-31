@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -10,18 +10,18 @@ import { CallProvider } from './context/CallContext';
 import { StatusProvider } from './context/StatusContext';
 import { StoryRingProvider } from './context/StoryRingContext';
 
-import { LandingPage } from './pages/LandingPage';
-import { LoginPage } from './pages/LoginPage';
-import { RegisterPage } from './pages/RegisterPage';
-import { ChatDashboard } from './pages/ChatDashboard';
-import { AdminDashboard } from './pages/AdminDashboard';
-import { MyMediaPage } from './pages/MyMediaPage';
-import { AccountRecoveryPage } from './pages/AccountRecoveryPage';
-import { VerifyEmailPage } from './pages/VerifyEmailPage';
-import { ConfirmDeletionPage } from './pages/ConfirmDeletionPage';
-import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import { DeletionAppealPage } from './pages/DeletionAppealPage';
-import { NotFoundPage } from './pages/NotFoundPage';
+const LandingPage = lazy(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const ChatDashboard = lazy(() => import('./pages/ChatDashboard').then((m) => ({ default: m.ChatDashboard })));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const MyMediaPage = lazy(() => import('./pages/MyMediaPage').then((m) => ({ default: m.MyMediaPage })));
+const AccountRecoveryPage = lazy(() => import('./pages/AccountRecoveryPage').then((m) => ({ default: m.AccountRecoveryPage })));
+const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })));
+const ConfirmDeletionPage = lazy(() => import('./pages/ConfirmDeletionPage').then((m) => ({ default: m.ConfirmDeletionPage })));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const DeletionAppealPage = lazy(() => import('./pages/DeletionAppealPage').then((m) => ({ default: m.DeletionAppealPage })));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 import { hasAdminAccess } from './utils/permissions';
 import { DashboardSkeleton, AuthCardSkeleton, AdminDashboardSkeleton } from './components/common/Skeleton';
 import { PulseLogo } from './components/common/PulseLogo';
@@ -217,6 +217,7 @@ export default function App() {
                       <BrowserRouter>
                         <StatusProvider>
                         <MaintenanceBanner />
+                        <Suspense fallback={<DashboardSkeleton />}>
                         <Routes>
                           {/* Landing — smart home: logged-in users go straight to /chat (replace keeps history clean) */}
                           <Route path="/" element={<HomeRoute><LandingPage /></HomeRoute>} />
@@ -292,6 +293,7 @@ export default function App() {
                           <Route path="/404" element={<NotFoundPage />} />
                           <Route path="*" element={<NotFoundPage />} />
                         </Routes>
+                        </Suspense>
 
                         {/* WebRTC Audio/Video Call Modals */}
                         <IncomingCallModal />

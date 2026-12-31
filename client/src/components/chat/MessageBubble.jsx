@@ -429,7 +429,7 @@ const RenderMessageContent = ({ content, isMe, onOpenJoinModal }) => {
   );
 };
 
-export const MessageBubble = ({
+export const MessageBubble = React.memo(({
   message,
   isGroup = false,
   isFirstInGroup = true,
@@ -1871,4 +1871,4 @@ export const MessageBubble = ({
       )}
     </>
   );
-};
+});

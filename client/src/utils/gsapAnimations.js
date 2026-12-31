@@ -7,10 +7,14 @@ import gsap from 'gsap';
  */
 
 export const prefersReducedMotion = () => {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+  if (typeof window === 'undefined') return false;
+  try {
+    // Allow explicit opt-out via app preference instead of silently killing all
+    // animations on Windows systems where OS visual effects default to off.
+    return window.localStorage?.getItem('pulsechat_reduce_motion') === '1';
+  } catch {
     return false;
   }
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 };
 
 export const GSAP_EASE = {

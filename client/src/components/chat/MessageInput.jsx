@@ -862,80 +862,22 @@ export const MessageInput = () => {
           onCancel={() => setIsRecordingVoice(false)}
         />
       ) : (
-        <div className="flex items-end gap-1.5 sm:gap-2 min-w-0 w-full">
-
-          {/* Left Feature Pill Buttons: Images (Sky, multi-select grid), File (Emerald), Poll (Violet) */}
-          {(featureFlags.fileSharingEnabled !== false || featureFlags.pollsEnabled !== false) && (
-            <div className="flex items-center gap-1 shrink-0 pb-0.5">
-              {featureFlags.fileSharingEnabled !== false && (
-                <>
-                  <input
-                    type="file"
-                    ref={imageInputRef}
-                    onChange={handleImageChange}
-                    multiple
-                    className="hidden"
-                    accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.avif,image/jpeg,image/png,image/gif,image/webp"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setMediaLibOpen(true)}
-                    disabled={sending}
-                    className="w-8 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-xl text-sky-600 dark:text-sky-400 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/20 cursor-pointer disabled:opacity-50 shrink-0"
-                    title="Upload Image(s) — select multiple for 1 grid upload"
-                    aria-label="Upload images"
-                  >
-                    <ImageIcon className="w-[17px] h-[17px] sm:w-5 sm:h-5" />
-                  </button>
-
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleFileChange}
-                    className="hidden"
-                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.rtf,.zip,.mp4,.webm,.mov,.mp3,.wav,.ogg,.m4a"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={sending}
-                    className="w-8 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-xl text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 cursor-pointer disabled:opacity-50 shrink-0"
-                    title="Attach safe file (PDF, Docs, Audio, Video, ZIP)"
-                    aria-label="Attach file"
-                  >
-                    <Paperclip className="w-[17px] h-[17px] sm:w-5 sm:h-5" />
-                  </button>
-                </>
-              )}
-
-              {featureFlags.pollsEnabled !== false && (
-                <button
-                  type="button"
-                  onClick={() => setPollModalOpen(true)}
-                  className="w-8 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-xl text-violet-600 dark:text-violet-400 bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 cursor-pointer shrink-0"
-                  title="Create a Poll"
-                  aria-label="Create a Poll"
-                >
-                  <BarChart2 className="w-[17px] h-[17px] sm:w-5 sm:h-5" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Textarea pill with embedded Emoji button (Amber) — prevents horizontal overflow on small phones */}
-          <div className="relative flex-1 min-w-0 flex items-end bg-slate-50 dark:bg-slate-800/85 border border-slate-200 dark:border-slate-700/70 rounded-2xl focus-within:ring-2 focus-within:ring-indigo-500/40 focus-within:border-indigo-500/50 transition">
+        <div className="flex items-end gap-2 min-w-0 w-full">
+          {/* Unified Modern Composer Pill */}
+          <div className="relative flex-1 min-w-0 flex items-end bg-slate-100/90 dark:bg-slate-900/90 border border-slate-200/90 dark:border-white/10 rounded-[24px] px-1.5 py-1 shadow-xs focus-within:border-indigo-500/50 focus-within:ring-2 focus-within:ring-indigo-500/20 transition-all">
+            {/* Emoji Button */}
             <button
               type="button"
               onClick={() => setShowEmojis(!showEmojis)}
-              className={`w-9 h-10 shrink-0 inline-flex items-center justify-center rounded-l-2xl cursor-pointer transition ${
+              className={`w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full cursor-pointer transition ${
                 showEmojis
-                  ? 'text-amber-500 bg-amber-500/15'
-                  : 'text-amber-500/90 hover:text-amber-400 hover:bg-amber-500/10'
+                  ? 'text-indigo-500 dark:text-indigo-400 bg-indigo-500/15'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10'
               }`}
               title="Emoji picker"
               aria-label="Emoji picker"
             >
-              <Smile className="w-[19px] h-[19px] sm:w-5 sm:h-5" />
+              <Smile className="w-[19px] h-[19px]" />
             </button>
 
             {showEmojis && (
@@ -1233,8 +1175,8 @@ export const MessageInput = () => {
 
             <div className="relative flex-1 min-w-0">
               {!text.trim() && (
-                <span className="pointer-events-none absolute left-1 top-2 text-sm text-slate-400 select-none truncate right-3">
-                  Message... (select text to style)
+                <span className="pointer-events-none absolute left-1.5 top-[7px] text-sm text-slate-400 dark:text-slate-500 select-none truncate right-2">
+                  Message...
                 </span>
               )}
               <div
@@ -1257,35 +1199,93 @@ export const MessageInput = () => {
                     handleTextSelect();
                   }
                 }}
-                className="flex-1 min-w-0 w-full max-h-32 min-h-[40px] overflow-y-auto pr-3 pl-1 py-2 text-sm bg-transparent border-0 text-slate-800 dark:text-white focus:outline-none leading-relaxed break-words [overflow-wrap:anywhere] select-text"
+                className="flex-1 min-w-0 w-full max-h-32 min-h-[36px] overflow-y-auto px-1.5 py-[7px] text-sm bg-transparent border-0 text-slate-900 dark:text-slate-100 focus:outline-none leading-snug break-words [overflow-wrap:anywhere] select-text"
               />
             </div>
+
+            {/* Subtle Integrated Action Icons inside the pill */}
+            {(featureFlags.fileSharingEnabled !== false || featureFlags.pollsEnabled !== false) && (
+              <div className="flex items-center gap-0.5 shrink-0 pl-0.5">
+                {featureFlags.fileSharingEnabled !== false && (
+                  <>
+                    <input
+                      type="file"
+                      ref={imageInputRef}
+                      onChange={handleImageChange}
+                      multiple
+                      className="hidden"
+                      accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.avif,image/jpeg,image/png,image/gif,image/webp"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setMediaLibOpen(true)}
+                      disabled={sending}
+                      className="w-8 h-9 inline-flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 cursor-pointer disabled:opacity-40 transition shrink-0"
+                      title="Photo or Video"
+                      aria-label="Upload images"
+                    >
+                      <ImageIcon className="w-[18px] h-[18px]" />
+                    </button>
+
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleFileChange}
+                      className="hidden"
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.rtf,.zip,.mp4,.webm,.mov,.mp3,.wav,.ogg,.m4a"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={sending}
+                      className="w-8 h-9 inline-flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 cursor-pointer disabled:opacity-40 transition shrink-0"
+                      title="Attach file"
+                      aria-label="Attach file"
+                    >
+                      <Paperclip className="w-[18px] h-[18px]" />
+                    </button>
+                  </>
+                )}
+
+                {featureFlags.pollsEnabled !== false && (
+                  <button
+                    type="button"
+                    onClick={() => setPollModalOpen(true)}
+                    className="w-8 h-9 inline-flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 cursor-pointer transition shrink-0"
+                    title="Create a Poll"
+                    aria-label="Create a Poll"
+                  >
+                    <BarChart2 className="w-[18px] h-[18px]" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Right Action Button: Voice (Rose/Pink) or Send (Indigo/Blue) */}
+          {/* Right Primary Circular Action Button (Unified theme-matched Indigo) */}
           {!hasPendingContent && featureFlags.voiceMessagesEnabled !== false ? (
             <button
               type="button"
               onClick={() => setIsRecordingVoice(true)}
-              className="w-10 h-10 shrink-0 inline-flex items-center justify-center bg-gradient-to-tr from-rose-500 to-pink-500 hover:from-rose-400 hover:to-pink-400 text-white rounded-2xl shadow-md shadow-rose-500/25 cursor-pointer"
+              className="w-11 h-11 shrink-0 inline-flex items-center justify-center bg-gradient-to-tr from-indigo-600 to-violet-500 hover:from-indigo-500 hover:to-violet-400 text-white rounded-full shadow-md shadow-indigo-500/25 transition active:scale-95 cursor-pointer"
               title="Record voice note"
               aria-label="Record voice note"
             >
-              <Mic className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
+              <Mic className="w-[19px] h-[19px]" />
             </button>
           ) : (
             <button
               type="button"
               onClick={handleSend}
               disabled={sending || !hasPendingContent}
-              className="w-10 h-10 shrink-0 inline-flex items-center justify-center bg-gradient-to-tr from-indigo-600 to-blue-500 hover:from-indigo-500 hover:to-blue-400 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-2xl shadow-md shadow-indigo-500/25 cursor-pointer"
+              className="w-11 h-11 shrink-0 inline-flex items-center justify-center bg-gradient-to-tr from-indigo-600 to-violet-500 hover:from-indigo-500 hover:to-violet-400 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-full shadow-md shadow-indigo-500/25 transition active:scale-95 cursor-pointer"
               title="Send"
               aria-label="Send message"
             >
               {sending ? (
-                <Loader2 className="w-[18px] h-[18px] sm:w-5 sm:h-5 animate-spin" />
+                <Loader2 className="w-[19px] h-[19px] animate-spin" />
               ) : (
-                <Send className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
+                <Send className="w-[18px] h-[18px] -ml-0.5" />
               )}
             </button>
           )}

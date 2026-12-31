@@ -549,21 +549,3 @@ canvas {
 .animate-shimmer-slide {
   animation: pulsechat-shimmer-slide 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-fadeIn,
-  .animate-in,
-  .animate-tick-pop,
-  .animate-card-in,
-  .animate-toast-pop,
-  .animate-float-fade,
-  .animate-status-float,
-  .animate-border-beam,
-  .animate-shimmer-slide,
-  .quantix-animated-grid,
-  .quantix-animated-dots,
-  .quantix-laser-scanline,
-  .quantix-glow-pulse {
-    animation: none !important;
-  }
-}
