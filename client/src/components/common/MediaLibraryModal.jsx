@@ -15,6 +15,7 @@ import {
   Check
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { SmartImage } from './SmartImage';
 import {
   getImageFallbackUrl,
   getSpriteTileFrameStyle,
@@ -563,7 +564,7 @@ export const MediaLibraryModal = ({
                         className="w-full h-full object-cover"
                       />
                     ) : item.spriteGrid && item.tile ? (
-                      <div className="relative w-full h-full overflow-hidden flex items-center justify-center bg-slate-900">
+                      <div className="relative w-full h-full overflow-hidden flex items-center justify-center bg-gradient-to-r from-slate-800/80 via-slate-700/60 to-slate-800/80 animate-pulse">
                         <div
                           className="relative overflow-hidden shrink-0"
                           style={{
@@ -576,8 +577,15 @@ export const MediaLibraryModal = ({
                             src={item.url}
                             alt={item.label}
                             loading="lazy"
+                            decoding="async"
                             draggable={false}
+                            className="opacity-0 transition-opacity duration-200"
                             style={getSpriteTileFrameStyle(item.url, item.spriteGrid, item.tile)}
+                            onLoad={(e) => {
+                              e.currentTarget.classList.remove('opacity-0');
+                              e.currentTarget.classList.add('opacity-100');
+                              e.currentTarget.parentElement?.parentElement?.classList.remove('animate-pulse');
+                            }}
                             onError={(e) => {
                               const fb = getImageFallbackUrl(e.currentTarget.src);
                               if (fb && !e.currentTarget.dataset.retried) {
@@ -589,18 +597,12 @@ export const MediaLibraryModal = ({
                         </div>
                       </div>
                     ) : (
-                      <img
+                      <SmartImage
                         src={item.url}
                         alt={item.label}
                         loading="lazy"
+                        wrapperClassName="w-full h-full bg-slate-900"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                        onError={(e) => {
-                          const fb = getImageFallbackUrl(e.currentTarget.src);
-                          if (fb && !e.currentTarget.dataset.retried) {
-                            e.currentTarget.dataset.retried = '1';
-                            e.currentTarget.src = fb;
-                          }
-                        }}
                       />
                     )}
 

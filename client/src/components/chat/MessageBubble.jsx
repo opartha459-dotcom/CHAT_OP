@@ -54,6 +54,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { useCall } from '../../context/CallContext';
 import { Avatar } from '../common/Avatar';
+import { SmartImage } from '../common/SmartImage';
 import { ReportModal } from '../modals/ReportModal';
 import { JoinGroupModal } from '../modals/JoinGroupModal';
 import { shareContent } from '../../utils/share';
@@ -1183,7 +1184,7 @@ export const MessageBubble = ({
                                         title={isLastOverflow ? `View all ${totalCount} photos` : tile.name || `Photo ${idx + 1}`}
                                       >
                                         {/* Strict clipped sprite frame scaled cleanly without collapsing inside flex */}
-                                        <div className="relative w-full h-full overflow-hidden flex items-center justify-center bg-slate-900/70">
+                                        <div className="relative w-full h-full overflow-hidden flex items-center justify-center bg-gradient-to-r from-slate-800/80 via-slate-700/60 to-slate-800/80 animate-pulse">
                                           <div
                                             className="relative overflow-hidden shrink-0"
                                             style={{
@@ -1196,9 +1197,15 @@ export const MessageBubble = ({
                                               src={message.fileUrl}
                                               alt={tile.name || `Photo ${idx + 1}`}
                                               loading="eager"
+                                              decoding="async"
                                               draggable={false}
-                                              className="transition-transform duration-200 group-hover/tile:scale-[1.03]"
+                                              className="opacity-0 transition-all duration-200 group-hover/tile:scale-[1.03]"
                                               style={getSpriteTileFrameStyle(message.fileUrl, message.spriteGrid, tile)}
+                                              onLoad={(e) => {
+                                                e.currentTarget.classList.remove('opacity-0');
+                                                e.currentTarget.classList.add('opacity-100');
+                                                e.currentTarget.parentElement?.parentElement?.classList.remove('animate-pulse');
+                                              }}
                                               onError={(e) => {
                                                 const fb = getImageFallbackUrl(e.currentTarget.src);
                                                 if (fb && !e.currentTarget.dataset.retried) {
@@ -1224,10 +1231,11 @@ export const MessageBubble = ({
                                 </div>
                               );
                             })() : (
-                              <img
+                              <SmartImage
                                 src={message.fileUrl}
                                 alt={message.fileName || 'Shared image'}
                                 loading="eager"
+                                wrapperClassName="rounded-xl bg-slate-900/50 min-h-[120px] min-w-[160px]"
                                 onClick={() => {
                                   resetImgTransform();
                                   setActiveTileIndex(null);
@@ -1251,19 +1259,8 @@ export const MessageBubble = ({
                                     e.stopPropagation();
                                   }
                                 }}
-                                className="max-h-64 min-h-[80px] min-w-[120px] max-w-full w-auto rounded-xl object-cover cursor-pointer hover:opacity-95 transition bg-slate-900/40 touch-pan-y select-none"
-                                onError={(e) => {
-                                  const fb = getImageFallbackUrl(e.currentTarget.src);
-                                  if (fb && !e.currentTarget.dataset.retried) {
-                                    e.currentTarget.dataset.retried = '1';
-                                    e.currentTarget.src = fb;
-                                    return;
-                                  }
-                                  try {
-                                    e.currentTarget.style.display = 'none';
-                                  } catch { }
-                                  setImgBroken(true);
-                                }}
+                                className="max-h-64 min-h-[120px] min-w-[160px] max-w-full w-auto rounded-xl object-cover cursor-pointer hover:opacity-95 touch-pan-y select-none"
+                                onError={() => setImgBroken(true)}
                               />
                             )
                           ) : (

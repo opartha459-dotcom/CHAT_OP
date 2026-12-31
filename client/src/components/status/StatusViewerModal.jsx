@@ -33,6 +33,7 @@ import { useFeatureFlags, getMentionCapsuleClasses } from '../../context/Feature
 import { useGSAP } from '@gsap/react';
 import { animateStorySlideIn } from '../../utils/gsapAnimations';
 import { Avatar } from '../common/Avatar';
+import { SmartImage } from '../common/SmartImage';
 import { StoryRing } from '../common/StoryRing';
 import { getStoryTextStyle } from '../../utils/storyStyles';
 import { autolinkStoryHtml, getPlainTextFromHtml, injectMentionCapsulesHtml } from '../../utils/storyRichText';
@@ -1557,10 +1558,11 @@ export const StatusViewerModal = ({
                 </div>
               ) : (
                 <div className={mediaFull ? 'w-full h-full overflow-hidden flex items-center justify-center' : 'overflow-hidden rounded-2xl shadow-xl max-w-full max-h-[52dvh] sm:max-h-[420px] flex items-center justify-center'}>
-                  <img
+                  <SmartImage
                     src={parsedFgMedia.cleanUrl || activeStatus.mediaUrl}
                     alt="Status media"
                     loading="eager"
+                    wrapperClassName={mediaFull ? 'w-full h-full flex items-center justify-center bg-black/40' : 'rounded-2xl bg-black/40 min-h-[160px] min-w-[180px] flex items-center justify-center'}
                     className={
                       mediaFull
                         ? (layout.mediaFit === 'contain'
@@ -1575,15 +1577,7 @@ export const StatusViewerModal = ({
                           }
                         : parsedFgMedia.style
                     }
-                    onError={(e) => {
-                      const fb = getImageFallbackUrl(e.currentTarget.src);
-                      if (fb && !e.currentTarget.dataset.retried) {
-                        e.currentTarget.dataset.retried = '1';
-                        e.currentTarget.src = fb;
-                        return;
-                      }
-                      setMediaError(true);
-                    }}
+                    onError={() => setMediaError(true)}
                   />
                 </div>
               )}

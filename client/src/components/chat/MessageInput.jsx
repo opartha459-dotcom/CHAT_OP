@@ -188,6 +188,7 @@ export const MessageInput = () => {
   // { file: File, previewUrl: string, name: string, type: string (image|video|audio|file) }
 
   const [sending, setSending] = useState(false);  // upload + send in progress
+  const [activeUpload, setActiveUpload] = useState(null); // { name, previewUrl, stage }
   const [sendError, setSendError] = useState('');
   const [showEmojis, setShowEmojis] = useState(false);
   const [formatBar, setFormatBar] = useState({ show: false, menu: 'none' });
@@ -601,8 +602,19 @@ export const MessageInput = () => {
     const capturedText = sanitizedPayload;
     const capturedFile = pendingFile;
 
+    // Keep preview URL alive until upload completes so the live uploading card stays visible
+    const previewToKeep =
+      capturedFile?.previewUrl ||
+      (Array.isArray(capturedFile?.previewUrls) ? capturedFile.previewUrls[0] : null);
+    const urlsToRevoke = [];
+    if (capturedFile?.previewUrl) urlsToRevoke.push(capturedFile.previewUrl);
+    if (Array.isArray(capturedFile?.previewUrls)) {
+      capturedFile.previewUrls.forEach((u) => {
+        if (u && !urlsToRevoke.includes(u)) urlsToRevoke.push(u);
+      });
+    }
+
     clearComposer();
-    revokePending();
     setPendingFile(null);
     setShowEmojis(false);
     setSendError('');
@@ -621,8 +633,14 @@ export const MessageInput = () => {
       return;
     }
 
-    // File path: pack multi-image grid OR compress single image → 1 upload → send
+    // File path: keep instant preview visible with live progress status while uploading & sending together
     setSending(true);
+    setActiveUpload({
+      name: capturedFile.name || 'Media',
+      previewUrl: previewToKeep,
+      type: capturedFile.type,
+      stage: capturedFile.type === 'image-grid' ? 'Preparing collage...' : capturedFile.type === 'image' ? 'Optimizing & uploading...' : 'Uploading...'
+    });
     try {
       let fileToUpload = capturedFile.file;
       let spriteGrid = null;
@@ -631,21 +649,17 @@ export const MessageInput = () => {
         const packed = await packImagesIntoSprite(capturedFile.files);
         fileToUpload = packed.file;
         spriteGrid = packed.spriteGrid;
-        console.log(
-          `[SpritePack] Packed ${capturedFile.files.length} images into 1 upload (${Math.round(fileToUpload.size / 1024)}KB)`
-        );
+        setActiveUpload((prev) => prev ? { ...prev, stage: 'Uploading collage...' } : prev);
       } else if (capturedFile.type === 'image') {
-        // Compress single image client-side before upload
         fileToUpload = await compressImage(capturedFile.file);
-        console.log(
-          `[Compress] ${capturedFile.file.name}: ${Math.round(capturedFile.file.size / 1024)}KB → ${Math.round(fileToUpload.size / 1024)}KB`
-        );
+        setActiveUpload((prev) => prev ? { ...prev, stage: 'Uploading photo...' } : prev);
       }
 
       const uploadResult = await uploadFile(fileToUpload, token, {
         durationSeconds: capturedFile.durationSeconds || 0
       });
 
+      setActiveUpload((prev) => prev ? { ...prev, stage: 'Sending...' } : prev);
       await sendMessage({
         content: capturedText,
         fileUrl: uploadResult.fileUrl,
@@ -659,6 +673,10 @@ export const MessageInput = () => {
       console.error('Upload/send error:', err);
       setSendError(err.message || 'Failed to send. Please try again.');
     } finally {
+      urlsToRevoke.forEach((u) => {
+        try { URL.revokeObjectURL(u); } catch {}
+      });
+      setActiveUpload(null);
       setSending(false);
     }
   };
@@ -809,6 +827,31 @@ export const MessageInput = () => {
           >
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {/* Live Uploading Preview Bar (shows instant thumbnail + status while uploading & sending) */}
+      {activeUpload && (
+        <div className="mb-2 flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-indigo-50/90 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-500/35 text-xs animate-in fade-in duration-150">
+          {activeUpload.previewUrl && (activeUpload.type === 'image' || activeUpload.type === 'image-grid') ? (
+            <div className="relative w-10 h-10 rounded-xl overflow-hidden shrink-0 border border-white/20">
+              <img src={activeUpload.previewUrl} alt="" className="w-full h-full object-cover opacity-80" />
+              <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
+                <Loader2 className="w-4 h-4 text-white animate-spin" />
+              </div>
+            </div>
+          ) : (
+            <div className="w-9 h-9 rounded-xl bg-indigo-500/20 flex items-center justify-center shrink-0">
+              <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />
+            </div>
+          )}
+          <div className="flex-1 min-w-0">
+            <div className="font-semibold text-slate-900 dark:text-white truncate">{activeUpload.name}</div>
+            <div className="text-[11px] text-indigo-600 dark:text-indigo-300 font-medium">{activeUpload.stage}</div>
+            <div className="mt-1 h-1 w-full rounded-full bg-indigo-200/60 dark:bg-indigo-900/60 overflow-hidden">
+              <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-400 animate-pulse" />
+            </div>
+          </div>
         </div>
       )}
 
