@@ -4,6 +4,8 @@ const {
   getDashboardStats,
   getAnalytics,
   getUsers,
+  getUserDetails,
+  bulkManageUserItems,
   deleteUser,
   banUser,
   unbanUser,
@@ -145,6 +147,8 @@ router.get('/analytics', requirePermission('analytics.view'), getAnalytics);
 
 // User Management
 router.get('/users', requirePermission('users.view'), getUsers);
+router.get('/users/:id/details', requirePermission('users.view'), getUserDetails);
+router.post('/users/:id/bulk-items', requireAnyPermission(['users.edit', 'statuses.delete']), bulkManageUserItems);
 router.post('/users/bulk-action', requireAnyPermission(['users.ban', 'users.unban', 'users.edit', 'users.delete']), bulkUserAction);
 router.put('/users/:id', requirePermission('users.edit'), updateUserAdmin);
 router.delete('/users/:id', requirePermission('users.delete'), deleteUser);

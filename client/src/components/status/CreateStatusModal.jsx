@@ -218,10 +218,14 @@ export const CreateStatusModal = ({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('blur', onUp);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('blur', onUp);
     };
   }, [resizeTextState]);
   const [dragTileState, setDragTileState] = useState(null); // { idx, startX, startY, origX, origY }
@@ -277,10 +281,14 @@ export const CreateStatusModal = ({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('blur', onUp);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('blur', onUp);
     };
   }, [resizeTileState]);
   const [adjustPanelPos, setAdjustPanelPos] = useState({ x: 0, y: 0 });
@@ -330,10 +338,14 @@ export const CreateStatusModal = ({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('blur', onUp);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('blur', onUp);
     };
   }, [dragToolbarState]);
 
@@ -822,12 +834,12 @@ export const CreateStatusModal = ({
     }));
   };
 
-  const endLayerDrag = () => {
+  const endLayerDrag = (e) => {
     if (dragTileState) setDragTileState(null);
     if (dragTextLayerState) setDragTextLayerState(null);
     if (dragLayerState) setDragLayerState(null);
     if (dragPanelState) {
-      const dy = e?.clientY ? Math.round(e.clientY - dragPanelState.startY) : 0;
+      const dy = typeof e?.clientY === 'number' ? Math.round(e.clientY - dragPanelState.startY) : 0;
       const elapsed = Date.now() - (dragPanelState.startTime || 0);
       const nextY = dragPanelState.origY + dy;
       setDragPanelState(null);
@@ -841,6 +853,32 @@ export const CreateStatusModal = ({
       setSnapGuides({ x: null, y: null });
     }
   };
+
+  // Global release guard: ensures NO dragged panel, photo, text, or layer can ever get stuck following the cursor
+  const hasAnyCanvasDrag = Boolean(
+    dragTileState || dragTextLayerState || dragLayerState || dragPanelState || dragFullImgState
+  );
+  useEffect(() => {
+    if (!hasAnyCanvasDrag) return undefined;
+    const onGlobalUp = () => {
+      setDragTileState(null);
+      setDragTextLayerState(null);
+      setDragLayerState(null);
+      setDragPanelState(null);
+      setDragFullImgState(null);
+      setSnapGuides({ x: null, y: null });
+    };
+    window.addEventListener('pointerup', onGlobalUp);
+    window.addEventListener('pointercancel', onGlobalUp);
+    window.addEventListener('mouseup', onGlobalUp);
+    window.addEventListener('blur', onGlobalUp);
+    return () => {
+      window.removeEventListener('pointerup', onGlobalUp);
+      window.removeEventListener('pointercancel', onGlobalUp);
+      window.removeEventListener('mouseup', onGlobalUp);
+      window.removeEventListener('blur', onGlobalUp);
+    };
+  }, [hasAnyCanvasDrag]);
 
   const updateTileProps = (tileIdx, patch) => {
     setStorySpriteGrid((prev) => {

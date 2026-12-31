@@ -88,6 +88,7 @@ import { AdminDashboardSkeleton } from '../components/common/Skeleton';
 import { LandingCmsTab } from '../components/admin/LandingCmsTab';
 import { GenerateCodeModal } from '../components/admin/GenerateCodeModal';
 import { OfficialContactSettingsCard } from '../components/admin/OfficialContactSettingsCard';
+import { AdminUserDetailsDrawer } from '../components/admin/AdminUserDetailsDrawer';
 import { OfficialDataTab } from '../components/admin/OfficialDataTab';
 import { StorageManagementTab } from '../components/admin/StorageManagementTab';
 import { AdminAnalyticsCharts } from '../components/admin/AdminAnalyticsCharts';
@@ -814,6 +815,7 @@ export const AdminDashboard = () => {
 
   const [customRoles, setCustomRoles] = useState([]);
   const [assignRoleUser, setAssignRoleUser] = useState(null);
+  const [detailsUser, setDetailsUser] = useState(null);
   const [urlAdjustTarget, setUrlAdjustTarget] = useState(null); // { src, aspect, title, onApply }
 
   const loadCustomRoles = async () => {
@@ -4194,6 +4196,15 @@ export const AdminDashboard = () => {
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-wrap shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-violet-900/20">
+                      <button
+                        onClick={() => setDetailsUser(u)}
+                        className="px-2.5 py-1.5 text-[11px] font-semibold bg-sky-950/50 hover:bg-sky-900/50 text-sky-300 border border-sky-800/40 rounded-xl transition cursor-pointer flex items-center space-x-1 shrink-0"
+                        title="View all user details (stories, deleted stories, groups, businesses, apps, media, requests, reports)"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>Details</span>
+                      </button>
+
                       {u._id !== user?._id && (
                         <button
                           onClick={() => handleStartDirectChat(u._id)}
@@ -10936,6 +10947,16 @@ export const AdminDashboard = () => {
           </div>
         </div>
       )}
+
+      <AdminUserDetailsDrawer
+        isOpen={Boolean(detailsUser)}
+        targetUser={detailsUser}
+        token={token}
+        onClose={() => setDetailsUser(null)}
+        onChat={(uid) => { setDetailsUser(null); handleStartDirectChat(uid); }}
+        onEdit={hasPermission(user, 'users.edit') ? (target) => { setDetailsUser(null); handleOpenEditUser(target); } : null}
+        onBanToggle={(hasPermission(user, 'users.ban') || hasPermission(user, 'users.unban')) ? (target) => { handleBanToggle(target); setDetailsUser(null); } : null}
+      />
 
       <RoleAssignmentModal
         isOpen={Boolean(assignRoleUser)}

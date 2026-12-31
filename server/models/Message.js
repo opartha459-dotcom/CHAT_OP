@@ -170,6 +170,21 @@ const messageSchema = new mongoose.Schema(
         ref: 'User'
       }
     ],
+    scheduledDeleteAt: {
+      type: Date,
+      default: null,
+      index: true
+    },
+    scheduledDeleteType: {
+      type: String,
+      enum: ['forMe', 'forEveryone', null],
+      default: null
+    },
+    scheduledDeleteBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    },
     mentions: [
       {
         type: mongoose.Schema.Types.ObjectId,

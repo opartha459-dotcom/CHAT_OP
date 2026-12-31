@@ -4605,6 +4605,458 @@ const bulkUserAction = async (req, res) => {
   }
 };
 
+// @desc Get full safe details for a single user (stories, deleted stories, media, requests, reports, sessions)
+// @route GET /api/admin/users/:id/details
+const getUserDetails = async (req, res) => {
+  try {
+    const mongoose = require('mongoose');
+    const userId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ success: false, message: 'Invalid user ID.' });
+    }
+
+    const User = require('../models/User');
+    const Status = require('../models/Status');
+    const Business = require('../models/Business');
+    const BusinessStory = require('../models/BusinessStory');
+    const Conversation = require('../models/Conversation');
+    const AppListing = require('../models/AppListing');
+    const MediaUploadLog = require('../models/MediaUploadLog');
+    const Report = require('../models/Report');
+    const AccountRecoveryRequest = require('../models/AccountRecoveryRequest');
+    const EntityDataRequest = require('../models/EntityDataRequest');
+    const Mention = require('../models/Mention');
+    const Session = require('../models/Session');
+
+    const userDoc = await User.findById(userId)
+      .select(
+        '-password -passwordResetToken -passwordResetExpires -emailVerificationToken -refreshTokens -pushSubscriptions -__v'
+      )
+      .populate('customRole', 'name color permissions')
+      .lean();
+
+    if (!userDoc) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    const businesses = await Business.find({ owner: userId })
+      .select('name category logo status deletedAt createdAt')
+      .sort({ createdAt: -1 })
+      .lean()
+      .catch(() => []);
+    const bizIds = businesses.map((b) => b._id);
+
+    const [
+      userStories,
+      bizStories,
+      groupsCreated,
+      submittedApps,
+      mediaLogs,
+      mediaTotals,
+      reportsAgainst,
+      reportsFiled,
+      recoveryRequests,
+      entityRequests,
+      mentionsReceived,
+      mentionsSent,
+      sessions
+    ] = await Promise.all([
+      Status.find({ user: userId })
+        .select('text mediaUrl mediaType backgroundColor isDeleted deletedAt expiresAt views createdAt isOfficial isGroupStory')
+        .sort({ createdAt: -1 })
+        .limit(80)
+        .lean()
+        .catch(() => []),
+      bizIds.length > 0
+        ? BusinessStory.find({ business: { $in: bizIds } })
+            .select('business text mediaUrl mediaType isDeleted deletedAt expiresAt views createdAt')
+            .sort({ createdAt: -1 })
+            .limit(40)
+            .lean()
+            .catch(() => [])
+        : Promise.resolve([]),
+      Conversation.find({
+        isGroup: true,
+        $or: [
+          { 'groupMetadata.owner': userId },
+          { 'groupMetadata.admins': userId }
+        ]
+      })
+        .select('name groupMetadata participants isDeleted deletedAt createdAt')
+        .sort({ createdAt: -1 })
+        .limit(60)
+        .lean()
+        .catch(() => []),
+      AppListing.find({ createdBy: userId })
+        .select('name category iconUrl applicationUrl approvalStatus isEnabled isDeleted deletedAt createdAt')
+        .sort({ createdAt: -1 })
+        .limit(60)
+        .lean()
+        .catch(() => []),
+      MediaUploadLog.find({ user: userId, isDeleted: { $ne: true } })
+        .select('mediaType scope durationSeconds fileSize createdAt')
+        .sort({ createdAt: -1 })
+        .limit(80)
+        .lean()
+        .catch(() => []),
+      MediaUploadLog.aggregate([
+        { $match: { user: new mongoose.Types.ObjectId(userId), isDeleted: { $ne: true } } },
+        {
+          $group: {
+            _id: '$mediaType',
+            count: { $sum: 1 },
+            totalBytes: { $sum: { $ifNull: ['$fileSize', 0] } },
+            totalDuration: { $sum: { $ifNull: ['$durationSeconds', 0] } }
+          }
+        }
+      ]).catch(() => []),
+      Report.find({ reportedUser: userId })
+        .select('reason status description createdAt reporter')
+        .populate('reporter', 'username nickname')
+        .sort({ createdAt: -1 })
+        .limit(30)
+        .lean()
+        .catch(() => []),
+      Report.find({ reporter: userId })
+        .select('reason status description createdAt reportedUser')
+        .populate('reportedUser', 'username nickname')
+        .sort({ createdAt: -1 })
+        .limit(30)
+        .lean()
+        .catch(() => []),
+      AccountRecoveryRequest.find({
+        $or: [{ user: userId }, ...(userDoc.email ? [{ email: userDoc.email }] : [])]
+      })
+        .select('type status reason adminNote createdAt resolvedAt')
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .lean()
+        .catch(() => []),
+      EntityDataRequest.find({ requestedBy: userId })
+        .select('entityType requestType status reason createdAt resolvedAt')
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .lean()
+        .catch(() => []),
+      Mention.find({ mentionedUser: userId })
+        .select('contextType snippet createdAt sender')
+        .populate('sender', 'username nickname')
+        .sort({ createdAt: -1 })
+        .limit(30)
+        .lean()
+        .catch(() => []),
+      Mention.find({ sender: userId })
+        .select('contextType snippet createdAt mentionedUsername mentionedUser')
+        .sort({ createdAt: -1 })
+        .limit(30)
+        .lean()
+        .catch(() => []),
+      Session.find({ user: userId })
+        .select('device userAgent ip createdAt lastActive expiresAt isValid')
+        .sort({ lastActive: -1, createdAt: -1 })
+        .limit(15)
+        .lean()
+        .catch(() => [])
+    ]);
+
+    const activeStories = userStories.filter((s) => !s.isDeleted);
+    const deletedStories = userStories.filter((s) => Boolean(s.isDeleted));
+    const activeBizStories = bizStories.filter((s) => !s.isDeleted);
+    const deletedBizStories = bizStories.filter((s) => Boolean(s.isDeleted));
+
+    const groupsFormatted = groupsCreated.map((g) => ({
+      _id: g._id,
+      name: g.name || g.groupMetadata?.name || 'Unnamed Group',
+      avatar: g.groupMetadata?.avatar || '',
+      membersCount: Array.isArray(g.participants) ? g.participants.length : 0,
+      isOwner: String(g.groupMetadata?.owner || '') === String(userId),
+      isAdmin: Array.isArray(g.groupMetadata?.admins) && g.groupMetadata.admins.some((a) => String(a) === String(userId)),
+      isDeleted: Boolean(g.isDeleted),
+      deletedAt: g.deletedAt || null,
+      createdAt: g.createdAt
+    }));
+
+    const summary = {
+      activeStoriesCount: activeStories.length + activeBizStories.length,
+      deletedStoriesCount: deletedStories.length + deletedBizStories.length,
+      totalUploads: mediaTotals.reduce((acc, g) => acc + (g.count || 0), 0),
+      totalUploadBytes: mediaTotals.reduce((acc, g) => acc + (g.totalBytes || 0), 0),
+      photoUploads: mediaTotals.find((g) => g._id === 'image')?.count || 0,
+      videoUploads: mediaTotals.find((g) => g._id === 'video')?.count || 0,
+      reportsAgainstCount: reportsAgainst.length,
+      reportsFiledCount: reportsFiled.length,
+      requestsCount: recoveryRequests.length + entityRequests.length,
+      businessesCount: businesses.length,
+      groupsCount: groupsFormatted.length,
+      appsCount: submittedApps.length,
+      mentionsReceivedCount: mentionsReceived.length,
+      mentionsSentCount: mentionsSent.length,
+      activeSessionsCount: sessions.filter((s) => s.isValid !== false).length
+    };
+
+    return res.json({
+      success: true,
+      user: userDoc,
+      summary,
+      stories: {
+        active: activeStories,
+        deleted: deletedStories,
+        businessActive: activeBizStories,
+        businessDeleted: deletedBizStories
+      },
+      groups: groupsFormatted,
+      apps: submittedApps,
+      media: {
+        logs: mediaLogs,
+        avatars: Array.isArray(userDoc.uploadedAvatars) ? userDoc.uploadedAvatars : []
+      },
+      requests: {
+        recovery: recoveryRequests,
+        entityData: entityRequests
+      },
+      reports: {
+        against: reportsAgainst,
+        filed: reportsFiled
+      },
+      businesses,
+      mentions: {
+        received: mentionsReceived,
+        sent: mentionsSent
+      },
+      sessions
+    });
+  } catch (err) {
+    console.error('[admin] getUserDetails error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load user details.' });
+  }
+};
+
+// @desc Bulk trash / restore / purge a user's stories or media logs (by IDs or date range)
+// @route POST /api/admin/users/:id/bulk-items
+const bulkManageUserItems = async (req, res) => {
+  try {
+    const mongoose = require('mongoose');
+    const userId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ success: false, message: 'Invalid user ID.' });
+    }
+
+    const { target, action, ids = [], businessIds = [], fromDate, toDate } = req.body || {};
+    if (!['stories', 'media', 'groups', 'businesses', 'apps'].includes(target)) {
+      return res.status(400).json({ success: false, message: 'Invalid target type.' });
+    }
+    if (!['trash', 'restore', 'purge'].includes(action)) {
+      return res.status(400).json({ success: false, message: 'Invalid action.' });
+    }
+
+    const buildDateFilter = () => {
+      const range = {};
+      if (fromDate) {
+        const start = new Date(fromDate);
+        if (!Number.isNaN(start.getTime())) {
+          start.setHours(0, 0, 0, 0);
+          range.$gte = start;
+        }
+      }
+      if (toDate) {
+        const end = new Date(toDate);
+        if (!Number.isNaN(end.getTime())) {
+          end.setHours(23, 59, 59, 999);
+          range.$lte = end;
+        }
+      }
+      return Object.keys(range).length > 0 ? { createdAt: range } : null;
+    };
+
+    const dateFilter = buildDateFilter();
+    const validIds = Array.isArray(ids)
+      ? ids.filter((id) => mongoose.Types.ObjectId.isValid(id))
+      : [];
+    const validBizStoryIds = Array.isArray(businessIds)
+      ? businessIds.filter((id) => mongoose.Types.ObjectId.isValid(id))
+      : [];
+
+    if (validIds.length === 0 && validBizStoryIds.length === 0 && !dateFilter) {
+      return res.status(400).json({
+        success: false,
+        message: 'Select at least one item or specify a valid date range.'
+      });
+    }
+
+    const Status = require('../models/Status');
+    const Business = require('../models/Business');
+    const BusinessStory = require('../models/BusinessStory');
+    const Conversation = require('../models/Conversation');
+    const AppListing = require('../models/AppListing');
+    const MediaUploadLog = require('../models/MediaUploadLog');
+    const io = req.app.get('io');
+
+    let affectedCount = 0;
+
+    if (target === 'stories') {
+      const userFilter = { user: userId };
+      if (validIds.length > 0) userFilter._id = { $in: validIds };
+      else if (dateFilter) Object.assign(userFilter, dateFilter);
+
+      if (action === 'trash') {
+        const payload = { isDeleted: true, deletedAt: new Date(), deletedBy: req.user._id };
+        if (validIds.length > 0 || dateFilter) {
+          const r = await Status.updateMany(userFilter, { $set: payload });
+          affectedCount += r.modifiedCount || 0;
+        }
+        if (validBizStoryIds.length > 0 || (dateFilter && validIds.length === 0)) {
+          const ownedBizIds = (await Business.find({ owner: userId }).select('_id').lean()).map((b) => b._id);
+          if (ownedBizIds.length > 0) {
+            const bFilter = { business: { $in: ownedBizIds } };
+            if (validBizStoryIds.length > 0) bFilter._id = { $in: validBizStoryIds };
+            else if (dateFilter) Object.assign(bFilter, dateFilter);
+            const br = await BusinessStory.updateMany(bFilter, { $set: payload });
+            affectedCount += br.modifiedCount || 0;
+          }
+        }
+      } else if (action === 'restore') {
+        const payload = { isDeleted: false, deletedAt: null, deletedBy: null };
+        if (validIds.length > 0 || dateFilter) {
+          const r = await Status.updateMany(userFilter, { $set: payload });
+          affectedCount += r.modifiedCount || 0;
+        }
+        if (validBizStoryIds.length > 0 || (dateFilter && validIds.length === 0)) {
+          const ownedBizIds = (await Business.find({ owner: userId }).select('_id').lean()).map((b) => b._id);
+          if (ownedBizIds.length > 0) {
+            const bFilter = { business: { $in: ownedBizIds } };
+            if (validBizStoryIds.length > 0) bFilter._id = { $in: validBizStoryIds };
+            else if (dateFilter) Object.assign(bFilter, dateFilter);
+            const br = await BusinessStory.updateMany(bFilter, { $set: payload });
+            affectedCount += br.modifiedCount || 0;
+          }
+        }
+      } else if (action === 'purge') {
+        if (validIds.length > 0 || dateFilter) {
+          const r = await Status.deleteMany(userFilter);
+          affectedCount += r.deletedCount || 0;
+        }
+        if (validBizStoryIds.length > 0 || (dateFilter && validIds.length === 0)) {
+          const ownedBizIds = (await Business.find({ owner: userId }).select('_id').lean()).map((b) => b._id);
+          if (ownedBizIds.length > 0) {
+            const bFilter = { business: { $in: ownedBizIds } };
+            if (validBizStoryIds.length > 0) bFilter._id = { $in: validBizStoryIds };
+            else if (dateFilter) Object.assign(bFilter, dateFilter);
+            const br = await BusinessStory.deleteMany(bFilter);
+            affectedCount += br.deletedCount || 0;
+          }
+        }
+      }
+
+      if (io) {
+        io.emit('admin:story_updated', { userId, action, count: affectedCount });
+      }
+    } else if (target === 'media') {
+      const mFilter = { user: userId };
+      if (validIds.length > 0) mFilter._id = { $in: validIds };
+      else if (dateFilter) Object.assign(mFilter, dateFilter);
+
+      if (action === 'trash') {
+        const r = await MediaUploadLog.updateMany(mFilter, {
+          $set: { isDeleted: true, deletedAt: new Date(), deletedBy: req.user._id }
+        });
+        affectedCount = r.modifiedCount || 0;
+      } else if (action === 'restore') {
+        const r = await MediaUploadLog.updateMany(mFilter, {
+          $set: { isDeleted: false, deletedAt: null, deletedBy: null }
+        });
+        affectedCount = r.modifiedCount || 0;
+      } else if (action === 'purge') {
+        const r = await MediaUploadLog.deleteMany(mFilter);
+        affectedCount = r.deletedCount || 0;
+      }
+    } else if (target === 'groups') {
+      const Conversation = require('../models/Conversation');
+      const gFilter = {
+        isGroup: true,
+        $or: [
+          { 'groupMetadata.owner': userId },
+          { 'groupMetadata.admins': userId }
+        ]
+      };
+      if (validIds.length > 0) gFilter._id = { $in: validIds };
+      else if (dateFilter) Object.assign(gFilter, dateFilter);
+
+      if (action === 'trash') {
+        const r = await Conversation.updateMany(gFilter, {
+          $set: { isDeleted: true, deletedAt: new Date(), deletedBy: req.user._id }
+        });
+        affectedCount = r.modifiedCount || 0;
+      } else if (action === 'restore') {
+        const r = await Conversation.updateMany(gFilter, {
+          $set: { isDeleted: false, deletedAt: null, deletedBy: null }
+        });
+        affectedCount = r.modifiedCount || 0;
+      } else if (action === 'purge') {
+        const r = await Conversation.deleteMany(gFilter);
+        affectedCount = r.deletedCount || 0;
+      }
+    } else if (target === 'businesses') {
+      const bFilter = { owner: userId };
+      if (validIds.length > 0) bFilter._id = { $in: validIds };
+      else if (dateFilter) Object.assign(bFilter, dateFilter);
+
+      if (action === 'trash') {
+        const r = await Business.updateMany(bFilter, {
+          $set: { status: 'deleted', deletedAt: new Date(), deletedBy: req.user._id }
+        });
+        affectedCount = r.modifiedCount || 0;
+      } else if (action === 'restore') {
+        const r = await Business.updateMany(bFilter, {
+          $set: { status: 'active', deletedAt: null, deletedBy: null }
+        });
+        affectedCount = r.modifiedCount || 0;
+      } else if (action === 'purge') {
+        const r = await Business.deleteMany(bFilter);
+        affectedCount = r.deletedCount || 0;
+      }
+    } else if (target === 'apps') {
+      const AppListing = require('../models/AppListing');
+      const aFilter = { createdBy: userId };
+      if (validIds.length > 0) aFilter._id = { $in: validIds };
+      else if (dateFilter) Object.assign(aFilter, dateFilter);
+
+      if (action === 'trash') {
+        const r = await AppListing.updateMany(aFilter, {
+          $set: { isDeleted: true, isEnabled: false, deletedAt: new Date(), deletedBy: req.user._id }
+        });
+        affectedCount = r.modifiedCount || 0;
+      } else if (action === 'restore') {
+        const r = await AppListing.updateMany(aFilter, {
+          $set: { isDeleted: false, isEnabled: true, deletedAt: null, deletedBy: null }
+        });
+        affectedCount = r.modifiedCount || 0;
+      } else if (action === 'purge') {
+        const r = await AppListing.deleteMany(aFilter);
+        affectedCount = r.deletedCount || 0;
+      }
+    }
+
+    await AuditLog.create({
+      admin: req.user._id,
+      action: `bulk_${action}_${target}`,
+      targetUser: userId,
+      details: `Admin bulk ${action} on ${affectedCount} ${target} item(s)${dateFilter ? ` [date filter applied]` : ''}`,
+      ipAddress: req.ip
+    }).catch(() => {});
+
+    return res.json({
+      success: true,
+      affectedCount,
+      message: `${affectedCount} ${target} item(s) ${
+        action === 'trash' ? 'moved to Trash DB' : action === 'restore' ? 'restored from Trash DB' : 'permanently purged'
+      }.`
+    });
+  } catch (err) {
+    console.error('[admin] bulkManageUserItems error:', err);
+    return res.status(500).json({ success: false, message: 'Bulk operation failed.' });
+  }
+};
+
 module.exports = {
   getAdminStories,
   getAdminStoryReplies,
@@ -4689,5 +5141,7 @@ module.exports = {
   getAdminNotificationSummary,
   getOfficialData,
   updateOfficialData,
-  bulkUserAction
+  bulkUserAction,
+  getUserDetails,
+  bulkManageUserItems
 };

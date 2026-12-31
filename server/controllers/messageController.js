@@ -314,12 +314,12 @@ const editMessage = async (req, res) => {
   }
 };
 
-// @desc Delete a message
+// @desc Delete or schedule deletion of a message
 // @route DELETE /api/messages/:id
 const deleteMessage = async (req, res) => {
   try {
     const { id } = req.params;
-    const { deleteType = 'forMe' } = req.body; // 'forMe' or 'forEveryone'
+    const { deleteType = 'forMe', scheduledDeleteAt = null, cancelSchedule = false } = req.body || {}; // 'forMe' or 'forEveryone'
     const currentUserId = req.user._id;
 
     const message = await Message.findById(id);
@@ -332,12 +332,113 @@ const deleteMessage = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Unauthorized.' });
     }
 
-    if (deleteType === 'forEveryone') {
-      const isSender = message.sender.toString() === currentUserId.toString();
-      const isGroupAdmin =
-        conversation.type === 'group' &&
-        conversation.groupDetails.admins.some((a) => a.toString() === currentUserId.toString());
+    const isSender = message.sender.toString() === currentUserId.toString();
+    const isGroupAdmin =
+      conversation.type === 'group' &&
+      Array.isArray(conversation.groupDetails?.admins) &&
+      conversation.groupDetails.admins.some((a) => a.toString() === currentUserId.toString());
 
+    const io = req.app.get('io');
+
+    // Cancel an existing scheduled delete
+    if (cancelSchedule) {
+      message.scheduledDeleteAt = null;
+      message.scheduledDeleteType = null;
+      message.scheduledDeleteBy = null;
+      await message.save();
+      if (io) {
+        io.to(message.conversation.toString()).emit('message:updated', message);
+      }
+      return res.json({
+        success: true,
+        scheduled: false,
+        message: 'Scheduled deletion cancelled.'
+      });
+    }
+
+    // Schedule a future deletion
+    if (scheduledDeleteAt) {
+      const targetDate = new Date(scheduledDeleteAt);
+      if (Number.isNaN(targetDate.getTime()) || targetDate.getTime() <= Date.now() + 5000) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please choose a future time (at least 10 seconds from now).'
+        });
+      }
+      if (deleteType === 'forEveryone' && !isSender && !isGroupAdmin) {
+        return res.status(403).json({
+          success: false,
+          message: 'Only sender or group admins can schedule delete for everyone.'
+        });
+      }
+
+      message.scheduledDeleteAt = targetDate;
+      message.scheduledDeleteType = deleteType === 'forEveryone' ? 'forEveryone' : 'forMe';
+      message.scheduledDeleteBy = currentUserId;
+      await message.save();
+
+      if (io && deleteType === 'forEveryone') {
+        io.to(message.conversation.toString()).emit('message:updated', message);
+      }
+
+      // Also keep a global reference to io so the background sweeper can emit live deletes
+      if (io && !global.__pulsechat_delete_sweeper_started) {
+        global.__pulsechat_delete_sweeper_started = true;
+        setInterval(async () => {
+          try {
+            const due = await Message.find({
+              scheduledDeleteAt: { $ne: null, $lte: new Date() },
+              isDeletedForEveryone: { $ne: true }
+            }).limit(50);
+
+            for (const m of due) {
+              if (m.scheduledDeleteType === 'forEveryone') {
+                m.isDeletedForEveryone = true;
+                m.content = 'This message was deleted';
+                m.fileUrl = '';
+                m.scheduledDeleteAt = null;
+                m.scheduledDeleteType = null;
+                m.scheduledDeleteBy = null;
+                await m.save();
+                io.to(m.conversation.toString()).emit('message:deleted', {
+                  messageId: m._id,
+                  conversationId: m.conversation,
+                  forEveryone: true
+                });
+              } else {
+                const targetUser = m.scheduledDeleteBy;
+                if (targetUser && !m.deletedFor.some((uid) => uid.toString() === targetUser.toString())) {
+                  m.deletedFor.push(targetUser);
+                }
+                m.scheduledDeleteAt = null;
+                m.scheduledDeleteType = null;
+                m.scheduledDeleteBy = null;
+                await m.save();
+                if (targetUser) {
+                  io.to(`user:${targetUser.toString()}`).emit('message:deleted', {
+                    messageId: m._id,
+                    conversationId: m.conversation,
+                    forEveryone: false
+                  });
+                }
+              }
+            }
+          } catch (sweepErr) {
+            console.warn('[ScheduledDeleteSweeper]', sweepErr.message);
+          }
+        }, 15000);
+      }
+
+      return res.json({
+        success: true,
+        scheduled: true,
+        scheduledDeleteAt: targetDate.toISOString(),
+        scheduledDeleteType: message.scheduledDeleteType,
+        message: 'Message scheduled for deletion.'
+      });
+    }
+
+    if (deleteType === 'forEveryone') {
       if (!isSender && !isGroupAdmin) {
         return res.status(403).json({ success: false, message: 'Only sender or group admins can delete for everyone.' });
       }
@@ -345,9 +446,11 @@ const deleteMessage = async (req, res) => {
       message.isDeletedForEveryone = true;
       message.content = 'This message was deleted';
       message.fileUrl = '';
+      message.scheduledDeleteAt = null;
+      message.scheduledDeleteType = null;
+      message.scheduledDeleteBy = null;
       await message.save();
 
-      const io = req.app.get('io');
       if (io) {
         io.to(message.conversation.toString()).emit('message:deleted', {
           messageId: message._id,

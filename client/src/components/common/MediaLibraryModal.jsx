@@ -94,6 +94,7 @@ export const MediaLibraryModal = ({
   const longPressFiredRef = useRef(false);
   const [sheetDragY, setSheetDragY] = useState(0);
   const [sheetDragging, setSheetDragging] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [tabShiftX, setTabShiftX] = useState(0);
   const sheetDragRef = useRef(null);
   const swipeTabRef = useRef(null);
@@ -127,6 +128,7 @@ export const MediaLibraryModal = ({
     if (!isOpen) {
       setSheetDragY(0);
       setSheetDragging(false);
+      setIsExpanded(false);
     }
   }, [isOpen]);
 
@@ -228,9 +230,10 @@ export const MediaLibraryModal = ({
     return items.filter((it) => {
       if (kindFilter !== 'all' && it.kind !== kindFilter) return false;
       if (category !== 'all' && it.category !== category) return false;
-      // Deduplicate identical URLs / tiles inside the active view so reusing an image never creates duplicates
+      // Deduplicate identical URLs / sprite tiles using real sx,sy,sw,sh coordinates
+      // so every individual photo inside a collage displays separately!
       const dedupeKey = it.tile
-        ? `${it.url}#tile-${it.tile.x ?? 0}_${it.tile.y ?? 0}_${it.tile.w ?? 0}_${it.tile.h ?? 0}`
+        ? `${it.url}#tile-${it.tile.sx ?? 0}_${it.tile.sy ?? 0}_${it.tile.sw ?? 0}_${it.tile.sh ?? 0}`
         : it.url;
       if (seenInView.has(dedupeKey)) return false;
       seenInView.add(dedupeKey);
@@ -295,13 +298,20 @@ export const MediaLibraryModal = ({
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          transform: sheetDragY > 0 ? `translate3d(0, ${sheetDragY}px, 0)` : undefined,
-          transition: sheetDragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+          transform: sheetDragY !== 0 ? `translate3d(0, ${sheetDragY}px, 0)` : undefined,
+          transition: sheetDragging
+            ? 'none'
+            : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), height 260ms cubic-bezier(0.22, 1, 0.36, 1), max-height 260ms cubic-bezier(0.22, 1, 0.36, 1), max-width 260ms cubic-bezier(0.22, 1, 0.36, 1)'
         }}
-        className="w-full sm:max-w-xl max-h-[88dvh] sm:rounded-3xl rounded-t-3xl bg-slate-950/95 border border-white/15 shadow-2xl flex flex-col overflow-hidden text-white will-change-transform"
+        className={`w-full bg-slate-950/95 border border-white/15 shadow-2xl flex flex-col overflow-hidden text-white will-change-transform ${
+          isExpanded
+            ? 'h-[100dvh] max-h-[100dvh] sm:max-w-none rounded-none'
+            : 'sm:max-w-xl max-h-[88dvh] sm:rounded-3xl rounded-t-3xl'
+        }`}
       >
-        {/* Drag Handle (Swipe down on phone or drag down on PC to close) */}
+        {/* Drag Handle (Drag up for fullscreen • Drag down to collapse/close) */}
         <div
+          onDoubleClick={() => setIsExpanded((v) => !v)}
           onPointerDown={(e) => {
             if (e.button !== 0 && e.pointerType === 'mouse') return;
             sheetDragRef.current = { startY: e.clientY, dy: 0 };
@@ -312,18 +322,19 @@ export const MediaLibraryModal = ({
             if (!sheetDragRef.current) return;
             const dy = e.clientY - sheetDragRef.current.startY;
             sheetDragRef.current.dy = dy;
-            setSheetDragY(dy > 0 ? dy : 0);
+            setSheetDragY(dy > 0 ? dy : Math.max(-70, dy * 0.45));
           }}
           onPointerUp={() => {
             if (!sheetDragRef.current) return;
             const { dy } = sheetDragRef.current;
             sheetDragRef.current = null;
             setSheetDragging(false);
-            if (dy >= 95) {
-              setSheetDragY(0);
-              onClose?.();
-            } else {
-              setSheetDragY(0);
+            setSheetDragY(0);
+            if (dy <= -55) {
+              setIsExpanded(true);
+            } else if (dy >= 95) {
+              if (isExpanded) setIsExpanded(false);
+              else onClose?.();
             }
           }}
           onPointerCancel={() => {
@@ -332,9 +343,9 @@ export const MediaLibraryModal = ({
             setSheetDragY(0);
           }}
           className="pt-2.5 pb-1 flex flex-col items-center justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none select-none"
-          aria-label="Drag down to close"
+          aria-label="Drag up for fullscreen, down to close"
         >
-          <span className="w-10 h-1 rounded-full bg-white/25" />
+          <span className={`h-1 rounded-full transition-all ${isExpanded ? 'w-14 bg-indigo-400/70' : 'w-10 bg-white/25'}`} />
         </div>
 
         {/* Header */}

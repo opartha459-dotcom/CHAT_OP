@@ -988,22 +988,66 @@ export const ChatProvider = ({ children }) => {
     }
   };
 
-  // Delete message
-  const deleteMessage = async (messageId, deleteType = 'forMe') => {
+  // Delete or schedule deletion of a message
+  const deleteMessage = async (messageId, deleteType = 'forMe', options = {}) => {
+    const { scheduledDeleteAt = null, cancelSchedule = false } = options || {};
     const res = await fetch(`/api/messages/${messageId}`, {
       method: 'DELETE',
       headers: authHeaders(),
       credentials: 'include',
-      body: JSON.stringify({ deleteType })
+      body: JSON.stringify({ deleteType, scheduledDeleteAt, cancelSchedule })
     });
 
     const data = await res.json();
     if (!data.success) throw new Error(data.message || 'Failed to delete message');
 
+    // Cancel scheduled deletion
+    if (cancelSchedule) {
+      const updater = (m) =>
+        m._id === messageId
+          ? { ...m, scheduledDeleteAt: null, scheduledDeleteType: null }
+          : m;
+      setMessages((prev) => prev.map(updater));
+      if (activeConversation?._id) {
+        updateCacheEntry(activeConversation._id, (prevCache) => ({
+          ...prevCache,
+          messages: (prevCache.messages || []).map(updater)
+        }));
+      }
+      return data;
+    }
+
+    // Scheduled deletion keeps the message visible with a timer badge until it fires
+    if (scheduledDeleteAt) {
+      const updater = (m) =>
+        m._id === messageId
+          ? {
+              ...m,
+              scheduledDeleteAt: data.scheduledDeleteAt || scheduledDeleteAt,
+              scheduledDeleteType: data.scheduledDeleteType || deleteType
+            }
+          : m;
+      setMessages((prev) => prev.map(updater));
+      if (activeConversation?._id) {
+        updateCacheEntry(activeConversation._id, (prevCache) => ({
+          ...prevCache,
+          messages: (prevCache.messages || []).map(updater)
+        }));
+      }
+      return data;
+    }
+
     if (deleteType === 'forEveryone') {
       const updater = (m) =>
         m._id === messageId
-          ? { ...m, isDeletedForEveryone: true, content: 'This message was deleted', fileUrl: '' }
+          ? {
+              ...m,
+              isDeletedForEveryone: true,
+              content: 'This message was deleted',
+              fileUrl: '',
+              scheduledDeleteAt: null,
+              scheduledDeleteType: null
+            }
           : m;
       setMessages((prev) => prev.map(updater));
       if (activeConversation?._id) {
@@ -1021,6 +1065,7 @@ export const ChatProvider = ({ children }) => {
         }));
       }
     }
+    return data;
   };
 
   // React to message with instant optimistic response (0ms)
